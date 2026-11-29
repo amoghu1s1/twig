@@ -227,7 +227,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 export function SidebarToggle() {
 	const { open, toggle } = useSidebar();
 	const { feed } = useActivity();
-	const activeCount = toBlobs(feed).length;
+	const activeCount = useMemo(() => toBlobs(feed).length, [feed]);
 	return (
 		<span
 			className={cn(

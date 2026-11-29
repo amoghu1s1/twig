@@ -30,7 +30,7 @@ import {
 	newProblemDismissedMarker,
 	newThinkingMessage,
 	newUserMessage,
-	projectView,
+	createIncrementalViewProjector,
 	nativeImageContent,
 	isCodeExerciseAnswer,
 	type ChatInput,
@@ -352,6 +352,7 @@ export class SessionModel {
 	readyRef = true;
 
 	private history?: { base: LhMessage[]; tail: LhMessage[]; messages: LhMessage[] };
+	private viewProjector = createIncrementalViewProjector();
 
 	constructor(opts: SessionModelOptions) {
 		this.chatId = opts.chatId;
@@ -401,7 +402,7 @@ export class SessionModel {
 				? { message: latest.errorMessage ?? "An error occurred." }
 				: null;
 		return {
-			messages: projectView(messages, live),
+			messages: this.viewProjector.project(this.base, this.tail, live),
 			nativeMessages: messages,
 			canonicalMessages: this.base,
 			hasConfirmedConversation: this.base.some(m => m.role === "user" || m.role === "assistant"),

@@ -157,57 +157,91 @@ function lastSuccessfulPlanInit(parts: LhViewPart[]): number {
 	return idx;
 }
 
-/** Project the native record (+ live turn working list) into the client's
- *  view messages. Pure: the same input always projects to the same list. */
-export function projectView(messages: readonly LhMessage[], live?: LiveTurnState): LhViewMessage[] {
-	const out: LhViewMessage[] = [];
-	// Output calls become text rather than tool parts, so read settled
-	// failures up front: a failed call must retain the normal error path.
+const EMITTING_USER_MARKERS = new Set<string>([
+	"graph-context",
+	"mistakes-context",
+	"probe-handoff",
+	"subagent-steer",
+	"subagent-abort",
+	"plugin-problem-submission",
+	"practice-thinking",
+	"practice-structured-submit",
+	"practice-next",
+	"reading-discussion",
+	"compaction",
+]);
+
+function collectOutputErrors(messages: readonly LhMessage[]): Map<string, ToolResultMessage> {
 	const outputErrors = new Map<string, ToolResultMessage>();
 	for (const message of messages) {
 		if (message.role === "toolResult" && message.toolName === SEND_TO_USER_TOOL && message.isError) {
 			outputErrors.set(message.toolCallId, message);
 		}
 	}
+	return outputErrors;
+}
 
+function findToolPartEntry(
+	out: readonly LhViewMessage[],
+	result: LhMessage & ToolResultMessage,
+): { viewIndex: number; part: LhViewPart } | undefined {
+	for (let i = out.length - 1; i >= 0; i--) {
+		// NEWEST-FIRST part scan within a group (the Lacan heal, 2026-10-04):
+		// a result pairs with the most RECENT call carrying its id. Unique
+		// ids (the uniquifier guarantees them for new turns) make scan order
+		// irrelevant; for legacy duplicate-id records (DeepSeek's per-response
+		// `call_0`) this routes each answer to its own call instead of letting
+		// a later result overwrite an earlier question's card.
+		const parts = out[i]!.parts;
+		for (let p = parts.length - 1; p >= 0; p--) {
+			const part = parts[p]!;
+			if (!part.type.startsWith("tool-") || part.toolCallId !== result.toolCallId) continue;
+			if (part.pluginQuestion) {
+				const occurrence = {
+					messageId: part.sourceMessageId!,
+					contentIndex: part.sourceContentIndex!,
+					toolCallId: part.toolCallId!,
+					toolName: part.type.slice(5),
+				};
+				if (pluginQuestionResultMatches(result, occurrence, part.pluginQuestion) || (result.isError && part.pluginQuestion.status !== "posed")) {
+					return { viewIndex: i, part };
+				}
+				continue;
+			}
+			if (!result.lhQuestionOccurrence && !readPluginQuestionCancellation(result.details)) {
+				return { viewIndex: i, part };
+			}
+		}
+	}
+	return undefined;
+}
+
+interface ProjectionTracker {
+	onPushView(viewIndex: number, baseIndex: number, isCompactionCut: boolean): void;
+	onMutateView(viewIndex: number, baseIndex: number): void;
+	onSkippedAssistantWithOpenGroup(baseIndex: number): void;
+}
+
+function projectRange(
+	messages: readonly LhMessage[],
+	startIndex: number,
+	live: LiveTurnState | undefined,
+	out: LhViewMessage[],
+	compaction: (LhMarkerMessage & { details: CompactionDetails }) | null,
+	outputErrors: ReadonlyMap<string, ToolResultMessage>,
+	tracker?: ProjectionTracker,
+): LhViewMessage[] {
 	const lastAssistant = (): LhViewMessage | undefined => {
 		const last = out[out.length - 1];
 		return last && last.role === "assistant" ? last : undefined;
 	};
-	const findToolPart = (result: LhMessage & ToolResultMessage): LhViewPart | undefined => {
-		for (let i = out.length - 1; i >= 0; i--) {
-			// NEWEST-FIRST part scan within a group (the Lacan heal, 2026-10-04):
-			// a result pairs with the most RECENT call carrying its id. Unique
-			// ids (the uniquifier guarantees them for new turns) make scan order
-		// irrelevant; for legacy duplicate-id records (DeepSeek's per-response
-		// `call_0`) this routes each answer to its own call instead of letting
-		// a later result overwrite an earlier question's card.
-			const parts = out[i]!.parts;
-			for (let p = parts.length - 1; p >= 0; p--) {
-				const part = parts[p]!;
-				if (!part.type.startsWith("tool-") || part.toolCallId !== result.toolCallId) continue;
-				if (part.pluginQuestion) {
-					const occurrence = { messageId: part.sourceMessageId!, contentIndex: part.sourceContentIndex!, toolCallId: part.toolCallId!, toolName: part.type.slice(5) };
-					if (pluginQuestionResultMatches(result, occurrence, part.pluginQuestion) || (result.isError && part.pluginQuestion.status !== "posed")) return part;
-					continue;
-				}
-				if (!result.lhQuestionOccurrence && !readPluginQuestionCancellation(result.details)) return part;
-			}
-		}
-		return undefined;
-	};
 
-	// The active compaction (owner round 14): the fold emits the CUT
-	// DIVIDER — the longer, at-the-seam marker — immediately BEFORE the
-	// first kept message, so the transcript shows exactly where history
-	// was summarized away. Everything before it stays visible to the
-	// user (full history is never hidden); only the MODEL's context jumps.
-	const compaction = activeCompactionOf(messages);
-
-	for (const m of messages) {
+	for (let mi = startIndex; mi < messages.length; mi++) {
+		const m = messages[mi]!;
 		const role = (m as { role?: string }).role;
 
 		if (compaction && m.id === compaction.details.firstKeptMessageId) {
+			const vIdx = out.length;
 			out.push({
 				id: `cut_${compaction.id}`,
 				role: "user",
@@ -219,6 +253,7 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 					},
 				],
 			});
+			tracker?.onPushView(vIdx, mi, true);
 		}
 
 		if (role === "user") {
@@ -237,17 +272,37 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 			}
 			const attachmentIds = (m as LhMessage).attachmentIds;
 			if (attachmentIds?.length) parts.push({ type: "data-attachments", data: { ids: attachmentIds } });
+			const vIdx = out.length;
 			out.push({ id: m.id, role: "user", parts });
+			tracker?.onPushView(vIdx, mi, false);
 			continue;
 		}
 
 		if (role === "custom") {
-			projectMarker(m as LhMarkerMessage, out);
+			const marker = m as LhMarkerMessage;
+			if (marker.customType === "plan-block") {
+				const group = out[out.length - 1];
+				const prevPartsLen = group?.parts.length ?? 0;
+				projectMarker(marker, out);
+				if (group && group.parts.length !== prevPartsLen) {
+					tracker?.onMutateView(out.length - 1, mi);
+				}
+			} else {
+				const prevLen = out.length;
+				projectMarker(marker, out);
+				if (out.length > prevLen) {
+					tracker?.onPushView(prevLen, mi, false);
+				}
+			}
 			continue;
 		}
 
 		if (role === "toolResult") {
-			applyResultTo(findToolPart(m as LhMessage & ToolResultMessage), m as ToolResultMessage);
+			const entry = findToolPartEntry(out, m as LhMessage & ToolResultMessage);
+			applyResultTo(entry?.part, m as ToolResultMessage);
+			if (entry) {
+				tracker?.onMutateView(entry.viewIndex, mi);
+			}
 			continue;
 		}
 
@@ -334,6 +389,9 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 				if (live?.streamingIds.has(m.id)) {
 					parts.push({ type: "reasoning", id: `${m.id}-r0`, text: "", state: "done" });
 				} else {
+					if (out.length > 0 && out[out.length - 1]!.role === "assistant") {
+						tracker?.onSkippedAssistantWithOpenGroup(mi);
+					}
 					continue;
 				}
 			}
@@ -341,14 +399,333 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 			if (group) {
 				// Same group: the step separator renders between the steps.
 				group.parts.push({ type: "step-start", sourceMessageId: m.id }, ...parts);
+				tracker?.onMutateView(out.length - 1, mi);
 			} else {
+				const vIdx = out.length;
 				out.push({ id: m.id, role: "assistant", parts: [{ type: "step-start", sourceMessageId: m.id }, ...parts] });
+				tracker?.onPushView(vIdx, mi, false);
 			}
 			continue;
 		}
 	}
 
 	return out;
+}
+
+/** Project the native record (+ live turn working list) into the client's
+ *  view messages. Pure: the same input always projects to the same list. */
+export function projectView(messages: readonly LhMessage[], live?: LiveTurnState): LhViewMessage[] {
+	// Output calls become text rather than tool parts, so read settled
+	// failures up front: a failed call must retain the normal error path.
+	const outputErrors = collectOutputErrors(messages);
+	// The active compaction (owner round 14): the fold emits the CUT
+	// DIVIDER — the longer, at-the-seam marker — immediately BEFORE the
+	// first kept message, so the transcript shows exactly where history
+	// was summarized away. Everything before it stays visible to the
+	// user (full history is never hidden); only the MODEL's context jumps.
+	const compaction = activeCompactionOf(messages);
+	return projectRange(messages, 0, live, [], compaction, outputErrors);
+}
+
+interface BaseProjectionCache {
+	base: readonly LhMessage[];
+	baseView: LhViewMessage[];
+	viewStartBaseIndex: number[];
+	viewEndBaseIndex: number[];
+	baseMessageIdToIndex: Map<string, number>;
+	baseToolCallToIndex: Map<string, number>;
+	compaction: (LhMarkerMessage & { details: CompactionDetails }) | null;
+	cutBaseIndex: number;
+	outputErrors: Map<string, ToolResultMessage>;
+}
+
+function assistantEmitsParts(
+	assistant: AssistantMessage,
+	live: LiveTurnState | undefined,
+	outputErrors: ReadonlyMap<string, ToolResultMessage>,
+): boolean {
+	const id = (assistant as { id?: string }).id;
+	if (id !== undefined && live?.streamingIds.has(id)) return true;
+	for (const block of assistant.content) {
+		if (block.type === "text" || block.type === "thinking") return true;
+		if (block.type === "toolCall") {
+			if (block.name !== SEND_TO_USER_TOOL) return true;
+			if (assistant.stopReason === "error" || assistant.stopReason === "aborted") continue;
+			if (outputErrors.has(block.id) || sendToUserText(block) !== undefined) return true;
+		}
+	}
+	return false;
+}
+
+function buildBaseCache(
+	base: readonly LhMessage[],
+	prev: BaseProjectionCache | null,
+): BaseProjectionCache {
+	let common = 0;
+	if (prev) {
+		const limit = Math.min(prev.base.length, base.length);
+		while (common < limit && prev.base[common] === base[common]) common++;
+	}
+
+	const canReusePrefix = prev !== null && common === prev.base.length;
+	const suffix = canReusePrefix ? base.slice(common) : base;
+
+	let k = 0;
+	let restart = 0;
+	let baseView: LhViewMessage[] = [];
+	let viewStartBaseIndex: number[] = [];
+	let viewEndBaseIndex: number[] = [];
+	let baseMessageIdToIndex = new Map<string, number>();
+	let baseToolCallToIndex = new Map<string, number>();
+	let cutBaseIndex = -1;
+	const compaction = activeCompactionOf(base);
+	const outputErrors = canReusePrefix ? new Map(prev.outputErrors) : collectOutputErrors(base);
+
+	if (canReusePrefix) {
+		for (const m of suffix) {
+			if (m.role === "toolResult" && m.toolName === SEND_TO_USER_TOOL && m.isError) {
+				outputErrors.set(m.toolCallId, m);
+			}
+		}
+		if (suffix.length === 0) {
+			return { ...prev, base };
+		}
+		const affected = computeAffectedBaseIndex(prev, suffix, undefined, outputErrors);
+		({ k, restart } = findSafePrefixBoundary(prev, affected));
+		baseView = prev.baseView.slice(0, k);
+		viewStartBaseIndex = prev.viewStartBaseIndex.slice(0, k);
+		viewEndBaseIndex = prev.viewEndBaseIndex.slice(0, k);
+		if (restart > 0) {
+			for (const [id, idx] of prev.baseMessageIdToIndex) {
+				if (idx < restart) baseMessageIdToIndex.set(id, idx);
+			}
+			for (const [id, idx] of prev.baseToolCallToIndex) {
+				if (idx < restart) baseToolCallToIndex.set(id, idx);
+			}
+			if (prev.cutBaseIndex !== -1 && prev.cutBaseIndex < restart && compaction?.id === prev.compaction?.id) {
+				cutBaseIndex = prev.cutBaseIndex;
+			}
+		}
+	}
+
+	for (let mi = restart; mi < base.length; mi++) {
+		const m = base[mi]!;
+		if (typeof m.id === "string" && !baseMessageIdToIndex.has(m.id)) {
+			baseMessageIdToIndex.set(m.id, mi);
+		}
+		if ((m as { role?: string }).role === "assistant") {
+			for (const block of (m as AssistantMessage).content) {
+				if (block.type === "toolCall" && !baseToolCallToIndex.has(block.id)) {
+					baseToolCallToIndex.set(block.id, mi);
+				}
+			}
+		}
+	}
+
+	const tracker: ProjectionTracker = {
+		onPushView(viewIndex, baseIndex, isCompactionCut) {
+			viewStartBaseIndex[viewIndex] = baseIndex;
+			viewEndBaseIndex[viewIndex] = baseIndex;
+			if (isCompactionCut && cutBaseIndex === -1) cutBaseIndex = baseIndex;
+		},
+		onMutateView(viewIndex, baseIndex) {
+			if (baseIndex > (viewEndBaseIndex[viewIndex] ?? -1)) {
+				viewEndBaseIndex[viewIndex] = baseIndex;
+			}
+		},
+		onSkippedAssistantWithOpenGroup(baseIndex) {
+			const lastIdx = baseView.length - 1;
+			if (lastIdx >= 0 && baseIndex > (viewEndBaseIndex[lastIdx] ?? -1)) {
+				viewEndBaseIndex[lastIdx] = baseIndex;
+			}
+		},
+	};
+
+	projectRange(base, restart, undefined, baseView, compaction, outputErrors, tracker);
+
+	return {
+		base,
+		baseView,
+		viewStartBaseIndex,
+		viewEndBaseIndex,
+		baseMessageIdToIndex,
+		baseToolCallToIndex,
+		compaction,
+		cutBaseIndex,
+		outputErrors,
+	};
+}
+
+function computeAffectedBaseIndex(
+	cache: BaseProjectionCache,
+	tail: readonly LhMessage[],
+	live: LiveTurnState | undefined,
+	fullOutputErrors: ReadonlyMap<string, ToolResultMessage>,
+): number {
+	let affected = cache.base.length;
+
+	const tailCompaction = activeCompactionOf(tail);
+	if (tailCompaction) {
+		if (cache.cutBaseIndex !== -1) {
+			affected = Math.min(affected, cache.cutBaseIndex);
+		}
+		const newCutIdx = cache.baseMessageIdToIndex.get(tailCompaction.details.firstKeptMessageId);
+		if (newCutIdx !== undefined) {
+			affected = Math.min(affected, newCutIdx);
+		}
+	}
+
+	if (live) {
+		for (const id of live.streamingIds) {
+			const idx = cache.baseMessageIdToIndex.get(id);
+			if (idx !== undefined && idx < affected) affected = idx;
+		}
+		for (const toolCallId of live.executions.keys()) {
+			const idx = cache.baseToolCallToIndex.get(toolCallId);
+			if (idx !== undefined && idx < affected) affected = idx;
+		}
+	}
+
+	for (const m of tail) {
+		if ((m as { role?: string }).role === "toolResult") {
+			const tr = m as ToolResultMessage;
+			const idx = cache.baseToolCallToIndex.get(tr.toolCallId);
+			if (idx !== undefined && idx < affected) affected = idx;
+		}
+	}
+
+	const lastView = cache.baseView[cache.baseView.length - 1];
+	if (lastView && lastView.role === "assistant") {
+		const lastGroupStart = cache.viewStartBaseIndex[cache.baseView.length - 1]!;
+		if (lastGroupStart < affected) {
+			const effectiveCompaction = tailCompaction ?? (cache.cutBaseIndex === -1 ? cache.compaction : null);
+			for (const m of tail) {
+				if (effectiveCompaction && m.id === effectiveCompaction.details.firstKeptMessageId) {
+					break;
+				}
+				const role = (m as { role?: string }).role;
+				if (role === "user") break;
+				if (role === "custom") {
+					const customType = (m as LhMarkerMessage).customType;
+					if (customType === "plan-block") {
+						affected = Math.min(affected, lastGroupStart);
+						break;
+					}
+					if (EMITTING_USER_MARKERS.has(customType)) break;
+					continue;
+				}
+				if (role === "assistant") {
+					if (assistantEmitsParts(m as AssistantMessage, live, fullOutputErrors)) {
+						affected = Math.min(affected, lastGroupStart);
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	return affected;
+}
+
+function findSafePrefixBoundary(cache: BaseProjectionCache, affectedBaseIndex: number): { k: number; restart: number } {
+	let k = cache.baseView.length;
+	let restart = affectedBaseIndex;
+	while (k > 0 && cache.viewEndBaseIndex[k - 1]! >= restart) {
+		k--;
+		const start = cache.viewStartBaseIndex[k]!;
+		if (start < restart) restart = start;
+	}
+	return { k, restart };
+}
+
+function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+	if (a.size !== b.size) return false;
+	for (const item of a) if (!b.has(item)) return false;
+	return true;
+}
+
+function mapsEqual(a: ReadonlyMap<string, LiveExecution>, b: ReadonlyMap<string, LiveExecution>): boolean {
+	if (a.size !== b.size) return false;
+	for (const [k, v] of a) {
+		if (!b.has(k) || b.get(k) !== v) return false;
+	}
+	return true;
+}
+
+export interface IncrementalViewProjector {
+	project(base: readonly LhMessage[], tail: readonly LhMessage[], live?: LiveTurnState): LhViewMessage[];
+}
+
+/**
+ * Prefix-memoized view projector for SessionModel: caches the settled
+ * `base` projection and metadata so updates to `tail` (e.g. streaming chunks)
+ * preserve exact `===` object identity on all unaffected settled LhViewMessages
+ * and their parts, while re-projecting from the exact affected boundary
+ * whenever `tail` or `live` targets `base` or joins an unclosed assistant group.
+ * Output is always deep-equal to `projectView([...base, ...tail], live)`.
+ */
+export function createIncrementalViewProjector(): IncrementalViewProjector {
+	let cache: BaseProjectionCache | null = null;
+	let lastTail: readonly LhMessage[] | null = null;
+	let lastLiveActive = false;
+	let lastStreamingIds = new Set<string>();
+	let lastExecutions = new Map<string, LiveExecution>();
+	let lastResult: LhViewMessage[] | null = null;
+
+	return {
+		project(base: readonly LhMessage[], tail: readonly LhMessage[], live?: LiveTurnState): LhViewMessage[] {
+			const liveActive = live !== undefined;
+			if (
+				cache !== null &&
+				cache.base === base &&
+				lastTail === tail &&
+				lastResult !== null &&
+				lastLiveActive === liveActive &&
+				(!live || (setsEqual(lastStreamingIds, live.streamingIds) && mapsEqual(lastExecutions, live.executions)))
+			) {
+				return lastResult;
+			}
+
+			if (cache === null || cache.base !== base) {
+				cache = buildBaseCache(base, cache);
+			}
+
+			let outputErrors: ReadonlyMap<string, ToolResultMessage> = cache.outputErrors;
+			let tailHasOutputError = false;
+			for (const m of tail) {
+				if (m.role === "toolResult" && m.toolName === SEND_TO_USER_TOOL && m.isError) {
+					tailHasOutputError = true;
+					break;
+				}
+			}
+			if (tailHasOutputError) {
+				const merged = new Map(cache.outputErrors);
+				for (const m of tail) {
+					if (m.role === "toolResult" && m.toolName === SEND_TO_USER_TOOL && m.isError) {
+						merged.set(m.toolCallId, m);
+					}
+				}
+				outputErrors = merged;
+			}
+
+			const affected = computeAffectedBaseIndex(cache, tail, live, outputErrors);
+			const { k, restart } = findSafePrefixBoundary(cache, affected);
+			const out = cache.baseView.slice(0, k);
+
+			if (tail.length > 0 || restart < base.length) {
+				const fullMessages = tail.length === 0 ? base : [...base, ...tail];
+				const compaction = activeCompactionOf(tail) ?? cache.compaction;
+				projectRange(fullMessages, restart, live, out, compaction, outputErrors);
+			}
+
+			lastTail = tail;
+			lastLiveActive = liveActive;
+			lastStreamingIds = live ? new Set(live.streamingIds) : new Set();
+			lastExecutions = live ? new Map(live.executions) : new Map();
+			lastResult = out;
+			return out;
+		},
+	};
 }
 
 /** The dock-owned tools: question tools (client-owned results — the dock
