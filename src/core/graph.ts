@@ -122,8 +122,7 @@ function pointOf(chatId: string, messageId?: string): ProvenancePoint[] {
 	return [{ chatId, messageId: messageId ?? "" }];
 }
 
-const samePoint = (a: ProvenancePoint, b: ProvenancePoint): boolean =>
-	a.chatId === b.chatId && a.messageId === b.messageId;
+const pointKey = (pt: ProvenancePoint): string => `${pt.chatId}\u0000${pt.messageId}`;
 
 // ─── the merger (extraction pipeline stage 3 — deterministic) ────────────────
 
@@ -222,9 +221,11 @@ export function mergeFindings(
 	//    at read time; a known argument re-stated appends under the SAME
 	//    arg_ id — link-style, exactly like node link-appends; the first
 	//    line's premises/createdAt stand at read time).
+	const existingChains = ledgers.readChains();
+	const appendedChains: GraphChain[] = [];
 	const assertedByChat = new Set<string>();
 	const idOfKey = new Map<string, string>();
-	for (const line of ledgers.readChains()) {
+	for (const line of existingChains) {
 		const key = chainKey(line.premises, line.conclusion);
 		if (!idOfKey.has(key)) idOfKey.set(key, line.id);
 		if (line.provenance.some((pt) => pt.chatId === chatId)) assertedByChat.add(key);
@@ -248,7 +249,7 @@ export function mergeFindings(
 		const key = chainKey(premises, conclusion);
 		if (assertedByChat.has(key)) return; // this chat already asserted this argument
 		const id = idOfKey.get(key) ?? newGraphChainId();
-		ledgers.appendChain({ id, premises, conclusion, createdAt: now, provenance: pointOf(chatId) });
+		appendedChains.push({ id, premises, conclusion, createdAt: now, provenance: pointOf(chatId) });
 		idOfKey.set(key, id);
 		assertedByChat.add(key);
 		stats.chains!++;
@@ -268,11 +269,13 @@ export function mergeFindings(
 	//       plus [X,C]⟹Y makes [A,B,C]⟹Y redundant.
 	//     Dropped keys take every provenance line with them (the rewrite is
 	//     atomic); stats count APPENDS only — simplification is maintenance.
-	const allChains = ledgers.readChains();
+	const allChains = appendedChains.length > 0 ? [...existingChains, ...appendedChains] : existingChains;
 	const keptChains = simplifyChains(allChains);
 	if (keptChains.length !== allChains.length) {
 		ledgers.rewriteLedgers({ chains: keptChains });
 		stats.droppedChains = allChains.length - keptChains.length;
+	} else {
+		for (const chain of appendedChains) ledgers.appendChain(chain);
 	}
 
 	// 3. Checkpoint — THE COVERAGE DISCIPLINE (vision-extraction-coverage.md):
@@ -359,23 +362,25 @@ export function simplifyChains(lines: GraphChain[]): GraphChain[] {
 					a.createdAt.localeCompare(b.createdAt) ||
 					a.key.localeCompare(b.key),
 		);
-		const kept: typeof candidates = [];
+		const kept: Array<{ premises: string[]; covered: Set<string> }> = [];
 		for (const candidate of candidates) {
 			const candidateSet = new Set(candidate.premises);
 			const redundant = kept.some((k) => {
-					// Rule 1 — prefer-fewest-premises: strict subset (equal keys are
-					// grouped, so a kept ⊆ candidate with fewer premises is strict).
-					if (k.premises.every((p) => candidateSet.has(p))) return true;
-					// Rule 2 — ancestry-cover: every candidate premise is a kept
-					// premise, or reachable behind one.
-					const covered = new Set(k.premises);
-					for (const p of k.premises) {
-						for (const ancestor of ancestry(p, new Set())) covered.add(ancestor);
-					}
-					return candidate.premises.every((p) => covered.has(p));
+				// Rule 1 — prefer-fewest-premises: strict subset (equal keys are
+				// grouped, so a kept ⊆ candidate with fewer premises is strict).
+				if (k.premises.every((p) => candidateSet.has(p))) return true;
+				// Rule 2 — ancestry-cover: every candidate premise is a kept
+				// premise, or reachable behind one.
+				return candidate.premises.every((p) => k.covered.has(p));
 			});
 			if (redundant) droppedKeys.add(candidate.key);
-			else kept.push(candidate);
+			else {
+				const covered = new Set(candidate.premises);
+				for (const p of candidate.premises) {
+					for (const ancestor of ancestryMemo.get(p) ?? ancestry(p, new Set())) covered.add(ancestor);
+				}
+				kept.push({ premises: candidate.premises, covered });
+			}
 		}
 	}
 	if (droppedKeys.size === 0) return lines;
@@ -405,40 +410,54 @@ export interface DerivedGraph {
  */
 export function getGraph(graphStore: Pick<GraphStore, "readNodes" | "readChains">): DerivedGraph {
 	// Merge node lines by id (first line defines; later lines add phrasings).
-	const byId = new Map<string, GraphNode>();
+	const byId = new Map<string, { node: GraphNode; aliases?: Set<string>; prov?: Set<string> }>();
 	for (const line of graphStore.readNodes()) {
 		const existing = byId.get(line.id);
 		if (!existing) {
-			byId.set(line.id, { ...line, aliases: [...line.aliases], provenance: [...line.provenance] });
+			byId.set(line.id, { node: { ...line, aliases: [...line.aliases], provenance: [...line.provenance] } });
 			continue;
 		}
+		const aliasSet = (existing.aliases ??= new Set(existing.node.aliases));
+		const provSet = (existing.prov ??= new Set(existing.node.provenance.map(pointKey)));
 		// A later line's statement is a phrasing, not a replacement.
 		for (const phrasing of [line.statement, ...line.aliases]) {
-			if (phrasing.length > 0 && !existing.aliases.includes(phrasing)) existing.aliases.push(phrasing);
+			if (phrasing.length > 0 && !aliasSet.has(phrasing)) {
+				aliasSet.add(phrasing);
+				existing.node.aliases.push(phrasing);
+			}
 		}
 		for (const pt of line.provenance) {
-			if (!existing.provenance.some((q) => samePoint(q, pt))) existing.provenance.push(pt);
+			const pk = pointKey(pt);
+			if (!provSet.has(pk)) {
+				provSet.add(pk);
+				existing.node.provenance.push(pt);
+			}
 		}
 	}
 
 	// Merge chain assertion lines by (premises, conclusion): the first
 	// line's id/premises/createdAt stand, provenance unions.
 	const chains: GraphChain[] = [];
-	const byKey = new Map<string, GraphChain>();
+	const byKey = new Map<string, { chain: GraphChain; prov?: Set<string> }>();
 	for (const line of graphStore.readChains()) {
 		const key = chainKey(line.premises, line.conclusion);
 		const existing = byKey.get(key);
 		if (existing) {
+			const provSet = (existing.prov ??= new Set(existing.chain.provenance.map(pointKey)));
 			for (const pt of line.provenance) {
-				if (!existing.provenance.some((q) => samePoint(q, pt))) existing.provenance.push(pt);
+				const pk = pointKey(pt);
+				if (!provSet.has(pk)) {
+					provSet.add(pk);
+					existing.chain.provenance.push(pt);
+				}
 			}
 		} else {
 			const chain: GraphChain = { ...line, premises: [...line.premises], provenance: [...line.provenance] };
-			byKey.set(key, chain);
+			byKey.set(key, { chain });
 			chains.push(chain);
 		}
 	}
-	return { nodes: [...byId.values()], chains };
+	return { nodes: Array.from(byId.values(), (entry) => entry.node), chains };
 }
 
 /** The DERIVED view — what the canvas renders. A SINGLE-premise chain
@@ -540,14 +559,25 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 	// One read of the sources map per snapshot: readSources() re-reads and
 	// re-parses sources.json on every call.
 	const sourcePaths = new Map(deps.graphStore.readSources().map((s) => [s.id, s.filePath]));
+	const chatTitles =
+		sourceIds.size > 0
+			? new Map((deps.chatStore.listChats?.() ?? []).map((c) => [c.id, c.title]))
+			: new Map<string, string>();
 	for (const id of sourceIds) {
-		const chat = deps.chatStore.getChat(id);
-		if (chat) {
-			sessions[id] = chat.title;
+		const title = chatTitles.get(id);
+		if (title !== undefined) {
+			sessions[id] = title;
 			continue;
 		}
 		const filePath = sourcePaths.get(id);
-		if (filePath !== undefined) fileSources[id] = filePath;
+		if (filePath !== undefined) {
+			fileSources[id] = filePath;
+			continue;
+		}
+		const chat = deps.chatStore.getChat?.(id);
+		if (chat) {
+			sessions[id] = chat.title;
+		}
 	}
 
 	const nodeSessions: Record<string, string[]> = {};

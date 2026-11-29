@@ -32,7 +32,7 @@
  * sync fs, no framework.
  */
 
-import * as fs from "node:fs";
+import fs from "node:fs";
 import * as path from "node:path";
 import { LEDGER_FILES, POSITIONS_FILE, SOURCES_FILE } from "../../config.ts";
 import { assertGraphFormat, ensureGraphFormat } from "./graph-format.ts";
@@ -49,20 +49,140 @@ import type {
 } from "../core/contracts.ts";
 import type { GraphStore } from "../core/ports.ts";
 
-// ─── JSONL primitives ────────────────────────────────────────────────────────
+// ─── globalThis stat-validated cache ─────────────────────────────────────────
 
-function appendLine<T>(file: string, record: T): void {
-	fs.mkdirSync(path.dirname(file), { recursive: true });
-	ensureGraphFormat(); // the lazy format stamp (graph-format.ts)
-	fs.appendFileSync(file, `${JSON.stringify(record)}\n`, "utf-8");
+const GRAPH_STORE_CACHE_KEY = "__lhGraphStoreCache";
+
+interface GraphCacheEntry<T> {
+	mtimeMs: number;
+	size: number;
+	value: T;
 }
 
-function readRawLines(file: string): unknown[] {
+function getGraphStoreCache(): Map<string, GraphCacheEntry<unknown>> {
+	const g = globalThis as typeof globalThis & { [GRAPH_STORE_CACHE_KEY]?: Map<string, GraphCacheEntry<unknown>> };
+	return (g[GRAPH_STORE_CACHE_KEY] ??= new Map());
+}
+
+function safeStat(file: string): fs.Stats | null {
+	try {
+		return fs.statSync(file);
+	} catch {
+		return null;
+	}
+}
+
+const cloneNode = (n: GraphNode): GraphNode => ({
+	...n,
+	aliases: [...n.aliases],
+	provenance: n.provenance.map((p) => ({ ...p })),
+});
+
+const cloneChain = (c: GraphChain): GraphChain => ({
+	...c,
+	premises: [...c.premises],
+	provenance: c.provenance.map((p) => ({ ...p })),
+});
+
+const cloneCheckpoint = (c: SessionCheckpoint): SessionCheckpoint => ({ ...c });
+
+const cloneCoverage = (c: CoverageEntry): CoverageEntry => ({ ...c });
+
+const cloneSource = (s: NotesSource): NotesSource => ({
+	...s,
+	...(s.extractions !== undefined ? { extractions: structuredClone(s.extractions) } : {}),
+});
+
+function cloneSourceMap(map: Record<string, NotesSource>): Record<string, NotesSource> {
+	const out: Record<string, NotesSource> = {};
+	for (const [id, value] of Object.entries(map)) out[id] = cloneSource(value);
+	return out;
+}
+
+function clonePositions(map: Record<string, Position>): Record<string, Position> {
+	const out: Record<string, Position> = {};
+	for (const [id, value] of Object.entries(map)) out[id] = { x: value.x, y: value.y };
+	return out;
+}
+
+function sanitizePositions(raw: Record<string, unknown>): Record<string, Position> {
+	const out: Record<string, Position> = {};
+	for (const [id, value] of Object.entries(raw)) {
+		if (isPosition(value)) out[id] = { x: value.x, y: value.y };
+	}
+	return out;
+}
+
+function writeThroughCache<T>(file: string, buildValue: () => T): void {
+	const cache = getGraphStoreCache();
+	const stat = safeStat(file);
+	if (stat) cache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, value: buildValue() });
+	else cache.delete(file);
+}
+
+function readCachedJson<T>(file: string, parse: (parsed: unknown) => T, clone: (v: T) => T, empty: () => T): T {
+	const cache = getGraphStoreCache();
+	const stat = safeStat(file);
+	if (!stat) {
+		cache.delete(file);
+		return empty();
+	}
+	const cached = cache.get(file) as GraphCacheEntry<T> | undefined;
+	if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+		return clone(cached.value);
+	}
 	let raw: string;
 	try {
 		raw = fs.readFileSync(file, "utf-8");
 	} catch {
-		return []; // no ledger yet — nothing has ever been emitted
+		cache.delete(file);
+		return empty();
+	}
+	let value: T;
+	try {
+		value = parse(JSON.parse(raw));
+	} catch {
+		value = empty();
+	}
+	cache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, value });
+	return clone(value);
+}
+
+// ─── JSONL primitives ────────────────────────────────────────────────────────
+
+function appendLine<T>(file: string, record: T, clone: (v: T) => T): void {
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	ensureGraphFormat(); // the lazy format stamp (graph-format.ts)
+	const cache = getGraphStoreCache();
+	const preStat = safeStat(file);
+	const cached = cache.get(file) as GraphCacheEntry<T[]> | undefined;
+	const canWriteThrough =
+		!preStat || (cached !== undefined && cached.mtimeMs === preStat.mtimeMs && cached.size === preStat.size);
+	fs.appendFileSync(file, `${JSON.stringify(record)}\n`, "utf-8");
+	const postStat = safeStat(file);
+	if (!postStat) {
+		cache.delete(file);
+		return;
+	}
+	if (canWriteThrough) {
+		if (cached && preStat) {
+			cached.value.push(clone(record));
+			cached.mtimeMs = postStat.mtimeMs;
+			cached.size = postStat.size;
+		} else {
+			cache.set(file, { mtimeMs: postStat.mtimeMs, size: postStat.size, value: [clone(record)] });
+		}
+	} else {
+		cache.delete(file);
+	}
+}
+
+function readRawLines(file: string): unknown[] | null {
+	let raw: string;
+	try {
+		raw = fs.readFileSync(file, "utf-8");
+	} catch {
+		return null; // no ledger yet — nothing has ever been emitted
 	}
 	const out: unknown[] = [];
 	for (const line of raw.split("\n")) {
@@ -85,9 +205,26 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 const isString = (v: unknown): v is string => typeof v === "string";
 
 /** Strict shape guards — anything not matching a W4 ledger shape is skipped. */
-function readValid<T>(file: string, isValid: (v: unknown) => v is T): T[] {
+function readValid<T>(file: string, isValid: (v: unknown) => v is T, clone: (v: T) => T): T[] {
 	assertGraphFormat(); // honest refusal on a newer-stamped data dir
-	return readRawLines(file).filter(isValid);
+	const cache = getGraphStoreCache();
+	const stat = safeStat(file);
+	if (!stat) {
+		cache.delete(file);
+		return [];
+	}
+	const cached = cache.get(file) as GraphCacheEntry<T[]> | undefined;
+	if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+		return cached.value.map(clone);
+	}
+	const rawLines = readRawLines(file);
+	if (!rawLines) {
+		cache.delete(file);
+		return [];
+	}
+	const parsed = rawLines.filter(isValid);
+	cache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, value: parsed });
+	return parsed.map(clone);
 }
 
 /** Provenance points are (chatId, messageId) pairs — message-granular. */
@@ -131,36 +268,36 @@ const isCoverageEntry = (v: unknown): v is CoverageEntry =>
 
 export const graphStore: GraphStore = {
 	appendNode(node: GraphNode): void {
-		appendLine(LEDGER_FILES.nodes, node);
+		appendLine(LEDGER_FILES.nodes, node, cloneNode);
 	},
 	/** Raw node lines in append order. A node id may appear on more than
 	 *  one line (a later session's LINK-append: phrasings + provenance); the
 	 *  derivation (core/graph.ts getGraph) merges lines by id. */
 	readNodes(): GraphNode[] {
-		return readValid(LEDGER_FILES.nodes, isGraphNode);
+		return readValid(LEDGER_FILES.nodes, isGraphNode, cloneNode);
 	},
 
 	/** Append one chain ASSERTION; readers merge lines by (premises,
 	 *  conclusion). */
 	appendChain(assertion: GraphChain): void {
-		appendLine(LEDGER_FILES.chains, assertion);
+		appendLine(LEDGER_FILES.chains, assertion, cloneChain);
 	},
 	readChains(): GraphChain[] {
-		return readValid(LEDGER_FILES.chains, isGraphChain);
+		return readValid(LEDGER_FILES.chains, isGraphChain, cloneChain);
 	},
 
 	appendCheckpoint(checkpoint: SessionCheckpoint): void {
-		appendLine(LEDGER_FILES.sessions, checkpoint);
+		appendLine(LEDGER_FILES.sessions, checkpoint, cloneCheckpoint);
 	},
 	readCheckpoints(): SessionCheckpoint[] {
-		return readValid(LEDGER_FILES.sessions, isCheckpoint);
+		return readValid(LEDGER_FILES.sessions, isCheckpoint, cloneCheckpoint);
 	},
 
 	appendCoverage(entry: CoverageEntry): void {
-		appendLine(LEDGER_FILES.coverage, entry);
+		appendLine(LEDGER_FILES.coverage, entry, cloneCoverage);
 	},
 	readCoverage(): CoverageEntry[] {
-		return readValid(LEDGER_FILES.coverage, isCoverageEntry);
+		return readValid(LEDGER_FILES.coverage, isCoverageEntry, cloneCoverage);
 	},
 
 	// ── imported-notes bookkeeping (config.SOURCES_FILE — a JSON map) ──
@@ -183,6 +320,7 @@ export const graphStore: GraphStore = {
 		if (removed === 0) return 0;
 		writeFileAtomicSync(SOURCES_FILE, JSON.stringify(all, null, "\t"));
 		removeLeftoverTemps(SOURCES_FILE); // crash leftovers would still hold the deleted sources
+		writeThroughCache(SOURCES_FILE, () => cloneSourceMap(all));
 		return removed;
 	},
 	/** Idempotent per startedAt — same discipline as chats.appendExtractionUsage. */
@@ -221,7 +359,14 @@ export const graphStore: GraphStore = {
 			coverage: LEDGER_FILES.coverage,
 			checkpoints: LEDGER_FILES.sessions,
 		} as const;
-		for (const [key, records] of Object.entries(next) as [keyof typeof files, unknown[]][]) {
+		const cloners = {
+			nodes: cloneNode,
+			chains: cloneChain,
+			coverage: cloneCoverage,
+			checkpoints: cloneCheckpoint,
+		} as const;
+		for (const [key, records] of Object.entries(next) as [keyof typeof files, unknown[] | undefined][]) {
+			if (!records) continue;
 			const file = files[key];
 			fs.mkdirSync(path.dirname(file), { recursive: true });
 			// JSONL: one record per line, trailing newline — the reader
@@ -229,6 +374,8 @@ export const graphStore: GraphStore = {
 			const body = records.map((record) => JSON.stringify(record)).join("\n") + (records.length > 0 ? "\n" : "");
 			writeFileAtomicSync(file, body);
 			removeLeftoverTemps(file); // crash leftovers would still hold the purged records
+			const clone = cloners[key] as (v: unknown) => unknown;
+			writeThroughCache(file, () => records.map(clone));
 		}
 	},
 };
@@ -239,28 +386,18 @@ export const graphStore: GraphStore = {
  *  handling (a browser commit must be able to detect "the graph changed
  *  underneath me"); reads just return the map. */
 function readPositionMap(): Record<string, Position> {
-	let raw: string;
-	try {
-		raw = fs.readFileSync(POSITIONS_FILE, "utf-8");
-	} catch {
-		return {}; // no ledger yet — nothing has ever settled
-	}
-	try {
-		const parsed: unknown = JSON.parse(raw);
-		if (!isRecord(parsed) || !isRecord(parsed.positions)) return {};
-		const out: Record<string, Position> = {};
-		for (const [id, value] of Object.entries(parsed.positions)) {
-			if (isPosition(value)) out[id] = { x: value.x, y: value.y };
-		}
-		return out;
-	} catch {
-		return {};
-	}
+	return readCachedJson(
+		POSITIONS_FILE,
+		(parsed) => (isRecord(parsed) && isRecord(parsed.positions) ? sanitizePositions(parsed.positions) : {}),
+		clonePositions,
+		() => ({}),
+	);
 }
 
 function writePositionMap(positions: Record<string, Position>): void {
 	fs.mkdirSync(path.dirname(POSITIONS_FILE), { recursive: true });
 	writeFileAtomicSync(POSITIONS_FILE, JSON.stringify({ positions, updatedAt: new Date().toISOString() }, null, "\t"));
+	writeThroughCache(POSITIONS_FILE, () => sanitizePositions(positions));
 }
 
 const isPosition = (v: unknown): v is Position =>
@@ -270,29 +407,27 @@ const isPosition = (v: unknown): v is Position =>
  *  the usage log lives inside the record (like a chat's JSON file). */
 function readSourceMap(): Record<string, NotesSource> {
 	assertGraphFormat(); // honest refusal on a newer-stamped data dir
-	let raw: string;
-	try {
-		raw = fs.readFileSync(SOURCES_FILE, "utf-8");
-	} catch {
-		return {};
-	}
-	try {
-		const parsed: unknown = JSON.parse(raw);
-		if (!isRecord(parsed)) return {};
-		const out: Record<string, NotesSource> = {};
-		for (const [id, value] of Object.entries(parsed)) {
-			if (isNotesSource(value)) out[id] = value;
-		}
-		return out;
-	} catch {
-		return {};
-	}
+	return readCachedJson(
+		SOURCES_FILE,
+		(parsed) => {
+			const out: Record<string, NotesSource> = {};
+			if (isRecord(parsed)) {
+				for (const [id, value] of Object.entries(parsed)) {
+					if (isNotesSource(value)) out[id] = value;
+				}
+			}
+			return out;
+		},
+		cloneSourceMap,
+		() => ({}),
+	);
 }
 
 function writeSourceMap(map: Record<string, NotesSource>): void {
 	fs.mkdirSync(path.dirname(SOURCES_FILE), { recursive: true });
 	ensureGraphFormat(); // the lazy format stamp (graph-format.ts)
 	writeFileAtomicSync(SOURCES_FILE, JSON.stringify(map, null, "\t"), { allowInPlaceFallback: true });
+	writeThroughCache(SOURCES_FILE, () => cloneSourceMap(map));
 }
 
 // ─── one-way purges at adapter load: dead ledgers are exactly the confusion
