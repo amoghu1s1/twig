@@ -30,6 +30,75 @@ import { parseFileAccessSettings, type FileAccessSettingsResult } from "../core/
 
 const FILE_ACCESS_ERROR = "File-access configuration cannot be read reliably. Learner-file access is blocked. Repair File access in Settings → Agent → Tools.";
 
+interface SettingsCacheEntry {
+	mtimeMs: number;
+	size: number;
+	settings: UserSettings | null;
+	fileAccess: FileAccessSettingsResult;
+}
+
+type LhSettingsCacheGlobal = {
+	__lhSettingsCacheByFile?: Map<string, SettingsCacheEntry>;
+};
+
+function settingsCache(): Map<string, SettingsCacheEntry> {
+	const g = globalThis as typeof globalThis & LhSettingsCacheGlobal;
+	return (g.__lhSettingsCacheByFile ??= new Map());
+}
+
+function readSettingsCacheEntry(): SettingsCacheEntry {
+	const cache = settingsCache();
+	let stat: fs.Stats;
+	try {
+		stat = fs.statSync(/* turbopackIgnore: true */ SETTINGS_FILE);
+	} catch (error) {
+		cache.delete(SETTINGS_FILE);
+		throw error;
+	}
+	const cached = cache.get(SETTINGS_FILE);
+	if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+		return cached;
+	}
+	let raw: string;
+	try {
+		raw = fs.readFileSync(/* turbopackIgnore: true */ SETTINGS_FILE, "utf-8");
+	} catch (error) {
+		cache.delete(SETTINGS_FILE);
+		throw error;
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(raw);
+	} catch {
+		const entry: SettingsCacheEntry = {
+			mtimeMs: stat.mtimeMs,
+			size: stat.size,
+			settings: null,
+			fileAccess: { ok: false, error: FILE_ACCESS_ERROR },
+		};
+		cache.set(SETTINGS_FILE, entry);
+		return entry;
+	}
+	const fileAccess = fileAccessFromRecord(parsed);
+	const record = sanitizeUserSettings(parsed);
+	if (record && !fileAccess.ok) {
+		// Unrelated section writes carry this safe placeholder, not a dropped
+		// malformed policy that would silently restore unrestricted reads.
+		record.agent = { ...record.agent, fileAccess: { restricted: true, folders: [] } };
+	}
+	// Version chain (empty today): a future v2 migration slots in here —
+	// `if (record.version > CURRENT_SETTINGS_VERSION) …`. Unknown NEWER
+	// versions pass through untouched (the sanitizer preserved unknowns).
+	const entry: SettingsCacheEntry = {
+		mtimeMs: stat.mtimeMs,
+		size: stat.size,
+		settings: record,
+		fileAccess,
+	};
+	cache.set(SETTINGS_FILE, entry);
+	return entry;
+}
+
 /** Separate strict view: the ordinary settings API keeps its historical
  * null/default behavior, but source access must distinguish absent prefs
  * from existing corrupt/unreadable settings. Never expose raw JSON/errors. */
@@ -70,43 +139,24 @@ function settingsAreAbsent(): boolean {
 }
 
 export function readFileAccessSettings(): FileAccessSettingsResult {
-	let raw: string;
-	try { raw = fs.readFileSync(SETTINGS_FILE, "utf-8"); }
-	catch (error) {
+	try {
+		return structuredClone(readSettingsCacheEntry().fileAccess);
+	} catch (error) {
 		return (error as NodeJS.ErrnoException).code === "ENOENT" && settingsAreAbsent()
 			? { ok: true, settings: { restricted: false, folders: [] } }
 			: { ok: false, error: FILE_ACCESS_ERROR };
 	}
-	try { return fileAccessFromRecord(JSON.parse(raw)); }
-	catch { return { ok: false, error: FILE_ACCESS_ERROR }; }
 }
 
 /** The persisted record, or null when none exists (first boot). Runs the
  *  migration chain on every read — cheap: a no-op file check when current. */
 export function readSettings(): UserSettings | null {
-	let raw: string;
 	try {
-		raw = fs.readFileSync(SETTINGS_FILE, "utf-8");
+		const entry = readSettingsCacheEntry();
+		return entry.settings === null ? null : structuredClone(entry.settings);
 	} catch {
-		return null; // no settings.json yet — first boot, all factory defaults
+		return null; // no settings.json yet / unreadable → first-boot semantics (all factory defaults)
 	}
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(raw);
-	} catch {
-		return null; // corrupt → first-boot semantics (all factory defaults)
-	}
-	const record = sanitizeUserSettings(parsed);
-	if (!record) return null;
-	if (!fileAccessFromRecord(parsed).ok) {
-		// Unrelated section writes carry this safe placeholder, not a dropped
-		// malformed policy that would silently restore unrestricted reads.
-		record.agent = { ...record.agent, fileAccess: { restricted: true, folders: [] } };
-	}
-	// Version chain (empty today): a future v2 migration slots in here —
-	// `if (record.version > CURRENT_SETTINGS_VERSION) …`. Unknown NEWER
-	// versions pass through untouched (the sanitizer preserved unknowns).
-	return record;
 }
 
 /** Persist the record (sanitized). Returns what was written. */
@@ -120,7 +170,26 @@ export function writeSettings(raw: unknown): UserSettings {
 		settings.agent = { ...settings.agent, fileAccess: { restricted: true, folders: [] } };
 	}
 	fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
-	writeFileAtomicSync(SETTINGS_FILE, JSON.stringify(settings, null, "\t"), { allowInPlaceFallback: true });
+	const json = JSON.stringify(settings, null, "\t");
+	writeFileAtomicSync(SETTINGS_FILE, json, { allowInPlaceFallback: true });
+	const cache = settingsCache();
+	try {
+		const stat = fs.statSync(/* turbopackIgnore: true */ SETTINGS_FILE);
+		const parsed = JSON.parse(json);
+		const fileAccess = fileAccessFromRecord(parsed);
+		const diskSettings = sanitizeUserSettings(parsed);
+		if (diskSettings && !fileAccess.ok) {
+			diskSettings.agent = { ...diskSettings.agent, fileAccess: { restricted: true, folders: [] } };
+		}
+		cache.set(SETTINGS_FILE, {
+			mtimeMs: stat.mtimeMs,
+			size: stat.size,
+			settings: diskSettings,
+			fileAccess,
+		});
+	} catch {
+		cache.delete(SETTINGS_FILE);
+	}
 	return settings;
 }
 

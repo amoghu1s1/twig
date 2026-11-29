@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { LEDGER_FILES, POSITIONS_FILE } from "../../config.ts";
+import { LEDGER_FILES, PATHS, POSITIONS_FILE } from "../../config.ts";
 import type { GraphSnapshot } from "../core/contracts.ts";
 import type { GraphCostSummary } from "../core/cost-summary.ts";
 import { graphCostSummary } from "../core/cost-summary.ts";
@@ -31,15 +31,28 @@ export function graphView(): GraphSnapshot {
  *  (notes-front-door runs), and the naming ledger (graph-global runs);
  *  dollars are inferred by the pure core fold (core/cost-summary.ts +
  *  prices.ts) — nothing here stores or caches money. */
+function listChatIds(): string[] {
+	try {
+		return fs
+			.readdirSync(/* turbopackIgnore: true */ PATHS.chats)
+			.filter((f) => f.endsWith(".json"))
+			.map((f) => f.slice(0, -5));
+	} catch {
+		return [];
+	}
+}
+
 export function graphCosts(): GraphCostSummary {
-	const chats = stores.chatStore
-		.listChats()
-		.flatMap((summary) => {
-			const record = stores.chatStore.getChat(summary.id);
+	const chats = listChatIds().flatMap((id) => {
+		try {
+			const record = stores.chatStore.getChat(id);
 			return record?.extractions?.length
-				? [{ title: record.title ?? summary.id, extractions: record.extractions }]
+				? [{ title: record.title ?? id, extractions: record.extractions }]
 				: [];
-		});
+		} catch {
+			return [];
+		}
+	});
 	const sources = stores.graphStore
 		.readSources()
 		.filter((s) => s.extractions?.length)

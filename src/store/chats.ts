@@ -7,7 +7,7 @@
  * composition root (src/server/stores.ts); nothing else constructs it.
  */
 
-import * as fs from "node:fs";
+import fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { PATHS } from "../../config.ts";
@@ -33,9 +33,118 @@ import { activeProblemOf, danglingQuestionOf } from "../core/native-messages.ts"
 import { phaseAt3Lh } from "../core/phases.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 
+const MAX_CHAT_RECORD_LRU = 16;
+
+interface ChatSummaryCacheEntry {
+	mtimeMs: number;
+	size: number;
+	summary: ChatSummary;
+}
+
+interface ChatRecordCacheEntry {
+	mtimeMs: number;
+	size: number;
+	record: ChatRecord;
+}
+
+type LhChatCacheGlobal = {
+	__lhChatSummaryCacheByDir?: Map<string, Map<string, ChatSummaryCacheEntry>>;
+	__lhChatRecordLruByDir?: Map<string, Map<string, ChatRecordCacheEntry>>;
+};
+
+function summaryCacheFor(dir: string): Map<string, ChatSummaryCacheEntry> {
+	const g = globalThis as typeof globalThis & LhChatCacheGlobal;
+	const byDir = (g.__lhChatSummaryCacheByDir ??= new Map());
+	let map = byDir.get(dir);
+	if (!map) {
+		map = new Map();
+		byDir.set(dir, map);
+	}
+	return map;
+}
+
+function recordLruFor(dir: string): Map<string, ChatRecordCacheEntry> {
+	const g = globalThis as typeof globalThis & LhChatCacheGlobal;
+	const byDir = (g.__lhChatRecordLruByDir ??= new Map());
+	let lru = byDir.get(dir);
+	if (!lru) {
+		lru = new Map();
+		byDir.set(dir, lru);
+	}
+	return lru;
+}
+
+function setLruEntry(lru: Map<string, ChatRecordCacheEntry>, id: string, entry: ChatRecordCacheEntry): void {
+	if (lru.has(id)) {
+		lru.delete(id);
+	} else if (lru.size >= MAX_CHAT_RECORD_LRU) {
+		const oldest = lru.keys().next().value;
+		if (oldest !== undefined) lru.delete(oldest);
+	}
+	lru.set(id, entry);
+}
+
+function invalidateChatCache(dir: string, id: string): void {
+	summaryCacheFor(dir).delete(id);
+	recordLruFor(dir).delete(id);
+}
+
 function chatFile(id: string): string {
 	if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid chat id: ${id}`);
 	return path.join(/* turbopackIgnore: true */ PATHS.chats, `${id}.json`);
+}
+
+function readChatFromDisk(id: string, file: string): ChatRecord | null {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, "utf-8"));
+	} catch {
+		return null;
+	}
+	// Honest refusal (owner ruling 2026-10-10): a record stamped NEWER than
+	// this build (the downgrade scenario) reads as absent, never misparsed —
+	// the next read-modify-write must not rewrite what it doesn't understand.
+	const v = (parsed as { version?: unknown }).version;
+	if (typeof v === "number" && v > CURRENT_CHAT_VERSION) {
+		console.error(`[chat ${id}] record stamped with schema version ${v} > ${CURRENT_CHAT_VERSION} — this app build is older; refusing to read it`);
+		return null;
+	}
+	return parsed as ChatRecord;
+}
+
+function projectChatSummary(record: ChatRecord): ChatSummary | null {
+	const { messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, notes: _notes, attachments: _attachments, ...summary } = record;
+	// Per-record isolation (Wave B): a record whose messages fail the
+	// projection (e.g. pre-Wave-B UIMessage-format scratch — the
+	// zero-back-compat wipe makes these "corrupt") must not blank the
+	// whole sidebar — same isolation getChat's per-file catch gives.
+	try {
+		return structuredClone({
+			// turns and extractions stay out of the list payload (list =
+			// summaries; usage aggregates ride the full record, the picker
+			// never needs them).
+			...summary,
+			// Normalized kind: absent record field reads as teach.
+			kind: summary.kind ?? "teach",
+			messageCount: messages.length,
+			// Record-derived status for the session picker: phase from the
+			// transcript's explicit events (probe_done concluded / verdict
+			// accepted — docs/archive/probe-teach-split.md §4), pending question
+			// from the native dangling-call scan. Wave D: both folds read
+			// the NATIVE record (core/phases.ts phaseAt3Lh +
+			// native-messages.ts danglingQuestionOf). Liveness (busy) is
+			// NOT record-derived — the API route merges it (ChatListItem).
+			phase: phaseAt3Lh(messages),
+			pendingQuestion: danglingQuestionOf(messages) !== null,
+			// Practice: a posed problem with no conclude (the sidebar's
+			// "Problem waiting"); false on teaching sessions, which
+			// have no problem tool.
+			pendingProblem: activeProblemOf(messages) !== null,
+		});
+	} catch (err) {
+		console.error(`[chat ${summary.id}] summary projection failed:`, err);
+		return null;
+	}
 }
 
 /** THE SILENCE LAW (push S6, 2026-10-02): chats-changed announces ONLY
@@ -76,70 +185,104 @@ function createChat(
  *  lazy migration means existing files only get stamped on their next write.
  *  A future-version guard lives on the read side (getChat). */
 function writeChat(record: ChatRecord): void {
-	writeFileAtomicSync(chatFile(record.id), JSON.stringify({ ...record, version: CURRENT_CHAT_VERSION }, null, "\t"), { allowInPlaceFallback: true });
+	const file = chatFile(record.id);
+	const json = JSON.stringify({ ...record, version: CURRENT_CHAT_VERSION }, null, "\t");
+	writeFileAtomicSync(file, json, { allowInPlaceFallback: true });
+	const dir = PATHS.chats;
+	try {
+		const stat = fs.statSync(/* turbopackIgnore: true */ file);
+		// Parse the exact serialized JSON so cached records match disk reads (e.g. undefined properties stripped).
+		const diskRecord = JSON.parse(json) as ChatRecord;
+		setLruEntry(recordLruFor(dir), record.id, { mtimeMs: stat.mtimeMs, size: stat.size, record: diskRecord });
+		const summary = projectChatSummary(diskRecord);
+		const summaries = summaryCacheFor(dir);
+		if (summary) summaries.set(record.id, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+		else summaries.delete(record.id);
+	} catch {
+		invalidateChatCache(dir, record.id);
+	}
 }
 
 function getChat(id: string): ChatRecord | null {
-	let parsed: unknown;
+	const file = chatFile(id);
+	const dir = PATHS.chats;
+	const lru = recordLruFor(dir);
+	let stat: fs.Stats;
 	try {
-		parsed = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ chatFile(id), "utf-8"));
+		stat = fs.statSync(/* turbopackIgnore: true */ file);
 	} catch {
+		lru.delete(id);
 		return null;
 	}
-	// Honest refusal (owner ruling 2026-10-10): a record stamped NEWER than
-	// this build (the downgrade scenario) reads as absent, never misparsed —
-	// the next read-modify-write must not rewrite what it doesn't understand.
-	const v = (parsed as { version?: unknown }).version;
-	if (typeof v === "number" && v > CURRENT_CHAT_VERSION) {
-		console.error(`[chat ${id}] record stamped with schema version ${v} > ${CURRENT_CHAT_VERSION} — this app build is older; refusing to read it`);
+	const cached = lru.get(id);
+	if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+		// Promote to most-recently-used without mutating the cached record.
+		lru.delete(id);
+		lru.set(id, cached);
+		return structuredClone(cached.record);
+	}
+	const parsed = readChatFromDisk(id, file);
+	if (!parsed) {
+		lru.delete(id);
 		return null;
 	}
-	return parsed as ChatRecord;
+	setLruEntry(lru, id, { mtimeMs: stat.mtimeMs, size: stat.size, record: parsed });
+	return structuredClone(parsed);
 }
 
 function listChats(): ChatSummary[] {
 	try {
-		fs.mkdirSync(PATHS.chats, { recursive: true });
-		return fs
-			.readdirSync(/* turbopackIgnore: true */ PATHS.chats)
-			.filter((f) => f.endsWith(".json"))
-			.map((f) => getChat(f.slice(0, -5)))
-			.filter((r): r is ChatRecord => r !== null)
-			.map(({ messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, notes: _notes, attachments: _attachments, ...summary }) => {
-				// Per-record isolation (Wave B): a record whose messages fail the
-				// projection (e.g. pre-Wave-B UIMessage-format scratch — the
-				// zero-back-compat wipe makes these "corrupt") must not blank the
-				// whole sidebar — same isolation getChat's per-file catch gives.
-				try {
-					return {
-						// turns and extractions stay out of the list payload (list =
-						// summaries; usage aggregates ride the full record, the picker
-						// never needs them).
-						...summary,
-						// Normalized kind: absent record field reads as teach.
-						kind: summary.kind ?? "teach",
-						messageCount: messages.length,
-						// Record-derived status for the session picker: phase from the
-						// transcript's explicit events (probe_done concluded / verdict
-						// accepted — docs/archive/probe-teach-split.md §4), pending question
-						// from the native dangling-call scan. Wave D: both folds read
-						// the NATIVE record (core/phases.ts phaseAt3Lh +
-						// native-messages.ts danglingQuestionOf). Liveness (busy) is
-						// NOT record-derived — the API route merges it (ChatListItem).
-						phase: phaseAt3Lh(messages),
-						pendingQuestion: danglingQuestionOf(messages) !== null,
-						// Practice: a posed problem with no conclude (the sidebar's
-						// "Problem waiting"); false on teaching sessions, which
-						// have no problem tool.
-						pendingProblem: activeProblemOf(messages) !== null,
-					};
-				} catch (err) {
-					console.error(`[chat ${summary.id}] summary projection failed:`, err);
-					return null;
-				}
-			})
-			.filter((s) => s !== null)
-			.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+		const dir = PATHS.chats;
+		fs.mkdirSync(dir, { recursive: true });
+		const files = fs.readdirSync(/* turbopackIgnore: true */ dir).filter((f) => f.endsWith(".json"));
+		const summaries = summaryCacheFor(dir);
+		const lru = recordLruFor(dir);
+		const present = new Set<string>();
+		const out: ChatSummary[] = [];
+
+		for (const f of files) {
+			const id = f.slice(0, -5);
+			const file = chatFile(id);
+			present.add(id);
+			let stat: fs.Stats;
+			try {
+				stat = fs.statSync(/* turbopackIgnore: true */ file);
+			} catch {
+				summaries.delete(id);
+				lru.delete(id);
+				continue;
+			}
+			const cached = summaries.get(id);
+			if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+				out.push(cached.summary);
+				continue;
+			}
+			const lruCached = lru.get(id);
+			const record =
+				lruCached && lruCached.mtimeMs === stat.mtimeMs && lruCached.size === stat.size
+					? lruCached.record
+					: readChatFromDisk(id, file);
+			if (!record) {
+				summaries.delete(id);
+				continue;
+			}
+			const summary = projectChatSummary(record);
+			if (!summary) {
+				summaries.delete(id);
+				continue;
+			}
+			summaries.set(id, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+			out.push(summary);
+		}
+
+		for (const id of summaries.keys()) {
+			if (!present.has(id)) summaries.delete(id);
+		}
+		for (const id of lru.keys()) {
+			if (!present.has(id)) lru.delete(id);
+		}
+
+		return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 	} catch {
 		return [];
 	}
@@ -245,12 +388,15 @@ function renameChat(id: string, title: string): ChatRecord {
  *  into a 404. The record's graph traces and jobs are the route's
  *  choreography (core/graph-deletion.ts), not the store's. */
 function deleteChat(id: string): boolean {
+	const file = chatFile(id);
 	try {
-		fs.unlinkSync(chatFile(id));
-		removeLeftoverTemps(chatFile(id));
+		fs.unlinkSync(file);
+		removeLeftoverTemps(file);
+		invalidateChatCache(PATHS.chats, id);
 		emit("chats-changed", {}); // only a real removal — the present-entry law
 		return true;
 	} catch {
+		invalidateChatCache(PATHS.chats, id);
 		return false; // never existed, already deleted, or unreadable — same answer
 	}
 }

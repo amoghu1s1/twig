@@ -9,7 +9,7 @@
  * retain the Windows held-file compatibility fallback (owner integration q22).
  */
 
-import * as fs from "node:fs";
+import fs from "node:fs";
 import * as path from "node:path";
 import { PATHS } from "../../config.ts";
 import { emit } from "../core/events.ts";
@@ -21,6 +21,27 @@ import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 /** Background jobs (data/jobs). Not in config.ts PATHS (orchestrator-owned). */
 const JOBS_DIR = path.join(/* turbopackIgnore: true */ PATHS.data, "jobs");
 
+interface JobCacheEntry {
+	mtimeMs: number;
+	size: number;
+	job: JobRecord;
+}
+
+type LhJobCacheGlobal = {
+	__lhJobCacheByDir?: Map<string, Map<string, JobCacheEntry>>;
+};
+
+function jobCacheFor(dir: string): Map<string, JobCacheEntry> {
+	const g = globalThis as typeof globalThis & LhJobCacheGlobal;
+	const byDir = (g.__lhJobCacheByDir ??= new Map());
+	let map = byDir.get(dir);
+	if (!map) {
+		map = new Map();
+		byDir.set(dir, map);
+	}
+	return map;
+}
+
 function jobFile(id: string): string {
 	if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid job id: ${id}`);
 	return path.join(/* turbopackIgnore: true */ JOBS_DIR, `${id}.json`);
@@ -31,14 +52,23 @@ function jobFile(id: string): string {
  * readable even when its worker is native. A malformed/missing plugin identity
  * cannot grant plugin-kind jobs permission to fall back in place. */
 function writeJob(record: JobRecord): void {
+	const file = jobFile(record.id);
+	const json = JSON.stringify(record, null, "\t");
 	const strict = record.kind === "plugin" || record.plugin !== undefined;
-	writeFileAtomicSync(jobFile(record.id), JSON.stringify(record, null, "\t"), {
+	writeFileAtomicSync(file, json, {
 		allowInPlaceFallback: !strict,
 		...(strict ? { mode: 0o600 } : {}),
 	});
 	if (strict && process.platform !== "win32") {
 		const directory = fs.openSync(JOBS_DIR, "r");
 		try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
+	}
+	const cache = jobCacheFor(JOBS_DIR);
+	try {
+		const stat = fs.statSync(/* turbopackIgnore: true */ file);
+		cache.set(record.id, { mtimeMs: stat.mtimeMs, size: stat.size, job: JSON.parse(json) as JobRecord });
+	} catch {
+		cache.delete(record.id);
 	}
 }
 
@@ -67,9 +97,25 @@ function createJob(init: CreateJobInit): JobRecord {
 }
 
 function getJob(id: string): JobRecord | null {
+	const file = jobFile(id);
+	const cache = jobCacheFor(JOBS_DIR);
+	let stat: fs.Stats;
 	try {
-		return JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ jobFile(id), "utf-8")) as JobRecord;
+		stat = fs.statSync(/* turbopackIgnore: true */ file);
 	} catch {
+		cache.delete(id);
+		return null;
+	}
+	const cached = cache.get(id);
+	if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+		return structuredClone(cached.job);
+	}
+	try {
+		const job = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, "utf-8")) as JobRecord;
+		cache.set(id, { mtimeMs: stat.mtimeMs, size: stat.size, job });
+		return structuredClone(job);
+	} catch {
+		cache.delete(id);
 		return null;
 	}
 }
@@ -89,15 +135,40 @@ function updateJob(id: string, patch: JobPatch): JobRecord | null {
 	return next;
 }
 
+function readAllJobs(): JobRecord[] {
+	fs.mkdirSync(JOBS_DIR, { recursive: true });
+	const files = fs.readdirSync(/* turbopackIgnore: true */ JOBS_DIR).filter((f) => f.endsWith(".json"));
+	const cache = jobCacheFor(JOBS_DIR);
+	const present = new Set<string>();
+	const jobs: JobRecord[] = [];
+	for (const f of files) {
+		const id = f.slice(0, -5);
+		present.add(id);
+		const job = getJob(id);
+		if (job) jobs.push(job);
+	}
+	for (const id of cache.keys()) {
+		if (!present.has(id)) cache.delete(id);
+	}
+	return jobs;
+}
+
 /** All jobs for a chat, newest activity first. */
 function listJobs(chatId: string): JobRecord[] {
 	try {
-		fs.mkdirSync(JOBS_DIR, { recursive: true });
-		return fs
-			.readdirSync(/* turbopackIgnore: true */ JOBS_DIR)
-			.filter((f) => f.endsWith(".json"))
-			.map((f) => getJob(f.slice(0, -5)))
-			.filter((j): j is JobRecord => j !== null && j.chatId === chatId)
+		return readAllJobs()
+			.filter((j) => j.chatId === chatId)
+			.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+	} catch {
+		return [];
+	}
+}
+
+/** All currently running jobs across all chats, scanned in a single pass. */
+export function listRunningJobs(): JobRecord[] {
+	try {
+		return readAllJobs()
+			.filter((j) => j.status === "running")
 			.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 	} catch {
 		return [];
@@ -115,12 +186,16 @@ function findJobByToolCallId(chatId: string, toolCallId: string): JobRecord | nu
  *  jobs are still running, so every record here is terminal. */
 function deleteJobsForChat(chatId: string): number {
 	let removed = 0;
+	const cache = jobCacheFor(JOBS_DIR);
 	for (const job of listJobs(chatId)) {
+		const file = jobFile(job.id);
 		try {
-			fs.unlinkSync(jobFile(job.id));
-			removeLeftoverTemps(jobFile(job.id));
+			fs.unlinkSync(file);
+			removeLeftoverTemps(file);
+			cache.delete(job.id);
 			removed++;
 		} catch {
+			cache.delete(job.id);
 			/* already gone — the count is best-effort truth */
 		}
 	}
@@ -135,12 +210,17 @@ function deleteJobsForChat(chatId: string): number {
 function deleteJob(id: string): boolean {
 	const job = getJob(id);
 	if (!job) return false;
+	const cache = jobCacheFor(JOBS_DIR);
 	try {
 		fs.unlinkSync(jobFile(id));
 	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code === "ENOENT") return false; // already gone
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+			cache.delete(id);
+			return false; // already gone
+		}
 		throw err;
 	}
+	cache.delete(id);
 	emit("jobs-changed", { chatId: job.chatId });
 	return true;
 }
