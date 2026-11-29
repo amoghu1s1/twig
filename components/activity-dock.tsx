@@ -119,9 +119,10 @@ const EMPTY_FEED: ActivityFeed = { jobs: [], pluginWorkers: [], extractions: [],
 
 // ─── The activity feed (composition root: the root layout) ───────────────────
 
-const ActivityContext = createContext<{ feed: ActivityFeed; refresh: () => void }>({
+const ActivityContext = createContext<{ feed: ActivityFeed; refresh: () => void; hasProvider: boolean }>({
 	feed: EMPTY_FEED,
 	refresh: () => {},
+	hasProvider: false,
 });
 
 /**
@@ -195,14 +196,16 @@ export function ActivityProvider({ children }: { children: React.ReactNode }) {
 		[],
 	);
 
-	return <ActivityContext.Provider value={{ feed, refresh }}>{children}</ActivityContext.Provider>;
+	const contextValue = useMemo(() => ({ feed, refresh, hasProvider: true }), [feed, refresh]);
+
+	return <ActivityContext.Provider value={contextValue}>{children}</ActivityContext.Provider>;
 }
 
 /** The activity feed seam for the rest of the shell: the dock's data +
  *  its refresh nudge. The remaining nudgers are client-visible causes
  *  (the extract/import buttons — extraction-coverage, graph-view); every
  *  server-side cause announces itself on the events channel now. */
-export function useActivity(): { feed: ActivityFeed; refresh: () => void } {
+export function useActivity(): { feed: ActivityFeed; refresh: () => void; hasProvider: boolean } {
 	return useContext(ActivityContext);
 }
 

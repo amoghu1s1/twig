@@ -1180,7 +1180,7 @@ export const GraphView = memo(function GraphView({
 	// before the response — nudge at click and again at +600ms to catch the
 	// start; from its first setPhase the run announces itself on the events
 	// channel (S5), and the dock rides those announcements thereafter.
-	const refreshActivity = useActivity().refresh;
+	const { feed: activityFeed, refresh: refreshActivity, hasProvider: hasActivityProvider } = useActivity();
 	const notesImport = useNotesImport({
 		onStart: () => {
 			refreshActivity();
@@ -1189,8 +1189,12 @@ export const GraphView = memo(function GraphView({
 	});
 	const { importing, onImportFiles } = notesImport;
 
-	// Background pipeline status: read /api/graph/status; whenever a run
-	// LEAVES the feed (finished / aborted / failed), refetch the graph.
+	// Background pipeline status: when mounted inside ActivityProvider, reuse
+	// its /api/activity extractions feed instead of firing a duplicate
+	// /api/graph/status request; fall back to /api/graph/status only when
+	// GraphView is mounted standalone (e.g. isolated component tests).
+	// Whenever a run LEAVES the feed (finished / aborted / failed), refetch
+	// the graph.
 	// A run only leaves the registry after its merge + settle + usage
 	// persist complete, so disappearance ⇒ the graph change is already on
 	// disk. The old some→none transition batched PARALLEL runs into one
@@ -1202,16 +1206,12 @@ export const GraphView = memo(function GraphView({
 	// chunk jobs), NOT chatId: chatId-scoping re-batched per-chunk jobs
 	// into one end-of-import reveal (the exact bug this rule exists to
 	// prevent — a chunk's row leaving IS its merge landing).
-	const [pipelineRuns, setPipelineRuns] = useState<{ id: string; chatId: string; title: string; phase: string; startedAt: number }[]>([]);
-	const rowIdsRef = useRef<Set<string>>(new Set());
+	const [fetchedPipelineRuns, setFetchedPipelineRuns] = useState<{ id: string; chatId: string; title: string; phase: string; startedAt: number }[]>([]);
 	const readPipelineStatus = useCallback(() => {
 		fetch("/api/graph/status")
-			.then((res) => res.json() as Promise<{ runs: typeof pipelineRuns }>)
+			.then((res) => res.json() as Promise<{ runs: typeof fetchedPipelineRuns }>)
 			.then(({ runs }) => {
-				setPipelineRuns(runs);
-				const ids = new Set(runs.map((r) => r.id));
-				if ([...rowIdsRef.current].some((id) => !ids.has(id))) setRefreshTick((t) => t + 1);
-				rowIdsRef.current = ids;
+				setFetchedPipelineRuns(runs);
 			})
 			.catch(() => {}); // status is cosmetic — never surface read errors
 	}, []);
@@ -1224,19 +1224,25 @@ export const GraphView = memo(function GraphView({
 	// S4 law); resync heals a reconnect that ate events.
 	const statusDebounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useServerEvent("activity-changed", () => {
+		if (hasActivityProvider) return;
 		if (statusDebounceRef.current) clearTimeout(statusDebounceRef.current);
 		statusDebounceRef.current = setTimeout(() => {
 			statusDebounceRef.current = undefined;
 			readPipelineStatus();
 		}, 250);
 	});
-	useServerResync(() => readPipelineStatus());
+	useServerResync(() => {
+		if (!hasActivityProvider) readPipelineStatus();
+	});
 	useEffect(() => {
+		if (hasActivityProvider) return;
 		readPipelineStatus();
 		return () => {
 			if (statusDebounceRef.current) clearTimeout(statusDebounceRef.current);
 		};
-	}, [readPipelineStatus]);
+	}, [hasActivityProvider, readPipelineStatus]);
+
+	const pipelineRuns = hasActivityProvider ? activityFeed.extractions : fetchedPipelineRuns;
 
 	// Graph pipeline costs (2026-09 cost metrics wave): the cumulative fold
 	// of the usage channels (chat + notes extraction runs; the dead namer's
@@ -1260,9 +1266,13 @@ export const GraphView = memo(function GraphView({
 	// per job row — not only when the whole feed drains.
 	const prevRunIds = useRef(new Set<string>());
 	useEffect(() => {
-		const gone = [...prevRunIds.current].some((id) => !pipelineRuns.some((r) => r.id === id));
-		if (gone && prevRunIds.current.size > 0) refreshCosts();
-		prevRunIds.current = new Set(pipelineRuns.map((r) => r.id));
+		const ids = new Set(pipelineRuns.map((r) => r.id));
+		const gone = [...prevRunIds.current].some((id) => !ids.has(id));
+		if (gone && prevRunIds.current.size > 0) {
+			setRefreshTick((t) => t + 1);
+			refreshCosts();
+		}
+		prevRunIds.current = ids;
 	}, [pipelineRuns, refreshCosts]);
 
 	/* Deletion refresh (wave 6 chunk A): the DELETE /api/chats/:id response

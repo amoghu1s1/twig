@@ -11,21 +11,29 @@
 
 import assert from "node:assert/strict";
 import { describe, it, it as test } from "node:test";
+import { parseHTML } from "linkedom";
 import {
 	applyClusterLabels,
 	arrowGeometry,
 	isImpNodeId,
 	boxBlurRound,
 	fitTransform,
+	GraphCanvasRenderer,
 	labelAlpha,
 	pickNearest,
+	pickNearestWorld,
 	wrapRegionLabel,
 	zoomRatioOf,
 	LABELS_FADE_RATIO,
+	PICKING_PAD,
+	type CanvasData,
+	type CanvasNode,
+	type RendererCallbacks,
 } from "../components/graph-canvas.ts";
 import {
 	sanitizePhysicsTuning,
 	sanitizeRegionTuning,
+	sanitizeRenderSettings,
 	DEFAULT_PHYSICS_TUNING,
 	DEFAULT_REGION_TUNING,
 	REGION_BITMAP_OPTIONS,
@@ -257,6 +265,22 @@ describe("boxBlurRound (premultiplied region blur)", () => {
 		boxBlurRound(a, tmp, b, 1, 2, 0);
 		assert.deepEqual([...b], [1, 2, 3, 4, 5, 6, 7, 8]);
 	});
+
+	test("handles oversized scratch buffers safely for radius 0 and radius 1", () => {
+		const a = new Float32Array(16);
+		a.set([10, 20, 30, 255, 40, 50, 60, 255, 99, 99, 99, 99, 99, 99, 99, 99]);
+		const tmp = new Float32Array(16).fill(77);
+		const b = new Float32Array(20).fill(88);
+		boxBlurRound(a, tmp, b, 2, 1, 0);
+		assert.deepEqual([...b.subarray(0, 8)], [10, 20, 30, 255, 40, 50, 60, 255]);
+		// Tail elements beyond w*h*4 remain untouched when dst is larger than src.
+		assert.equal(b[8], 88);
+
+		const b2 = new Float32Array(16).fill(88);
+		boxBlurRound(a, tmp, b2, 2, 1, 1);
+		// Total alpha in the 2x1 active region is conserved (510); tail never bleeds in.
+		assert.ok(Math.abs(b2[3]! + b2[7]! - 510) < 1e-3);
+	});
 });
 
 describe("sanitizePhysicsTuning (physics controls)", () => {
@@ -412,5 +436,429 @@ describe("applyClusterLabels (the label-only rename channel)", () => {
 			W, MAXL, measure,
 		);
 		assert.equal(changed, false);
+	});
+});
+
+/** Reference screen-space picking matching the pre-optimization pickAt(). */
+function referencePickAtScreen<T extends { id: string; x: number; y: number }>(
+	nodes: readonly T[],
+	px: number,
+	py: number,
+	tx: number,
+	ty: number,
+	k: number,
+	nodeSize: number,
+	visible: ReadonlySet<string> | null,
+): T | null {
+	const maxDist = nodeSize * k + PICKING_PAD;
+	const projected: { id: string; x: number; y: number }[] = [];
+	for (const n of nodes) {
+		if (visible && !visible.has(n.id)) continue;
+		if (isImpNodeId(n.id)) continue;
+		projected.push({ id: n.id, x: n.x * k + tx, y: n.y * k + ty });
+	}
+	const hit = pickNearest(projected, px, py, maxDist);
+	if (!hit) return null;
+	return nodes.find((n) => n.id === hit.id) ?? null;
+}
+
+interface MockCanvasEnv {
+	canvas: HTMLCanvasElement;
+	fillTextCalls: Array<{ text: string; x: number; y: number }>;
+	regionImageDataHistory: Array<{ width: number; height: number; data: Uint8ClampedArray }>;
+	cleanup: () => void;
+}
+
+function setupRendererDom(clientWidth = 800, clientHeight = 600): MockCanvasEnv {
+	const dom = parseHTML("<html><body><canvas></canvas></body></html>");
+	const fillTextCalls: Array<{ text: string; x: number; y: number }> = [];
+	const regionImageDataHistory: Array<{ width: number; height: number; data: Uint8ClampedArray }> = [];
+
+	const makeCtx = (isRegionCanvas: boolean) => {
+		const backing = { w: clientWidth, h: clientHeight, pixels: new Uint8ClampedArray(clientWidth * clientHeight * 4) };
+		return {
+			font: "500 12px sans-serif",
+			fillStyle: "#000000",
+			strokeStyle: "#000000",
+			lineWidth: 1,
+			lineCap: "round",
+			globalAlpha: 1,
+			textAlign: "left",
+			textBaseline: "alphabetic",
+			imageSmoothingEnabled: true,
+			setTransform() {},
+			clearRect(_x: number, _y: number, w: number, h: number) {
+				if (isRegionCanvas) {
+					backing.w = w;
+					backing.h = h;
+					backing.pixels = new Uint8ClampedArray(w * h * 4);
+				}
+			},
+			save() {},
+			restore() {},
+			beginPath() {},
+			moveTo() {},
+			lineTo() {},
+			arc() {},
+			stroke() {},
+			fill() {},
+			drawImage() {},
+			measureText(text: string) {
+				return { width: text.length * 6 };
+			},
+			fillText(text: string, x: number, y: number) {
+				if (!isRegionCanvas) fillTextCalls.push({ text, x, y });
+			},
+			createRadialGradient() {
+				return { addColorStop() {} };
+			},
+			getImageData(_x: number, _y: number, w: number, h: number) {
+				const data = new Uint8ClampedArray(w * h * 4);
+				// Seed deterministic non-zero coverage pixels for blur/unpremultiply checks.
+				for (let i = 0; i < data.length; i += 4) {
+					if ((i / 4) % 7 === 0) {
+						data[i] = 120;
+						data[i + 1] = 180;
+						data[i + 2] = 240;
+						data[i + 3] = 255;
+					}
+				}
+				return { width: w, height: h, data };
+			},
+			putImageData(img: { width: number; height: number; data: Uint8ClampedArray }) {
+				if (isRegionCanvas) {
+					regionImageDataHistory.push({
+						width: img.width,
+						height: img.height,
+						data: new Uint8ClampedArray(img.data),
+					});
+				}
+			},
+		};
+	};
+
+	const mainCanvas = dom.document.querySelector("canvas") as unknown as HTMLCanvasElement & {
+		clientWidth: number;
+		clientHeight: number;
+	};
+	Object.defineProperties(mainCanvas, {
+		clientWidth: { configurable: true, value: clientWidth },
+		clientHeight: { configurable: true, value: clientHeight },
+	});
+	mainCanvas.getBoundingClientRect = () =>
+		({ left: 0, top: 0, right: clientWidth, bottom: clientHeight, width: clientWidth, height: clientHeight }) as DOMRect;
+	mainCanvas.setPointerCapture = () => {};
+	mainCanvas.releasePointerCapture = () => {};
+
+	const canvasProto = Object.getPrototypeOf(mainCanvas);
+	const prevGetContext = Object.getOwnPropertyDescriptor(canvasProto, "getContext");
+	Object.defineProperty(canvasProto, "getContext", {
+		configurable: true,
+		value(this: HTMLCanvasElement) {
+			return makeCtx(this !== mainCanvas);
+		},
+	});
+
+	class MockPath2D {
+		moveTo() {}
+		lineTo() {}
+		arc() {}
+		closePath() {}
+	}
+	class MockResizeObserver {
+		observe() {}
+		disconnect() {}
+	}
+
+	const globals: Record<string, unknown> = {
+		window: dom.window,
+		document: dom.document,
+		HTMLElement: dom.window.HTMLElement,
+		Element: dom.window.Element,
+		Node: dom.window.Node,
+		SVGElement: dom.window.SVGElement,
+		Path2D: MockPath2D,
+		ResizeObserver: MockResizeObserver,
+		requestAnimationFrame: () => 1,
+		cancelAnimationFrame: () => {},
+	};
+	const saved = new Map(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+	for (const [k, v] of Object.entries(globals)) {
+		Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+	}
+
+	return {
+		canvas: mainCanvas,
+		fillTextCalls,
+		regionImageDataHistory,
+		cleanup: () => {
+			if (prevGetContext) Object.defineProperty(canvasProto, "getContext", prevGetContext);
+			else Reflect.deleteProperty(canvasProto, "getContext");
+			for (const [k, desc] of saved) {
+				if (desc) Object.defineProperty(globalThis, k, desc);
+				else Reflect.deleteProperty(globalThis, k);
+			}
+		},
+	};
+}
+
+const TEST_COLORS = {
+	node: "#112233",
+	edge: "#445566",
+	label: "#778899",
+	hoverText: "#ffffff",
+	clusterLightness: { ring: 60, label: 78 },
+};
+
+const noopCallbacks: RendererCallbacks = {
+	onSelect() {},
+	onContext() {},
+	onStageClick() {},
+	onCameraMove() {},
+	onCommit() {},
+};
+
+describe("pickAt world-space parity", () => {
+	it("matches screen-space pickNearest across zoom, pan, filter, imp nodes, maxDist, and tie-breaking", () => {
+		const nodes: CanvasNode[] = [
+			{ id: "n1", x: 0, y: 0, label: "Origin" },
+			{ id: "n2", x: 10, y: 0, label: "Tie second" },
+			{ id: "arg_imp", x: 5, y: 0, label: "" }, // imp node sitting directly on the midpoint
+			{ id: "n3", x: -40, y: 30, label: "Filtered candidate" },
+			{ id: "n4", x: 120, y: -80, label: "Far node" },
+		];
+
+		const transforms = [
+			{ k: 1, x: 0, y: 0 },
+			{ k: 0.25, x: 240, y: -120 },
+			{ k: 2.5, x: -150, y: 95 },
+			{ k: 8, x: 400, y: 300 },
+		];
+		const visibleFilters: Array<ReadonlySet<string> | null> = [
+			null,
+			new Set(["n1", "n2", "arg_imp", "n4"]), // hides n3
+			new Set(["n2", "n3"]), // hides n1 so n2 wins the midpoint!
+			new Set(), // hides everything
+		];
+		const nodeSizes = [4, 12];
+
+		for (const t of transforms) {
+			for (const visible of visibleFilters) {
+				for (const nodeSize of nodeSizes) {
+					const maxDist = nodeSize * t.k + PICKING_PAD;
+					const probes: Array<[number, number]> = [
+						[5 * t.k + t.x, 0 * t.k + t.y],
+						[-40 * t.k + t.x, 30 * t.k + t.y],
+						[120 * t.k + t.x + (maxDist - 0.5), -80 * t.k + t.y],
+						[120 * t.k + t.x + maxDist, -80 * t.k + t.y],
+						[120 * t.k + t.x + (maxDist + 0.5), -80 * t.k + t.y],
+						[1000, 1000],
+					];
+					for (const [px, py] of probes) {
+						const expected = referencePickAtScreen(nodes, px, py, t.x, t.y, t.k, nodeSize, visible);
+						const actual = pickNearestWorld(nodes, px, py, t.x, t.y, t.k, nodeSize, visible);
+						assert.equal(
+							actual?.id ?? null,
+							expected?.id ?? null,
+							`parity mismatch at k=${t.k} tx=${t.x} ty=${t.y} nodeSize=${nodeSize} probe=(${px},${py})`,
+						);
+					}
+				}
+			}
+		}
+
+		assert.equal(pickNearestWorld(nodes, 5, 0, 0, 0, 1, 6, null)?.id, "n1");
+		assert.equal(pickNearestWorld(nodes, 5, 0, 0, 0, 1, 6, new Set(["n2"]))?.id, "n2");
+		assert.equal(pickNearestWorld(nodes, 120 * 2 + 22, -80 * 2, 0, 0, 2, 6, null), null);
+		assert.equal(pickNearestWorld(nodes, 120 * 2 + 21.9, -80 * 2, 0, 0, 2, 6, null)?.id, "n4");
+	});
+
+	it("GraphCanvasRenderer.pickAt matches reference across zoom/pan/filter via contextmenu", () => {
+		const env = setupRendererDom(800, 600);
+		const picked: Array<string | null> = [];
+		const initialCamera = { k: 2, x: 100, y: 50 };
+		const renderer = new GraphCanvasRenderer(
+			env.canvas,
+			{ ...noopCallbacks, onContext: (id) => picked.push(id) },
+			initialCamera,
+		);
+		try {
+			const nodes: CanvasNode[] = [
+				{ id: "n1", x: 0, y: 0, label: "One" },
+				{ id: "n2", x: 10, y: 0, label: "Two" },
+				{ id: "arg_1", x: 5, y: 0, label: "" },
+				{ id: "n3", x: 200, y: 200, label: "Three" },
+			];
+			const settings = sanitizeRenderSettings({ sizeUnits: "world", nodeSize: 6 });
+			const data: CanvasData = {
+				nodes,
+				edges: [],
+				clusters: [],
+				colors: TEST_COLORS,
+				fontFamily: "sans-serif",
+			};
+			renderer.setSettings(settings);
+			renderer.setData(data);
+
+			const invokeContext = (px: number, py: number) => {
+				const fn = (renderer as unknown as { onContextMenu: (e: MouseEvent) => void }).onContextMenu;
+				fn({ clientX: px, clientY: py, preventDefault() {} } as unknown as MouseEvent);
+			};
+
+			invokeContext(110, 50);
+			renderer.setVisible(new Set(["n2", "arg_1", "n3"]));
+			invokeContext(110, 50);
+			invokeContext(522, 450);
+			invokeContext(521.5, 450);
+
+			assert.deepEqual(picked, ["n1", "n2", null, "n3"]);
+		} finally {
+			renderer.destroy();
+			env.cleanup();
+		}
+	});
+});
+
+describe("buildRegions scratch buffer reuse and draw viewport culling", () => {
+	it("reuses regionBufA/B/Tmp when capacity suffices, reallocates only on growth, and zeroes unused tails", () => {
+		const env = setupRendererDom(800, 600);
+		const renderer = new GraphCanvasRenderer(env.canvas, noopCallbacks, { k: 1, x: 0, y: 0 });
+		type Internals = {
+			draw(): void;
+			regionBufA: Float32Array;
+			regionBufB: Float32Array;
+			regionBufTmp: Float32Array;
+		};
+		const internal = renderer as unknown as Internals;
+		try {
+			const settings = sanitizeRenderSettings({ sizeUnits: "world" });
+			renderer.setSettings(settings);
+			renderer.setRegionTuning({ enabled: true, bitmap: 128, blur: 20, dilation: 10, edgeAlpha: 0.5 });
+
+			const makeData = (span: number): CanvasData => ({
+				nodes: [
+					{ id: "a", x: 0, y: 0, label: "A" },
+					{ id: "b", x: span, y: span * 0.5, label: "B" },
+					{ id: "c", x: span, y: span, label: "C" },
+				],
+				edges: [{ from: "a", to: "b" }],
+				clusters: [{ id: "cl1", label: "Cluster", members: ["a", "b", "c"] }],
+				colors: TEST_COLORS,
+				fontFamily: "sans-serif",
+			});
+
+			renderer.setData(makeData(100));
+			internal.draw();
+			const bufA1 = internal.regionBufA;
+			const bufB1 = internal.regionBufB;
+			const bufTmp1 = internal.regionBufTmp;
+			const cap1 = bufA1.length;
+			assert.ok(cap1 > 0, "initial buffers allocated");
+			assert.equal(bufB1.length, cap1);
+			assert.equal(bufTmp1.length, cap1);
+
+			renderer.setRegionTuning({ enabled: true, bitmap: 256, blur: 20, dilation: 10, edgeAlpha: 0.5 });
+			internal.draw();
+			const bufA2 = internal.regionBufA;
+			const bufB2 = internal.regionBufB;
+			const bufTmp2 = internal.regionBufTmp;
+			const cap2 = bufA2.length;
+			assert.ok(cap2 > cap1, `grew capacity ${cap1} -> ${cap2}`);
+			assert.notEqual(bufA2, bufA1);
+
+			// Pollute the buffers before shrinking to prove tails are zeroed
+			bufA2.fill(999);
+			bufB2.fill(999);
+			bufTmp2.fill(999);
+
+			renderer.setRegionTuning({ enabled: true, bitmap: 128, blur: 0, dilation: 10, edgeAlpha: 0.5 });
+			internal.draw();
+			assert.equal(internal.regionBufA, bufA2, "regionBufA reused without reallocation");
+			assert.equal(internal.regionBufB, bufB2, "regionBufB reused without reallocation");
+			assert.equal(internal.regionBufTmp, bufTmp2, "regionBufTmp reused without reallocation");
+
+			const lastImg = env.regionImageDataHistory.at(-1)!;
+			const activeLen = lastImg.width * lastImg.height * 4;
+			assert.ok(activeLen < cap2, `shrunk activeLen ${activeLen} < cap2 ${cap2}`);
+
+			for (let i = activeLen; i < cap2; i++) {
+				assert.equal(internal.regionBufA[i], 0, `regionBufA[${i}] tail zeroed`);
+				assert.equal(internal.regionBufB[i], 0, `regionBufB[${i}] tail zeroed`);
+				assert.equal(internal.regionBufTmp[i], 0, `regionBufTmp[${i}] tail zeroed`);
+			}
+			for (let i = 0; i < lastImg.data.length; i++) {
+				assert.ok(Number.isFinite(lastImg.data[i]), `pixel[${i}] finite`);
+			}
+		} finally {
+			renderer.destroy();
+			env.cleanup();
+		}
+	});
+
+	it("draw() culls off-screen node and cluster labels using world viewport bounds with margin", () => {
+		const env = setupRendererDom(400, 300);
+		const renderer = new GraphCanvasRenderer(env.canvas, noopCallbacks, { k: 1, x: 0, y: 0 });
+		const internal = renderer as unknown as { draw(): void };
+		try {
+			const settings = sanitizeRenderSettings({
+				sizeUnits: "world",
+				nodeSize: 6,
+				labelSize: 12,
+				labelZoom: 10,
+				clusterLabels: true,
+			});
+			renderer.setSettings(settings);
+			renderer.setRegionTuning({ enabled: false });
+
+			const data: CanvasData = {
+				nodes: [
+					{ id: "in", x: 200, y: 150, label: "VisibleNode" },
+					{ id: "edgeTop", x: 100, y: -10, label: "EdgeTopNode" },
+					{ id: "offLeft", x: -500, y: 150, label: "OffLeft" },
+					{ id: "offRight", x: 900, y: 150, label: "OffRight" },
+					{ id: "offTop", x: 200, y: -500, label: "OffTop" },
+					{ id: "offBottom", x: 200, y: 800, label: "OffBottom" },
+				],
+				edges: [],
+				clusters: [
+					{ id: "cIn", label: "VisibleCluster", members: ["in"] },
+					{ id: "cOff", label: "OffscreenCluster", members: ["offRight"] },
+				],
+				colors: TEST_COLORS,
+				fontFamily: "sans-serif",
+			};
+			renderer.setData(data);
+
+			internal.draw();
+			const drawnNodeTexts = new Set(env.fillTextCalls.map((c) => c.text));
+			assert.equal(drawnNodeTexts.has("VisibleNode"), true);
+			assert.equal(drawnNodeTexts.has("EdgeTopNode"), true);
+			assert.equal(drawnNodeTexts.has("OffLeft"), false);
+			assert.equal(drawnNodeTexts.has("OffRight"), false);
+			assert.equal(drawnNodeTexts.has("OffTop"), false);
+			assert.equal(drawnNodeTexts.has("OffBottom"), false);
+
+			env.fillTextCalls.length = 0;
+			renderer.setSettings(sanitizeRenderSettings({
+				...settings,
+				labelZoom: 0.5,
+			}));
+			// Pan left with k=0.1, tx=390 on w=400: visible world x is [-3900, 100],
+			// rmMarginX = 110 / 0.1 = 1100 -> rMaxX = 1200. cIn (x=0) is visible; cOff (x=2000) is culled.
+			// kFit ≈ 320 / 2000 = 0.16, ratio = 1.6 > 0.75 -> regionAlpha = 1.
+			data.nodes = [
+				{ id: "in", x: 0, y: 150, label: "VisibleNode" },
+				{ id: "offRight", x: 2000, y: 150, label: "OffRight" },
+			];
+			(renderer as unknown as { transform: { k: number; x: number; y: number } }).transform = { k: 0.1, x: 390, y: 0 };
+			renderer.setData(data);
+			internal.draw();
+			const drawnClusterTexts = new Set(env.fillTextCalls.map((c) => c.text));
+			assert.equal(drawnClusterTexts.has("VisibleCluster"), true);
+			assert.equal(drawnClusterTexts.has("OffscreenCluster"), false);
+		} finally {
+			renderer.destroy();
+			env.cleanup();
+		}
 	});
 });

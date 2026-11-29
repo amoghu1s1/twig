@@ -307,7 +307,7 @@ const ZOOM_EASE_MS = 45; // wheel-zoom glide: exponential-ease time constant (~2
 
 /** Extra pickable radius (px) beyond the disc — the whole halo is
  *  hit-testable (the old flicker fix, minus the picking shader). */
-const PICKING_PAD = 10;
+export const PICKING_PAD = 10;
 
 /** Click vs drag threshold: pointer travel under this many px is a click. */
 const CLICK_SLOP = 4;
@@ -343,7 +343,8 @@ export function boxBlurRound(
 	radius: number,
 ): void {
 	if (radius <= 0) {
-		dst.set(src);
+		const len = w * h * 4;
+		dst.set(src.length > len ? src.subarray(0, len) : src);
 		return;
 	}
 	const div = radius * 2 + 1;
@@ -508,6 +509,40 @@ export function pickNearest<T extends { id: string; x: number; y: number }>(
 	return best;
 }
 
+/** Nearest visible non-imp node to screen pointer `(px, py)` by inverting
+ *  once to world space (`wx = (px - tx) / k`, `wy = (py - ty) / k`) and
+ *  scanning directly in world coordinates against `(maxDist / k) ** 2` with
+ *  zero per-call allocations. */
+export function pickNearestWorld<T extends { id: string; x: number; y: number }>(
+	nodes: readonly T[],
+	px: number,
+	py: number,
+	tx: number,
+	ty: number,
+	k: number,
+	nodeSize: number,
+	visible: ReadonlySet<string> | null,
+): T | null {
+	if (k <= 0) return null;
+	const wx = (px - tx) / k;
+	const wy = (py - ty) / k;
+	const maxDist = nodeSize * k + PICKING_PAD;
+	let best: T | null = null;
+	let bestD = (maxDist / k) ** 2;
+	for (const n of nodes) {
+		if (visible && !visible.has(n.id)) continue;
+		if (isImpNodeId(n.id)) continue; // pure geometry — never picked
+		const dx = n.x - wx;
+		const dy = n.y - wy;
+		const d = dx * dx + dy * dy;
+		if (d < bestD) {
+			bestD = d;
+			best = n;
+		}
+	}
+	return best;
+}
+
 // ─── Canvas text helpers (ported verbatim) ─────────────────────────────────
 
 /** "#rrggbb" + alpha → "rgba(...)". */
@@ -656,6 +691,10 @@ export class GraphCanvasRenderer {
 	private shaftsPath: Path2D = new Path2D();
 	private headsPath: Path2D = new Path2D();
 	private regionCanvas: HTMLCanvasElement | null = null;
+	/** Reusable premultiplied blur scratch buffers for buildRegions(). */
+	private regionBufA: Float32Array = new Float32Array(0);
+	private regionBufB: Float32Array = new Float32Array(0);
+	private regionBufTmp: Float32Array = new Float32Array(0);
 	/** World rect the bitmap covers (drawImage target coords). */
 	private regionRect: { minX: number; minY: number; w: number; h: number } | null = null;
 	/** Region labels: cluster centroid + hue, computed at splat build. */
@@ -667,6 +706,7 @@ export class GraphCanvasRenderer {
 	private regionBuiltVersion = -1;
 	private frameCount = 0; // draw counter for the live-sim splat throttle
 	private labelLines = new Map<string, string[]>();
+	private maxLabelLines = 1;
 	private worldLabelFont = "";
 	private world: WorldSizes = { nodeR: 0, glowOuter: 0, labelSize: 0, labelGap: 0 };
 
@@ -924,6 +964,9 @@ export class GraphCanvasRenderer {
 		this.canvas.removeEventListener("pointerleave", this.onPointerLeave);
 		this.canvas.removeEventListener("contextmenu", this.onContextMenu);
 		this.canvas.style.cursor = "";
+		this.regionBufA = new Float32Array(0);
+		this.regionBufB = new Float32Array(0);
+		this.regionBufTmp = new Float32Array(0);
 	}
 
 	// ── Event handlers (state mutation only — never draw) ──
@@ -1070,23 +1113,22 @@ export class GraphCanvasRenderer {
 
 	private pickAt(px: number, py: number): CanvasNode | null {
 		if (!this.data || !this.settings) return null;
-		// Screen positions, filtered to visible nodes.
-		const { x: tx, y: ty, k } = this.transform;
-		// Discs scale with the camera now: their screen radius is
-		// nodeSize × k/kFit; the halo pad stays a constant screen pad.
+		// Invert pointer coordinates once to world space and scan visible
+		// non-imp nodes directly (zero per-pointermove allocations).
 		// nodeSize is world units now (2026-09-15): the on-screen hit radius
 		// is the disc's world radius × the camera zoom, plus the constant
 		// screen pad — the whole halo stays hit-testable.
-		const maxDist = this.settings.nodeSize * k + PICKING_PAD;
-		const projected: { id: string; x: number; y: number }[] = [];
-		for (const n of this.data.nodes) {
-			if (this.visible && !this.visible.has(n.id)) continue;
-			if (isImpNodeId(n.id)) continue; // pure geometry — never picked
-			projected.push({ id: n.id, x: n.x * k + tx, y: n.y * k + ty });
-		}
-		const hit = pickNearest(projected, px, py, maxDist);
-		if (!hit) return null;
-		return this.nodeById.get(hit.id) ?? null;
+		const { x: tx, y: ty, k } = this.transform;
+		return pickNearestWorld(
+			this.data.nodes,
+			px,
+			py,
+			tx,
+			ty,
+			k,
+			this.settings.nodeSize,
+			this.visible,
+		);
 	}
 
 	private setHover(nodeId: string | null): void {
@@ -1310,9 +1352,15 @@ export class GraphCanvasRenderer {
 		const prevFont = ctx.font;
 		ctx.font = this.worldLabelFont;
 		const maxW = LABEL_MAX_WIDTH * (settings.labelSize / LABEL_SIZE);
+		let maxLines = 1;
 		for (const n of data.nodes) {
-			if (isVisible(n.id) && !isImpNodeId(n.id)) this.labelLines.set(n.id, wrapLabel(ctx, n.label, maxW));
+			if (isVisible(n.id) && !isImpNodeId(n.id)) {
+				const lines = wrapLabel(ctx, n.label, maxW);
+				this.labelLines.set(n.id, lines);
+				if (lines.length > maxLines) maxLines = lines.length;
+			}
 		}
+		this.maxLabelLines = maxLines;
 		ctx.font = prevFont;
 	}
 
@@ -1578,7 +1626,16 @@ export class GraphCanvasRenderer {
 			const blurPx = tuning.blur > 0 ? Math.max(1, Math.round(blurW / cell)) : 0;
 			const img = rctx.getImageData(0, 0, bw, bh);
 			const n = bw * bh * 4;
-			const a = new Float32Array(n);
+			if (this.regionBufA.length < n) {
+				this.regionBufA = new Float32Array(n);
+				this.regionBufB = new Float32Array(n);
+				this.regionBufTmp = new Float32Array(n);
+			} else if (this.regionBufA.length > n) {
+				this.regionBufA.fill(0, n);
+				this.regionBufB.fill(0, n);
+				this.regionBufTmp.fill(0, n);
+			}
+			const a = this.regionBufA.length === n ? this.regionBufA : this.regionBufA.subarray(0, n);
 			for (let i = 0; i < n; i += 4) {
 				const alpha = img.data[i + 3]! / 255;
 				a[i] = img.data[i]! * alpha;
@@ -1586,8 +1643,8 @@ export class GraphCanvasRenderer {
 				a[i + 2] = img.data[i + 2]! * alpha;
 				a[i + 3] = img.data[i + 3]!;
 			}
-			const b = new Float32Array(n);
-			const tmp = new Float32Array(n); // scratch inside each round only
+			const b = this.regionBufB.length === n ? this.regionBufB : this.regionBufB.subarray(0, n);
+			const tmp = this.regionBufTmp.length === n ? this.regionBufTmp : this.regionBufTmp.subarray(0, n); // scratch inside each round only
 			boxBlurRound(a, tmp, b, bw, bh, blurPx); // a → b
 			boxBlurRound(b, tmp, a, bw, bh, blurPx); // b → a
 			boxBlurRound(a, tmp, b, bw, bh, blurPx); // a → b (result)
@@ -1651,6 +1708,15 @@ export class GraphCanvasRenderer {
 		const nodeAlpha = labelAlpha(ratio, settings.labelZoom);
 		const regionAlpha = 1 - nodeAlpha;
 		const { nodeR, glowOuter } = this.world;
+		// Visible world viewport bounds (computed once per frame) with label
+		// margin so off-screen labels skip drawNameLines / fillText.
+		const labelMarginX = LABEL_MAX_WIDTH * (settings.labelSize / LABEL_SIZE) * 0.5 + nodeR;
+		const labelMarginY =
+			nodeR + this.world.labelGap + this.maxLabelLines * this.world.labelSize * LABEL_LINE_HEIGHT;
+		const vMinX = -tx / k - labelMarginX;
+		const vMaxX = (w - tx) / k + labelMarginX;
+		const vMinY = -ty / k - labelMarginY;
+		const vMaxY = (h - ty) / k + labelMarginY;
 
 		// 1. Cluster regions: one tiny world-space bitmap blit. The upscale
 		//    blur is the region softness; adjacent cluster tints blend
@@ -1690,6 +1756,7 @@ export class GraphCanvasRenderer {
 			for (const [id, lines] of this.labelLines) {
 				const n = this.nodeById.get(id);
 				if (!n) continue;
+				if (n.x < vMinX || n.x > vMaxX || n.y < vMinY || n.y > vMaxY) continue;
 				drawNameLines(ctx, n.x, n.y, lines, this.world, data.colors.label);
 			}
 			ctx.restore();
@@ -1739,8 +1806,15 @@ export class GraphCanvasRenderer {
 			// Screen px ÷ k = world units — the lines stay evenly spaced
 			// at a constant on-screen pitch at any zoom.
 			const lineH = (settings.clusterLabelSize * REGION_LABEL_LINE_HEIGHT) / k;
+			const rmMarginX = (REGION_LABEL_MAX_WIDTH * 0.5) / k;
+			const rmMarginY = (REGION_LABEL_MAX_LINES * lineH) * 0.5;
+			const rMinX = -tx / k - rmMarginX;
+			const rMaxX = (w - tx) / k + rmMarginX;
+			const rMinY = -ty / k - rmMarginY;
+			const rMaxY = (h - ty) / k + rmMarginY;
 			for (const rm of this.regionMeta) {
 				if (!rm.lines) continue;
+				if (rm.cx < rMinX || rm.cx > rMaxX || rm.cy < rMinY || rm.cy > rMaxY) continue;
 				ctx.fillStyle = `hsla(${rm.hue}, 55%, ${data.colors.clusterLightness.label}%, 0.85)`;
 				const firstOffset = (-(rm.lines.length - 1) / 2) * lineH;
 				for (let i = 0; i < rm.lines.length; i++) {
