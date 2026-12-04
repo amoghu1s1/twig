@@ -194,4 +194,49 @@ describe("Practice v2 flow & routes", () => {
 		const blocked = await problemTool(gate).execute("c3", { statement: "Q2", mode: "recall", modelSolution: "S2" } as never);
 		assert.equal(blocked.isError, true);
 	});
+
+	it("ask dock action sends [CLARIFYING QUESTION] and non-empty Why? skips auto-conclude on clean pass", async () => {
+		const chat = createPracticeChat("Test: ask + why");
+		const CHECK = {
+			statement: "Is $\\mathbb{Z}/4\\mathbb{Z}$ a field?",
+			mode: "recall",
+			options: [{ label: "Yes" }, { label: "No" }],
+			correctAnswer: "No",
+			modelSolution: "2 is a zero divisor mod 4.",
+		};
+		const { engine, calls } = scripted([
+			() => fauxAssistantMessage([fauxToolCall("practice_check", CHECK, { id: "chk-1" })], { stopReason: "toolUse" }),
+			() => fauxAssistantMessage([fauxText("Z/nZ refers to the integers modulo n.")]),
+			() => fauxAssistantMessage([fauxText("Good instinct—zero divisors indeed block invertibility!")]),
+		]);
+		const factory: Parameters<typeof handleChatRequest>[1] = (opts) =>
+			createPracticeAgent({ chatId: chat.id, chatStore }, { engine, messages: opts.messages });
+
+		await drainTurn(post(chat.id, { type: "text", text: "start" }), factory);
+
+		// Clarifying question uses [CLARIFYING QUESTION]
+		await drainTurn(post(chat.id, { type: "thinking", problemCallId: "chk-1", text: "What does Z/4Z mean?", action: "ask" }), factory);
+		assert.ok(calls[calls.length - 1]!.includes("[CLARIFYING QUESTION]"));
+
+		// First-pass right answer WITH non-empty "Why?" wakes agent instead of auto-concluding
+		await drainTurn(
+			post(chat.id, {
+				type: "practice-structured-submit",
+				problemCallId: "chk-1",
+				format: "check",
+				payload: { chosen: ["No"] },
+				passed: true,
+				thinking: "Because 2 * 2 = 0 mod 4",
+				summaryText: "Selected No (correct)",
+			}),
+			factory,
+		);
+		const record = chatStore.getChat(chat.id)!;
+		assert.equal(
+			record.messages.some((m) => m.role === "assistant" && m.content.some((b) => b.type === "toolCall" && b.name === "conclude")),
+			false,
+			"non-empty Why? must not auto-conclude; Practice agent responds instead",
+		);
+		assert.ok(calls[calls.length - 1]!.includes("Because 2 * 2 = 0 mod 4"));
+	});
 });

@@ -31,6 +31,13 @@ const practiceTargetField = Type.Optional(
 	}),
 );
 
+const practiceTopicField = Type.Optional(
+	Type.String({
+		description:
+			"Optional short concept label for free-form sessions without graph target ids (e.g. 'chain rule') so retests track per concept.",
+	}),
+);
+
 // ─── 1. practice_check (Single/Multi-select) ────────────────────────────────
 
 export const practiceCheckInputSchema = Type.Object({
@@ -39,6 +46,7 @@ export const practiceCheckInputSchema = Type.Object({
 	}),
 	mode: practiceModeField,
 	target: practiceTargetField,
+	topic: practiceTopicField,
 	options: Type.Array(
 		Type.Object({
 			label: Type.String({ description: "Display label for the option — a bare claim, no hints or leakage." }),
@@ -121,6 +129,7 @@ export const practiceMatchInputSchema = Type.Object({
 	}),
 	mode: practiceModeField,
 	target: practiceTargetField,
+	topic: practiceTopicField,
 	categories: Type.Array(
 		Type.Object({
 			id: Type.String({ description: "Short unique category key (e.g. 'cat_a')." }),
@@ -230,6 +239,7 @@ export const practiceCodeInputSchema = Type.Object({
 	}),
 	mode: practiceModeField,
 	target: practiceTargetField,
+	topic: practiceTopicField,
 	language: practiceCodeLanguage,
 	starterCode: Type.String({
 		description: "Starter code in the editor (may be empty for write-from-scratch).",

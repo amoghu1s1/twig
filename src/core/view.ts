@@ -344,7 +344,12 @@ function projectRange(
 					const part = toolPartOf(block, live, streamingMessage);
 					const pluginProblem = pluginProblemForCall(messages, { messageId: m.id, contentIndex, toolCallId: block.id, toolName: block.name });
 					if (pluginProblem) { part.pluginProblem = pluginProblem; part.input = pluginProblem.input; }
-					if ((QUESTION_TOOLS as readonly string[]).includes(block.name)) {
+					if (
+						(QUESTION_TOOLS as readonly string[]).includes(block.name) ||
+						isPracticePoseTool(block.name) ||
+						block.name === PRACTICE_CONCLUDE_TOOL ||
+						block.name === "practice_summary"
+					) {
 						part.sourceMessageId = m.id;
 						part.sourceContentIndex = contentIndex;
 					}

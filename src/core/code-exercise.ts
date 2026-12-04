@@ -19,6 +19,7 @@
  */
 
 import { Type, type Static } from "typebox";
+import { priorVerdictField } from "./question-core.ts";
 
 // ─── languages + the runtime seam ───────────────────────────────────────────
 
@@ -117,6 +118,7 @@ export const codeExerciseInputObject = Type.Object({
 			"plan_init node slugs (validated at call time; a mismatched id is rejected back to you).",
 	}),
 	...codeExerciseBase,
+	priorVerdict: priorVerdictField,
 });
 
 /** The DISPLAY parse schema (tool-parts.ts): the shared fields only —

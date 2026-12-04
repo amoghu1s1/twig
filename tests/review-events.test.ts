@@ -217,4 +217,23 @@ describe("reviewEventsFromMessages", () => {
 			assert.equal(reviewEventsFromMessages(messages, "s1")[0]?.missClass, expected);
 		});
 	}
+
+	it("emits ReviewEvents for practice_check, practice_match, and practice_code poses", () => {
+		const messages = [
+			...call("practice_check", "pc1", { target: ["n_chk"] }, 1),
+			...conclude("c_chk", { outcome: "solved", rung: null }, 2),
+			...call("practice_match", "pm1", { target: ["n_mat"] }, 3),
+			...conclude("c_mat", { outcome: "solvedWithHints", rung: "R1" }, 4),
+			...call("practice_code", "pcode1", { target: ["n_cod"] }, 5),
+			...conclude("c_cod", { outcome: "surrendered", rung: "R4", retest: true }, 6),
+		];
+		assert.deepEqual(
+			reviewEventsFromMessages(messages, "s1").map((e) => [e.nodeId, e.outcome, e.retest]),
+			[
+				["n_chk", "solved", false],
+				["n_mat", "solvedWithHints", false],
+				["n_cod", "surrendered", true],
+			],
+		);
+	});
 });

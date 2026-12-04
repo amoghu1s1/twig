@@ -19,6 +19,12 @@ export const practiceProblemInputSchema = Type.Object({
 				"Names are normalized to ids at the seam; an unknown proposition is rejected.",
 		}),
 	),
+	topic: Type.Optional(
+		Type.String({
+			description:
+				"Optional short concept label for free-form sessions without graph target ids (e.g. 'chain rule', 'integration by parts') so retests track per concept.",
+		}),
+	),
 	modelSolution: Type.String({
 		description: "REQUIRED — the full solution, moves in order, committed BEFORE the learner sees the problem. This IS the reveal — conclude shows it verbatim; never re-author it.",
 	}),

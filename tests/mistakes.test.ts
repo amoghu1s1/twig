@@ -318,3 +318,40 @@ describe("the mistakes service and routes", () => {
 		server.analysisEngineOverride.current = undefined;
 	});
 });
+
+describe("findMistakes predictions & graded code-exercises", () => {
+	it("excludes questionType='predict' misses and captures failed graded code-exercises", () => {
+		const codeExercise = (over: Record<string, unknown>) => ({
+			kind: "code-exercise",
+			questionText: "Write double(x)",
+			language: "python",
+			code: "def double(x): return x",
+			explanation: "Multiply by 2",
+			graded: true,
+			lastRun: { stdout: "", error: "AssertionError: expected 4", timedOut: false, durationMs: 2, passed: false },
+			answeredAt: "2026-10-27T10:00:00.000Z",
+			...over,
+		});
+		const msgs: LhMessage[] = [
+			call("p_wrong", "quiz", { type: "predict" }),
+			result("p_wrong", "quiz", answer({ questionType: "predict", correct: false })),
+			call("p_dk", "quiz", { type: "predict" }),
+			result("p_dk", "quiz", answer({ questionType: "predict", dontKnow: true, answers: [], correct: false })),
+			call("c_wrong", "quiz", { type: "check" }),
+			result("c_wrong", "quiz", answer({ questionType: "check", correct: false })),
+			call("ce_fail", "code-exercises", {}),
+			result("ce_fail", "code-exercises", codeExercise({})),
+			call("ce_pass", "code-exercises", {}),
+			result("ce_pass", "code-exercises", codeExercise({ lastRun: { stdout: "ok", timedOut: false, durationMs: 1, passed: true } })),
+			call("ce_ungraded", "code-exercises", {}),
+			result("ce_ungraded", "code-exercises", codeExercise({ graded: false })),
+		];
+		assert.deepEqual(
+			findMistakes("c_s1", msgs).map((m) => [m.id, m.kind, m.origin]),
+			[
+				["c_s1:c_wrong", "missed", "quiz"],
+				["c_s1:ce_fail", "missed", "code-exercises"],
+			],
+		);
+	});
+});

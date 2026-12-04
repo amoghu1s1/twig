@@ -461,6 +461,9 @@ export function newThinkingMessage(
 		case "flag-bad":
 			content = trimmed ? `${FLAG_BAD_TEXT}\nLearner note:\n${text}` : FLAG_BAD_TEXT;
 			break;
+		case "ask":
+			content = `[CLARIFYING QUESTION]\n${text}`;
+			break;
 		default:
 			content = `${THINKING_LABEL}:\n${text}`;
 			break;

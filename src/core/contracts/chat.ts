@@ -467,6 +467,8 @@ export interface ArtifactPartProps {
 		type: string;
 		state: string;
 		toolCallId: string;
+		sourceMessageId?: string;
+		sourceContentIndex?: number;
 		input?: unknown;
 		output?: unknown;
 		/** Native result images, separate from the tool's presentation metadata. */

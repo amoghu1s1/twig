@@ -354,7 +354,7 @@ export function parseChatInput(input: unknown): ChatInput {
 			const images = parseImages(i.images);
 			const occurrence = parseOptionalOccurrence(i.occurrence, images);
 			const text = typeof i.text === "string" ? i.text : "";
-			const allowsEmpty = action !== undefined && action !== "submit";
+			const allowsEmpty = action !== undefined && action !== "submit" && action !== "ask";
 			if (typeof i.text !== "string" || (!allowsEmpty && !text.trim() && !images)) {
 				throw new ChatInputError("thinking input requires non-empty text or images");
 			}
@@ -479,6 +479,7 @@ export function inputAppends(
 			const ledger = foldPracticeLedger(record.messages);
 			const cleanFirstPass =
 				input.passed === true &&
+				!(input.thinking?.trim()) &&
 				(ledger.activeProblem?.attempts ?? 0) === 0 &&
 				(ledger.activeProblem?.hints ?? 0) === 0;
 			return [

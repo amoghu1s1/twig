@@ -6,6 +6,7 @@
 
 import type { GraphNode } from "./contracts/graph.ts";
 import type { PracticeSummaryData, PracticeSummaryItem } from "./contracts/practice.ts";
+import { repairMathForDisplay } from "./math-delims.ts";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
 	return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -19,8 +20,8 @@ function parseSummaryItems(raw: unknown): PracticeSummaryItem[] {
 	for (const entry of raw) {
 		const rec = asRecord(entry);
 		if (!rec || typeof rec.area !== "string" || typeof rec.note !== "string") continue;
-		const area = rec.area.trim();
-		const note = rec.note.trim();
+		const area = repairMathForDisplay(rec.area.trim());
+		const note = repairMathForDisplay(rec.note.trim());
 		if (!area || !note) continue;
 		const targets = Array.isArray(rec.targets)
 			? [...new Set(rec.targets.filter((t): t is string => typeof t === "string" && t.trim().length > 0).map((t) => t.trim()))]
@@ -33,7 +34,7 @@ function parseSummaryItems(raw: unknown): PracticeSummaryItem[] {
 export function parsePracticeSummaryInput(raw: unknown): PracticeSummaryData | undefined {
 	const rec = asRecord(raw);
 	if (!rec || typeof rec.summary !== "string") return undefined;
-	const summary = rec.summary.trim();
+	const summary = repairMathForDisplay(rec.summary.trim());
 	if (!summary) return undefined;
 	return {
 		summary,

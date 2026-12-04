@@ -78,7 +78,7 @@ export function parseSideAnchor(raw: unknown): SideChatAnchor {
 	if (!raw || typeof raw !== "object") throw new SideChatInputError("anchor must be an object");
 	const a = raw as Record<string, unknown>;
 	if (typeof a.messageId !== "string" || !ID_RE.test(a.messageId)) throw new SideChatInputError("anchor.messageId is invalid");
-	if (typeof a.partId !== "string" || !a.partId.startsWith(`${a.messageId}-t`)) throw new SideChatInputError("anchor.partId must belong to anchor.messageId");
+	if (typeof a.partId !== "string" || (!a.partId.startsWith(`${a.messageId}-t`) && !a.partId.startsWith(`${a.messageId}-p`))) throw new SideChatInputError("anchor.partId must belong to anchor.messageId");
 	if (typeof a.blockIndex !== "number" || !Number.isSafeInteger(a.blockIndex) || a.blockIndex < 0) {
 		throw new SideChatInputError("anchor.blockIndex must be a non-negative integer");
 	}
@@ -145,9 +145,20 @@ export function anchorPointsAtProse(messages: readonly LhMessage[], anchor: Side
 	if (!message || message.role !== "assistant") return false;
 	const assistant = message as AssistantMessage;
 	if (assistant.stopReason === "pending") return false;
+	const failed = failedOutputCallIds(messages);
+	if (anchor.partId.startsWith(`${anchor.messageId}-p`)) {
+		const callId = anchor.partId.slice(`${anchor.messageId}-p`.length);
+		if (!callId || failed.has(callId)) return false;
+		return assistant.content.some(
+			(block) =>
+				block.type === "toolCall" &&
+				block.id === callId &&
+				(isPracticePoseTool(block.name) || block.name === PRACTICE_CONCLUDE_TOOL || block.name === "practice_summary"),
+		);
+	}
 	const suffix = anchor.partId.slice(`${anchor.messageId}-t`.length);
 	if (!/^\d+$/.test(suffix)) return false;
-	return Number(suffix) < textPartCount(assistant, failedOutputCallIds(messages));
+	return Number(suffix) < textPartCount(assistant, failed);
 }
 
 /** How many `-t<n>` text parts projectView mints for this message: every

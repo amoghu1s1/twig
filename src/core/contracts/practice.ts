@@ -66,6 +66,7 @@ export function normalizePracticeMeta(
 
 export const PRACTICE_THINKING_ACTIONS = [
 	"submit",
+	"ask",
 	"hint",
 	"show-solution",
 	"step-down",

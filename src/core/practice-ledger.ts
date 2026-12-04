@@ -36,6 +36,7 @@ export interface TargetPracticeState {
 export interface PracticeRetestItem {
 	problemCallId: string;
 	statement: string;
+	topic?: string;
 	targets: string[];
 	targetNames: string[];
 }
@@ -138,6 +139,7 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 		toolCallId: string;
 		toolName: string;
 		mode: PracticeDemandMode | null;
+		topic?: string;
 		targets: string[];
 		statement: string;
 		attempts: number;
@@ -168,6 +170,7 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 				} else if (action === "submit") {
 					activePose.attempts += 1;
 				}
+				// Clarifying questions (action === "ask") never count as attempts or hints.
 				continue;
 			}
 			if (marker.customType === "practice-structured-submit" && activePose) {
@@ -192,11 +195,13 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 			if (isPluginPoseTool(m, bi, block, cleanIds) || (cleanIds.has(block.id) && pluginPoseIds.has(block.id))) {
 				const args = (block.arguments ?? {}) as Record<string, unknown>;
 				const targets = normalizeTargets(args.target);
+				const topic = typeof args.topic === "string" && args.topic.trim().length > 0 ? args.topic.trim() : undefined;
 				for (const tid of targets) ensureTarget(tid);
 				activePose = {
 					toolCallId: block.id,
 					toolName: block.name,
 					mode: normalizeMode(args.mode),
+					...(topic ? { topic } : {}),
 					targets,
 					statement: typeof args.statement === "string" ? args.statement : "",
 					attempts: 0,
@@ -265,15 +270,29 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 						return remaining.length > 0;
 					});
 				}
-				// Also clear untagged retest if an untagged later problem was solved cleanly.
+				// Clear untagged retest items per matching topic rather than wiping all untagged items.
 				if (pose.targets.length === 0 && (outcome === "solved" || outcome === "solvedWithHints") && !wantsRetest) {
-					retestQueue = retestQueue.filter((item) => item.targets.length > 0);
+					const solvedTopic = pose.topic?.toLowerCase();
+					if (solvedTopic) {
+						retestQueue = retestQueue.filter((item) => item.targets.length > 0 || item.topic?.toLowerCase() !== solvedTopic);
+					} else {
+						let droppedLegacyUntagged = false;
+						retestQueue = retestQueue.filter((item) => {
+							if (item.targets.length > 0 || item.topic) return true;
+							if (!droppedLegacyUntagged) {
+								droppedLegacyUntagged = true;
+								return false;
+							}
+							return true;
+						});
+					}
 				}
 
 				if (wantsRetest) {
 					retestQueue.push({
 						problemCallId: pose.toolCallId,
 						statement: pose.statement.replace(/\s+/g, " ").trim().slice(0, 120),
+						...(pose.topic ? { topic: pose.topic } : {}),
 						targets: pose.targets,
 						targetNames: pose.targets.map((tid) => targetMap.get(tid)?.name ?? tid),
 					});
@@ -387,8 +406,8 @@ export function formatPracticeLedgerForPrompt(
 	if (ledger.retestQueue.length > 0) {
 		lines.push("", "Pending retest queue (pose a fresh-surface problem covering these before wrapping up):");
 		for (const item of ledger.retestQueue) {
-			const who = item.targetNames.length > 0 ? item.targetNames.join(", ") : "untagged";
-			lines.push(`- [${who}] ${item.statement || "(prior problem)"}`);
+			const who = item.targetNames.length > 0 ? item.targetNames.join(", ") : (item.topic ?? "untagged");
+			lines.push(`- [${who}] ${item.topic ? item.topic : (item.statement || "(prior problem)")}`);
 		}
 	}
 

@@ -6,6 +6,7 @@
  *  model call. */
 
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
+import { CODE_EXERCISE_TOOL, isCodeExerciseAnswer } from "./code-exercise.ts";
 import type { LhMessage } from "./native-messages.ts";
 import { PRACTICE_CONCLUDE_TOOL, problemInputForConclude } from "./native-messages.ts";
 import type { QuestionAnswerData } from "./question-core.ts";
@@ -110,7 +111,7 @@ export interface MistakeRecord extends MistakeDraft {
 	error?: string;
 }
 
-const QUIZ_TOOLS = new Set(["quiz", "probe", "explain", "mcq", "mcq_batch"]);
+const QUIZ_TOOLS = new Set(["quiz", "probe", "explain", "recall", "mcq", "mcq_batch"]);
 const UNCLEAN_OUTCOMES = new Set(["solvedWithHints", "movedOn", "surrendered"]);
 
 const OUTCOME_TEXT: Record<string, string> = {
@@ -130,7 +131,9 @@ function labelsFor(a: QuestionAnswerData): { yours: string; correct: string } {
 
 function quizDraft(chatId: string, id: string, origin: string, a: QuestionAnswerData): MistakeDraft | null {
 	// Voice answers are ungraded (no answer key), so they are not misses.
+	// Untaught predictions (type: "predict") probe intuition before teaching and are never mistakes.
 	if (a.dismissed || (a as { byVoice?: boolean }).byVoice || a.kind !== "quiz") return null;
+	if (a.questionType === "predict") return null;
 	if (!a.dontKnow && a.correct !== false) return null; // right, or ungraded
 	const { yours, correct } = labelsFor(a);
 	return {
@@ -150,13 +153,54 @@ function quizDraft(chatId: string, id: string, origin: string, a: QuestionAnswer
 
 /** Every mistake in one session's record, oldest first. Pure. */
 export function findMistakes(chatId: string, messages: readonly LhMessage[]): MistakeDraft[] {
-	const calls = new Map<string, { args: Record<string, unknown> | undefined }>();
+	const erroredCallIds = new Set<string>();
 	for (const m of messages) {
-		if ((m as { role?: string }).role !== "assistant") continue;
-		const content = (m as { content?: unknown }).content;
-		if (!Array.isArray(content)) continue;
-		for (const part of content as { type?: string; id?: string; arguments?: unknown }[]) {
-			if (part.type === "toolCall" && typeof part.id === "string") calls.set(part.id, { args: (part.arguments ?? undefined) as Record<string, unknown> | undefined });
+		if ((m as { role?: string }).role === "toolResult") {
+			const res = m as ToolResultMessage;
+			if (res.isError && typeof res.toolCallId === "string") {
+				erroredCallIds.add(res.toolCallId);
+			}
+		}
+	}
+	const calls = new Map<string, { args: Record<string, unknown> | undefined }>();
+	const priorVerdictByExplainCallId = new Map<string, string>();
+	let pendingExplainCallId: string | null = null;
+	for (const m of messages) {
+		const role = (m as { role?: string }).role;
+		if (role === "assistant") {
+			const assistant = m as { content?: unknown; stopReason?: string };
+			if (assistant.stopReason === "error" || assistant.stopReason === "aborted") continue;
+			const content = assistant.content;
+			if (!Array.isArray(content)) continue;
+			for (const part of content as { type?: string; id?: string; name?: string; arguments?: unknown }[]) {
+				if (part.type === "toolCall" && typeof part.id === "string") {
+					if (erroredCallIds.has(part.id)) continue;
+					const args = (part.arguments ?? undefined) as Record<string, unknown> | undefined;
+					calls.set(part.id, { args });
+					if (
+						pendingExplainCallId &&
+						typeof args?.priorVerdict === "string" &&
+						(QUIZ_TOOLS.has(part.name ?? "") ||
+							part.name === "ask_user_question" ||
+							part.name === CODE_EXERCISE_TOOL ||
+							part.name === "probe_done")
+					) {
+						priorVerdictByExplainCallId.set(pendingExplainCallId, args.priorVerdict);
+						pendingExplainCallId = null;
+					}
+				}
+			}
+		} else if (role === "toolResult") {
+			const res = m as ToolResultMessage;
+			if (res.isError) continue;
+			if (res.toolName === "explain" || res.toolName === "recall") {
+				const details = res.details as QuestionAnswerData | undefined;
+				const callArgs = calls.get(res.toolCallId)?.args;
+				const isPredict = callArgs?.type === "predict" || details?.questionType === "predict";
+				if (!details?.dismissed && !isPredict) {
+					pendingExplainCallId = res.toolCallId;
+				}
+			}
 		}
 	}
 	const out: MistakeDraft[] = [];
@@ -174,10 +218,48 @@ export function findMistakes(chatId: string, messages: readonly LhMessage[]): Mi
 					const d = quizDraft(chatId, `${chatId}:${result.toolCallId}#${i}`, result.toolName, item);
 					if (d) out.push(d);
 				});
+			} else if ((result.toolName === "explain" || result.toolName === "recall") && details.kind === "explain") {
+				if (!details.dismissed && priorVerdictByExplainCallId.get(result.toolCallId) === "missed") {
+					const callArgs = calls.get(result.toolCallId)?.args;
+					const correctAnswer =
+						typeof callArgs?.correctAnswer === "string" && callArgs.correctAnswer.trim()
+							? callArgs.correctAnswer.trim()
+							: "(not recorded)";
+					out.push({
+						id: `${chatId}:${result.toolCallId}`,
+						chatId,
+						kind: "missed",
+						origin: result.toolName,
+						question: details.questionText,
+						yourAnswer: details.dontKnow ? "I don't know" : (details.text?.trim() || "(free-recall answer)"),
+						correctAnswer,
+						explanation: correctAnswer,
+						...(details.thinking ? { thinking: details.thinking } : {}),
+						answeredAt: details.answeredAt,
+					});
+				}
 			} else {
 				const d = quizDraft(chatId, `${chatId}:${result.toolCallId}`, result.toolName, details);
 				if (d) out.push(d);
 			}
+		} else if (result.toolName === CODE_EXERCISE_TOOL) {
+			const details = result.details;
+			if (!isCodeExerciseAnswer(details) || details.dismissed || !details.graded || details.lastRun?.passed !== false) continue;
+			const runOut = details.lastRun.timedOut
+				? "Timed out"
+				: (details.lastRun.error ?? details.lastRun.stdout ?? "").trim() || "(failed checks)";
+			out.push({
+				id: `${chatId}:${result.toolCallId}`,
+				chatId,
+				kind: "missed",
+				origin: result.toolName,
+				question: details.questionText,
+				yourAnswer: runOut,
+				correctAnswer: details.explanation?.trim() || "(see explanation)",
+				...(details.explanation ? { explanation: details.explanation } : {}),
+				...(details.thinking ? { thinking: details.thinking } : {}),
+				answeredAt: details.answeredAt,
+			});
 		} else if (result.toolName === PRACTICE_CONCLUDE_TOOL) {
 			const args = calls.get(result.toolCallId)?.args;
 			const outcome = typeof args?.outcome === "string" ? args.outcome : "";

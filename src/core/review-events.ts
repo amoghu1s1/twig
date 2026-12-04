@@ -13,8 +13,8 @@
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import {
 	PRACTICE_CONCLUDE_TOOL,
-	PRACTICE_PROBLEM_TOOL,
 	cleanToolCallIds,
+	isPracticePoseTool,
 	type LhMessage,
 } from "./native-messages.ts";
 
@@ -101,7 +101,7 @@ export function reviewEventsFromMessages(messages: readonly LhMessage[], session
 		const assistant = m as AssistantMessage;
 		for (const block of assistant.content) {
 			if (block.type !== "toolCall" || !clean.has(block.id)) continue;
-			if (block.name === PRACTICE_PROBLEM_TOOL) {
+			if (isPracticePoseTool(block.name)) {
 				targets = targetIds(block.arguments?.target);
 				continue;
 			}

@@ -183,4 +183,23 @@ describe("foldPracticeLedger & formatPracticeLedgerForPrompt", () => {
 		assert.match(formatted, /Style = THEORY/);
 		assert.match(formatted, /\[t1\] Group order: solid/);
 	});
+
+	it("clears untagged retests per matching topic without wiping unrelated untagged items, and ask skips attempts/hints", () => {
+		const messages: LhMessage[] = [
+			...poseCall("p_a", "problem", { statement: "Cosets Q1", topic: "Cosets", mode: "recall", modelSolution: "S" }),
+			...concludeCall("c_a", { outcome: "surrendered", verdict: "Missed", rung: "R2", missClass: "wrongMethod", retest: true }),
+			...poseCall("p_b", "problem", { statement: "Rings Q1", topic: "Rings", mode: "recall", modelSolution: "S" }),
+			...concludeCall("c_b", { outcome: "surrendered", verdict: "Missed", rung: "R2", missClass: "wrongMethod", retest: true }),
+			// Retest Cosets cleanly — should clear ONLY Cosets, keeping Rings
+			...poseCall("p_a2", "practice_check", { statement: "Cosets retest", topic: "cosets", mode: "recall", modelSolution: "S", options: [{ label: "A" }, { label: "B" }], correctAnswer: "A" }),
+			...concludeCall("c_a2", { outcome: "solved", verdict: "Clean", rung: null, missClass: null, retest: false }),
+			// Active Rings problem with clarifying question ("ask") — must not increment attempts or hints
+			...poseCall("p_b2", "problem", { statement: "Rings follow-up", topic: "Rings", mode: "recall", modelSolution: "S" }),
+			newThinkingMessage("p_b2", "What notation is used for the ideal?", undefined, "ask"),
+		];
+		const ledger = foldPracticeLedger(messages);
+		assert.deepEqual(ledger.retestQueue.map((r) => [r.topic, r.statement]), [["Rings", "Rings Q1"]]);
+		assert.equal(ledger.activeProblem?.attempts, 0);
+		assert.equal(ledger.activeProblem?.hints, 0);
+	});
 });
