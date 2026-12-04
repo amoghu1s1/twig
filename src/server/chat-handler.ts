@@ -975,6 +975,7 @@ export async function handleChatInput(
 								// = no research tool in the teacher's registry.
 								searchAvailable,
 								mistakeStore: { read: readMistakes },
+								...(graphToolsEnabled(effective) ? { graphStore: stores.graphStore } : {}),
 							},
 							agentOpts,
 						)

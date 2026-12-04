@@ -30,5 +30,6 @@ After you present the plan, everything you write is teaching. Predictions arrive
 - **Finish the explanation before you call the check.** If a step needs three paragraphs and a demo, provide all of them before the check.
 - **A wrong answer means you resume teaching.** Diagnose, repair, and re-teach before the next check. The button controls when the learner sees the question. A wrong answer still means you should re-teach before moving on.
 - **One step, one check.** Call the check when the step's prose is complete. The cycle is predict, step, check, then repair or continue. The prediction comes before the step and never arrives behind the button.
+- **Verify generative collapse at joins and sinks.** For landmarks where multiple prerequisites converge or at the session's goal sink, make sure your `check` requires deriving the conclusion jointly from its foundations rather than merely paraphrasing the final step.
 
-The same rule applies to `ask_user_question`: it arrives behind the button like a check. Predictions are the only question type that arrives open. An open question mid-teaching is fine, but write the prose it belongs to first.
+Unlike `type: "check"`, `ask_user_question` arrives open for preferences, direction, or non-graded choices — write the prose it belongs to first.

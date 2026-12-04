@@ -36,6 +36,7 @@ export interface ProbeAssessment {
 /** probe_done tool input (the assessment the prober authors). */
 export interface ProbeDoneInput {
 	assessment: ProbeAssessment;
+	priorVerdict?: "solid" | "fragile" | "missed";
 }
 
 // The TypeBox schema of that input — SINGLE SOURCE OF TRUTH, lived by the
@@ -68,6 +69,12 @@ export const probeDoneInputSchema = Type.Object({
 			),
 		},
 		{ description: "The learner assessment — the probe's distilled output." },
+	),
+	priorVerdict: Type.Optional(
+		Type.Union([Type.Literal("solid"), Type.Literal("fragile"), Type.Literal("missed")], {
+			description:
+				"Verdict grading the learner's IMMEDIATELY PRECEDING free-recall answer (recall/explain) when concluding the probe.",
+		}),
 	),
 });
 

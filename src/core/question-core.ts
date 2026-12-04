@@ -273,6 +273,14 @@ const predictCheckType = Type.Union([Type.Literal("predict"), Type.Literal("chec
 });
 
 
+export const priorVerdictField = Type.Optional(
+	Type.Union([Type.Literal("solid"), Type.Literal("fragile"), Type.Literal("missed")], {
+		description:
+			"Verdict grading the learner's IMMEDIATELY PRECEDING free-recall answer (explain/recall): " +
+			"'solid' = accurately demonstrated understanding; 'fragile' = partial/hesitant; 'missed' = incorrect or blank.",
+	}),
+);
+
 /** The TEACH-side quiz object. The required pair leads the property
  *  order (owner, 2026-10-09): glm-5.3 dropped `type`/`nodeId` on long
  *  calls BECAUSE they trailed every content field — fields generated
@@ -290,6 +298,7 @@ export const quizInputObject = Type.Object({
 			"For off-map checks use ask_user_question.",
 	}),
 	...quizInputBase.properties,
+	priorVerdict: priorVerdictField,
 });
 
 /** The PROBE-side quiz declaration: the shared authoring contract, no
@@ -297,9 +306,11 @@ export const quizInputObject = Type.Object({
  *  yet, and probing has exactly ONE question role (owner 2026-10-03: the
  *  prober keeps its own tool; the teaching cycle's types stay with the
  *  teacher, so nothing invites misuse). Structurally identical to
- *  quizInputBase (the old superRefine never reached the wire — it ran at
- *  the call boundary, where quizInputProblems runs now). */
-export const probeQuizInputSchema = quizInputBase;
+ *  quizInputBase plus optional `priorVerdict` for closing an immediately preceding recall answer. */
+export const probeQuizInputSchema = Type.Object({
+	...quizInputBase.properties,
+	priorVerdict: priorVerdictField,
+});
 
 /** The DISPLAY parse for persisted quiz calls (tool-parts.ts): the base
  *  + `type` as an OPTIONAL plain string (old records carry none, and
@@ -341,6 +352,7 @@ export const explainInputBase = Type.Object({
 		Type.String({ description: "Optional extra context or instructions shown under the question." }),
 	),
 	figure: questionFigure,
+	priorVerdict: priorVerdictField,
 });
 
 /** The TEACH-side explain object: base + the plan-position field (same
@@ -412,6 +424,7 @@ export const askInputSchema = Type.Object({
 	multiSelect: Type.Optional(
 		Type.Boolean({ description: "Set to true to allow multiple answers to the same question." }),
 	),
+	priorVerdict: priorVerdictField,
 });
 // Ask's option sanity (labels non-empty, values distinct — ask is not
 // graded, but duplicate values break the dock's value keying) runs at the
@@ -835,6 +848,7 @@ export function compactAnswerForModel(ad: QuestionAnswerData): Record<string, un
 	// incorrect and carries no confidence: both stay implicit.)
 	if (ad.correct !== undefined && !ad.dontKnow) out.correct = ad.correct;
 	if (ad.confidence !== undefined) out.confidence = ad.confidence;
+	if (ad.confidenceTouched !== undefined) out.confidenceTouched = ad.confidenceTouched;
 	// Two DISTINCT thinking channels, clearly keyed so the model never
 	// conflates them (owner 2026-10-03): reasoning on the question vs
 	// thinking while reading the teaching. `note` is the pre-rename key —

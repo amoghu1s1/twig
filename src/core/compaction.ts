@@ -36,6 +36,7 @@
 import { citationsToReadableText } from "./citations.ts";
 import type { PlanTree } from "./contracts/plan.ts";
 import { derivePlanStatusesLh, derivedNodeStatus } from "./contracts/plan.ts";
+import { foldWarrantLedger } from "./warrant.ts";
 import { COMPACTED_HISTORY_HEADER } from "./contracts/chat.ts";
 import type { LhMessage, LhMarkerMessage } from "./native-messages.ts";
 import { newMessageId } from "./native-messages.ts";
@@ -386,12 +387,14 @@ export function serializeForSummary(messages: readonly LhMessage[]): string {
 export function planTreeToText(tree: PlanTree | undefined, messages: readonly LhMessage[]): string | null {
 	if (!tree || tree.nodes.length === 0) return null;
 	const statuses = derivePlanStatusesLh(tree, messages);
+	const ledger = foldWarrantLedger(messages, tree);
 	const byId = new Map(tree.nodes.map((n) => [n.id, n]));
 	const lines: string[] = [];
 	for (const node of tree.nodes) {
 		const status = derivedNodeStatus(statuses, node.id);
+		const warrant = ledger.nodes.get(node.id)?.warrant ?? "upcoming";
 		const summary = node.summary ? ` — ${node.summary}` : "";
-		lines.push(`- [${status}] ${node.title} (${node.id})${summary}`);
+		lines.push(`- [${status} | warrant: ${warrant}] ${node.title} (${node.id})${summary}`);
 	}
 	for (const edge of tree.edges) {
 		const from = byId.get(edge.from);

@@ -34,6 +34,8 @@ import type { PluginToolContext } from "../core/plugins.ts";
 import { toLlmMessages, nativeInputCause, needsContinuation, isEmptyAssistantCompletion, isPracticePoseTool, type LhMessage } from "../core/native-messages.ts";
 import { normalizePracticeMeta } from "../core/contracts/practice.ts";
 import { foldPracticeLedger, formatPracticeLedgerForPrompt } from "../core/practice-ledger.ts";
+import { foldWarrantLedger, formatWarrantLedgerForPrompt } from "../core/warrant.ts";
+import { makeWarrantGate } from "./warrant-gate.ts";
 import type { ChatGPTRequestCycle } from "./chatgpt-request-cycle.ts";
 import { usageWasAdmitted } from "./subscription-request-cycle.ts";
 import { PluginQuestionLedger, type NativePluginQuestionContribution } from "./plugin-question-tools.ts";
@@ -236,7 +238,8 @@ function makeQuestionStopper(kind: AgentKind) {
 }
 
 function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: AgentTool<any, any>[], nodeExists?: (nodeId: string) => boolean,
-	practice?: { gate: PracticeGate; graphNodes: PracticeToolContext["graphNodes"] }, extraPromptSection?: string) {
+	practice?: { gate: PracticeGate; graphNodes: PracticeToolContext["graphNodes"] }, extraPromptSection?: string,
+	extraHooks?: import("@earendil-works/pi-agent-core").ToolCallHooks) {
 	// Practice never reaches the role fallback (the handler ALWAYS injects
 	// the session's conversation engine — practice rides the same
 	// conversation-spec resolution as teaching); the cast keeps AgentKind
@@ -309,14 +312,20 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		},
 		streamFn: engine.streamFn,
 		...(providerEvents ? { onProviderStreamEvent: providerEvents } : {}),
-		// Both policies share the SDK hook: preserve delivered-prose tracking
-		// and exact plugin occurrence binding rather than overwriting either.
-		...(questionLedger || narrationHooks ? {
-			...narrationHooks,
+		// Policy hooks share the SDK callback surface: narration guard, warrant gate,
+		// and exact plugin occurrence binding.
+		...(questionLedger || narrationHooks || extraHooks ? {
 			beforeToolCall: async (context: import("@earendil-works/pi-agent-core").BeforeToolCallContext) => {
 				const guarded = await narrationHooks?.beforeToolCall?.(context);
 				if (guarded?.block) return guarded;
+				const gated = await extraHooks?.beforeToolCall?.(context);
+				if (gated?.block) return gated;
 				questionLedger?.validatedCall(context);
+				return undefined;
+			},
+			afterToolCall: async (context: import("@earendil-works/pi-agent-core").AfterToolCallContext) => {
+				await narrationHooks?.afterToolCall?.(context);
+				await extraHooks?.afterToolCall?.(context);
 				return undefined;
 			},
 		} : {}),
@@ -432,7 +441,19 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
  * handler keys teacher construction on.
  */
 export function createProberAgent(ctx: ProberToolContext, opts: AgentBuildOptions = {}) {
-	return baseAgentOptions("prober", opts, Object.values(createProberTools(ctx, opts.toolToggles)));
+	const warrantHooks =
+		ctx && opts.tools === undefined && typeof ctx.chatStore?.getChat === "function"
+			? makeWarrantGate({ kind: "prober", chatId: ctx.chatId, chatStore: ctx.chatStore })
+			: undefined;
+	return baseAgentOptions(
+		"prober",
+		opts,
+		Object.values(createProberTools(ctx, opts.toolToggles)),
+		undefined,
+		undefined,
+		undefined,
+		warrantHooks,
+	);
 }
 
 /**
@@ -449,9 +470,23 @@ export function createTeacherAgent(
 	opts: AgentBuildOptions = {},
 ) {
 	const tools = opts.tools ?? (ctx ? createTeacherTools(ctx, opts.toolToggles) : bareQuestionTools());
-	return baseAgentOptions("teacher", opts, Object.values(tools), ctx
-		? nodeId => ctx.chatStore.getChat(ctx.chatId)?.tree?.nodes.some(node => node.id === nodeId) ?? false
-		: undefined);
+	const warrantActive = ctx !== undefined && opts.tools === undefined && typeof ctx.chatStore?.getChat === "function";
+	const record = warrantActive ? ctx.chatStore.getChat(ctx.chatId) : undefined;
+	const warrantSection = record ? formatWarrantLedgerForPrompt(foldWarrantLedger(record.messages, record.tree)) : "";
+	const warrantHooks = warrantActive
+		? makeWarrantGate({ kind: "teacher", chatId: ctx.chatId, chatStore: ctx.chatStore })
+		: undefined;
+	return baseAgentOptions(
+		"teacher",
+		opts,
+		Object.values(tools),
+		ctx && typeof ctx.chatStore?.getChat === "function"
+			? nodeId => ctx.chatStore.getChat(ctx.chatId)?.tree?.nodes.some(node => node.id === nodeId) ?? false
+			: undefined,
+		undefined,
+		warrantSection || undefined,
+		warrantHooks,
+	);
 }
 
 /** The bare teach question set (tests, bare agents): quiz with the shared

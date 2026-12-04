@@ -116,6 +116,7 @@ export function coverageOf(
 	messages: ReadonlyArray<LhMessage>,
 	entries: ReadonlyArray<CoverageEntry>,
 	chatId: string,
+	opts?: { eligibleMessageIds?: ReadonlySet<string> | null },
 ): {
 	slots: CoverageSlot[];
 	uncovered: number[];
@@ -126,25 +127,29 @@ export function coverageOf(
 } {
 	const covered = coveredSet(entries, chatId);
 	const slots = coverageSlots(messages);
+	const eligible = opts?.eligibleMessageIds;
 	const uncovered: number[] = [];
 	let coveredTokens = 0;
 	let uncoveredTokens = 0;
+	let coveredCount = 0;
 	for (let i = 0; i < slots.length; i++) {
 		const slot = slots[i]!;
 		if (slot.tokens === 0) continue; // invisible (including failed output calls)
-		if (covered.has(slot.fp)) coveredTokens += slot.tokens;
-		else {
+		if (covered.has(slot.fp)) {
+			coveredTokens += slot.tokens;
+			coveredCount += 1;
+		} else {
+			if (eligible && !eligible.has(slot.message.id)) continue;
 			uncovered.push(i);
 			uncoveredTokens += slot.tokens;
 		}
 	}
-	const visibleCount = slots.filter((s) => s.tokens > 0).length;
 	return {
 		slots,
 		uncovered,
 		coveredTokens,
 		uncoveredTokens,
-		coveredCount: visibleCount - uncovered.length,
+		coveredCount,
 		uncoveredCount: uncovered.length,
 	};
 }

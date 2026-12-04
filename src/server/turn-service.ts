@@ -22,6 +22,7 @@ import { newMessageId } from "../core/native-messages.ts";
 import { QUESTION_TOOLS } from "../core/pending.ts";
 import { planBlocksFor } from "../core/plan-blocks.ts";
 import { coverageOf } from "../core/coverage.ts";
+import { foldWarrantLedger } from "../core/warrant.ts";
 import type { ChatStore, GraphStore } from "../core/ports.ts";
 import type { ExtractionPipeline } from "../agent/subagents/extraction.ts";
 import { ModelsNotConfiguredError, ProviderKeyMissingError } from "../core/settings.ts";
@@ -119,9 +120,13 @@ export function triggerExtraction(
 	try {
 		const record = deps.chatStore.getChat(chatId);
 		if (!record) return;
-		const covered = coverageOf(record.messages, deps.graphStore.readCoverage(), chatId);
+		const eligibleMessageIds =
+			record.tree && record.tree.nodes.length > 0
+				? foldWarrantLedger(record.messages, record.tree).warrantedMessageIds
+				: undefined;
+		const covered = coverageOf(record.messages, deps.graphStore.readCoverage(), chatId, { eligibleMessageIds });
 		if (covered.uncoveredTokens < chunkTokens) return;
-		void extraction.runExtraction(chatId).then((stats) => {
+		void extraction.runExtraction(chatId, { eligibleMessageIds }).then((stats) => {
 			if (stats.nodes > 0) onNewPropositions?.();
 		}).catch((err) => {
 			// BYOK (owner, 2026-09-22) + key presence (provider-key interlude,

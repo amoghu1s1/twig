@@ -476,6 +476,8 @@ export interface TeacherToolContext extends PlanToolContext {
 	searchAvailable?: () => boolean;
 	/** Read-only mistake history; injected so the agent layer stays store-free. */
 	mistakeStore?: MistakeToolContext;
+	/** Read-only knowledge-graph tools (shared with Prober when enabled). */
+	graphStore?: GraphStore;
 }
 
 /**
@@ -545,6 +547,7 @@ export function createTeacherTools(
 			...readingTools({ chatId: ctx.chatId, chatStore: ctx.chatStore }),
 			// The learner's mistake history, read-only (never a file path).
 			...mistakeTools({ read: ctx.mistakeStore?.read ?? (() => []) }),
+			...(ctx.graphStore ? proberGraphTools({ chatStore: ctx.chatStore, graphStore: ctx.graphStore }) : {}),
 		},
 		withoutMechanics(enabled),
 		),

@@ -69,8 +69,8 @@ describe("the schema's argument order (reasoning before the pick)", () => {
 				`explanation must precede correctAnswer in the emitted schema (got: ${keys.join(", ")})`,
 			);
 			assert.deepEqual(keys, schema === quizInputSchema
-				? ["type", "nodeId", "question", "options", "multiSelect", "explanation", "correctAnswer", "details", "figure"]
-				: ["question", "options", "multiSelect", "explanation", "correctAnswer", "details", "figure"]);
+				? ["type", "nodeId", "question", "options", "multiSelect", "explanation", "correctAnswer", "details", "figure", "priorVerdict"]
+				: ["question", "options", "multiSelect", "explanation", "correctAnswer", "details", "figure", "priorVerdict"]);
 		}
 	});
 });
@@ -524,6 +524,7 @@ describe("compactAnswerForModel", () => {
 			answers: [{ index: 1, label: "Mercury" }],
 			correct: true,
 			confidence: 70,
+			confidenceTouched: false,
 			thinking: "guessed",
 		});
 		const raw = JSON.stringify(compact);
@@ -658,7 +659,7 @@ describe("explainInputBase / explainInputProblems (the commitment contract)", ()
 		// The MC quiz's explanation/answer split was quiz baggage: free
 		// recall commits a single correctAnswer, reasoning included.
 		const keys = Object.keys(explainInputBase.properties);
-		assert.deepEqual(keys, ["question", "correctAnswer", "details", "figure"]);
+		assert.deepEqual(keys, ["question", "correctAnswer", "details", "figure", "priorVerdict"]);
 	});
 
 	it("the teach object LEADS with the required pair (type, nodeId) — base fields follow", () => {
@@ -812,6 +813,13 @@ describe("the quiz role field (predict | check)", () => {
 		const legacy = compactAnswerForModel({ ...a, thinking: undefined, note: "old note" }) as Record<string, unknown>;
 		assert.equal(legacy.thinking, "old note", "records written before the rename still reach the model");
 		assert.equal("note" in legacy, false, "the legacy key never re-crosses the wire");
+	});
+
+	it("compactAnswerForModel: preserves explicit confidenceTouched boolean", () => {
+		const untouched = buildAnswer(quizQd(), { values: ["Mercury"], confidence: 50, confidenceTouched: false });
+		assert.equal((compactAnswerForModel(untouched) as Record<string, unknown>).confidenceTouched, false);
+		const touched = buildAnswer(quizQd(), { values: ["Mercury"], confidence: 50, confidenceTouched: true });
+		assert.equal((compactAnswerForModel(touched) as Record<string, unknown>).confidenceTouched, true);
 	});
 
 	it("the display parse KEEPS the role: quizDisplayInputSchema retains type where the base strips it", () => {

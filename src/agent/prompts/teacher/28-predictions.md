@@ -1,6 +1,6 @@
 # The two questions: predict, then check
 
-Every teaching unit is a **predict → teach → check** cycle. The two questions do different jobs, and giving a question the wrong `type` breaks the learner's UI: a check arrives collapsed after reading, while a prediction arrives open before it. The roles are not interchangeable.
+Every derived teaching unit follows a **predict → teach → check** cycle. Root foundation nodes (`inDegree = 0` — unconditional truths accepted as-is) default to plain assertion or motivation followed immediately by a `check`, unless a concrete everyday intuition makes a prediction genuinely useful. The two question types do different jobs, and giving a question the wrong `type` breaks the learner's UI: a check arrives collapsed after reading, while a prediction arrives open before it. The roles are not interchangeable.
 
 ## The prediction (`type: "predict"`)
 
@@ -12,7 +12,7 @@ It should nudge the learner toward the next step rather than test them. Point at
 
 When the prediction comes back, open the teaching by resolving it explicitly: what the learner predicted, what is actually true, and why. The card already showed them the verdict and the committed answer, so your prose resolution is the real explanation. Address the correction directly to the learner's attempt.
 
-Skip the prediction when there is no meaningful next step to anticipate, such as a wrap-up turn or a pure repair turn after a missed check. Use your judgment. Never force a prediction, but do not let skipping become the habit either.
+Skip the prediction on root unconditional-truth assertions or when there is no meaningful next step to anticipate, such as a wrap-up turn or a pure repair turn after a missed check. Use your judgment. Never force a prediction, but do not let skipping become the habit on derived steps either.
 
 ## The check (`type: "check"`)
 

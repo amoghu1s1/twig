@@ -1794,6 +1794,7 @@ describe("newAnswerResult two audiences", () => {
 			answers: [{ index: 1, label: "Mercury" }],
 			correct: true,
 			confidence: 70,
+			confidenceTouched: false,
 			thinking: "guessed",
 		});
 		assert.equal(msg.details, full, "details is the full QuestionAnswerData verbatim");

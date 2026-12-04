@@ -51,6 +51,7 @@ export * from "./events.ts";
 // line existed). Same logic as layout-settle.ts below.
 export * from "./layout.ts";
 export * from "./plan-tree.ts";
+export * from "./warrant.ts";
 export * from "./plan-navigation.ts";
 export * from "./phases.ts";
 export * from "./pending.ts";

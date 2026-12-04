@@ -298,6 +298,28 @@ describe("failed-response Retry (issue #110)", () => {
 			() => fauxAssistantMessage("Now planning the lesson."),
 		]);
 		const chat = createConfiguredChat("Test: failed probe recovery");
+		chatStore.saveMessages(chat.id, [
+			newUserMessage("start probe"),
+			{
+				...fauxAssistantMessage([fauxToolCall("probe", {
+					question: "Which planet is closest?",
+					options: [{ label: "Mercury" }, { label: "Venus" }],
+					correctAnswer: "Mercury",
+					explanation: "Mercury is closest.",
+				}, { id: "prior-probe" })], { stopReason: "toolUse" }),
+				id: "prior-probe-msg",
+			},
+			{
+				id: "prior-probe-result",
+				role: "toolResult",
+				toolCallId: "prior-probe",
+				toolName: "probe",
+				content: [{ type: "text", text: "ok" }],
+				details: { kind: "quiz", questionText: "Which planet is closest?", dontKnow: false, correct: true, answers: [{ index: 1, label: "Mercury" }], answeredAt: "t" } as never,
+				isError: false,
+				timestamp: 1,
+			},
+		]);
 		const delivered: SteerMessage[] = [];
 		const selections: boolean[] = [];
 		const factory: AgentFactory = (opts) => {
@@ -321,7 +343,7 @@ describe("failed-response Retry (issue #110)", () => {
 		assert.equal(hasProbeDone(recovered), true);
 		assert.equal(phaseAt3Lh(recovered), "plan");
 		assert.equal(delivered.length, 1, "the full retained-store guard accepts the fresh conclusion");
-		assert.deepEqual(recovered.filter((m) => m.role === "toolResult").map((m) => m.role === "toolResult" && m.toolCallId), ["fresh-probe"]);
+		assert.deepEqual(recovered.filter((m) => m.role === "toolResult").map((m) => m.role === "toolResult" && m.toolCallId), ["prior-probe", "fresh-probe"]);
 		assert.doesNotMatch(histories[1]!, /failed-probe/, "the failed call is omitted only from temporary Retry history");
 
 		assert.equal((await turn(engine, chat.id, { type: "text", text: "go on" }, factory)).status, 200);
