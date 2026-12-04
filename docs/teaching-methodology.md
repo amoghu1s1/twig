@@ -85,6 +85,18 @@ Every reasoning step ends with a check: a graded question verifying that the ste
 
 The cadence also shapes the session's rhythm: each check pauses the lesson for the learner's answer, so teaching advances in a rhythm of step → check → repair-or-continue. *(Locked decision, 2026-09-24: one check per reasoning step. If the rhythm proves unpleasant in practice, revisit — but the default is every step.)*
 
+## 9a. Epistemic Warrant — Exposure ≠ Hold
+
+A step is not learned because prose explaining it was emitted or a question tag was attached to a node. A step enters **warranted** state only when the learner actively demonstrates that it holds:
+
+- **Five warrant states:** `upcoming` → `in_progress` → `fragile` / `repairing` → `warranted`.
+  - Predictions (`type: "predict"`) open `in_progress` intuition and never penalize or grant `warranted`.
+  - Checks that are missed or answered `"I don't know"` transition the node to `repairing` (requiring teaching repair + re-check).
+  - Multiple-choice passes where the learner explicitly lowered confidence (`confidenceTouched === true` at or below the chance/uncertainty floor) transition to `fragile` (requiring one reinforcing check before advancing).
+  - Free-recall answers (`explain` / `recall`) require an explicit `priorVerdict` (`solid` | `fragile` | `missed`) on the next step before concluding or advancing.
+- **Topological entry & synthesis:** Root foundations (`inDegree = 0`) default to plain statement + `check`, derived nodes use `predict → teach → check`, and join/sink synthesis nodes verify joint derivation across all incoming dependencies.
+- **Warrant-gated traversal & memory:** Downstream nodes cannot open while any DAG prerequisite has `warrant !== "warranted"` (unless the tree is explicitly restructured via `plan_init`), and automatic background Graph extraction (`coverageOf` / `triggerExtraction`) indexes only prose belonging to `warranted` episodes so unverified or failed explanations never pollute long-term FSRS memory.
+
 ## 10. What this demands of the implementation
 
 Criteria the theory establishes for the system (not the spec — the spec follows the theory):
