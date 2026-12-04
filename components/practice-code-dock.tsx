@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { CheckIcon, ChevronRightIcon, PlayIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ToolContentResponse } from "@/components/ai-elements/message";
@@ -8,6 +8,7 @@ import { BrailleSpinner } from "@/components/braille-spinner";
 import { HighlightedCode } from "@/components/highlighted-code";
 import { codeRuntimeFor } from "@/components/code-runtime";
 import { PracticeDockActionBar } from "@/components/practice-dock-actions";
+import { formatBlockquoteInsertion, type RegisterQuoteTarget } from "@/components/chat/use-quote-router";
 import { cn } from "@/lib/utils";
 import {
 	canRun,
@@ -40,7 +41,9 @@ export interface PracticeCodeDockProps {
 	onAction: (action: Exclude<PracticeThinkingAction, "submit">, text: string) => void;
 	onEscape?: () => void;
 	compactionRunning?: boolean;
+	disabled?: boolean;
 	runtimeOverride?: CodeRuntime;
+	registerQuoteTarget?: RegisterQuoteTarget;
 }
 
 /**
@@ -56,7 +59,9 @@ export function PracticeCodeDock({
 	onAction,
 	onEscape,
 	compactionRunning = false,
+	disabled = false,
 	runtimeOverride,
+	registerQuoteTarget,
 }: PracticeCodeDockProps) {
 	const parsed = useMemo(() => parsePracticeCodeInput(input), [input]);
 	const starter = parsed?.starterCode ?? "";
@@ -64,9 +69,21 @@ export function PracticeCodeDock({
 	const [thinking, setThinking] = useState("");
 	const thinkingRef = useRef(thinking);
 	thinkingRef.current = thinking;
+	const thinkingInputRef = useRef<HTMLInputElement>(null);
 	const editorRef = useRef<HTMLTextAreaElement>(null);
 	const highlightRef = useRef<HTMLDivElement>(null);
 	const pendingCaret = useRef<number | null>(null);
+
+	useEffect(() => {
+		if (!registerQuoteTarget) return;
+		return registerQuoteTarget((quote) => {
+			onExpand();
+			const next = formatBlockquoteInsertion(thinkingRef.current, quote, { inline: true });
+			thinkingRef.current = next;
+			setThinking(next);
+			window.requestAnimationFrame(() => thinkingInputRef.current?.focus());
+		});
+	}, [registerQuoteTarget, onExpand]);
 
 	useLayoutEffect(() => {
 		if (pendingCaret.current === null) return;
@@ -76,9 +93,10 @@ export function PracticeCodeDock({
 
 	if (!parsed) return null;
 
+	const isDisabled = disabled || compactionRunning;
 	const runtime = runtimeOverride ?? codeRuntimeFor(parsed.language);
 	const graded = parsed.tests !== undefined;
-	const submittable = canSubmit(state) && !compactionRunning;
+	const submittable = canSubmit(state) && !isDisabled;
 	const current = lastRunIsCurrent(state);
 
 	const run = async () => {
@@ -146,7 +164,13 @@ export function PracticeCodeDock({
 	};
 
 	const handleDockAction = (action: Exclude<PracticeThinkingAction, "submit">) => {
-		onAction(action, thinkingRef.current.trim());
+		if (isDisabled) return;
+		const note = thinkingRef.current.trim();
+		if (action === "ask" && !note) {
+			thinkingInputRef.current?.focus();
+			return;
+		}
+		onAction(action, note);
 		if (action !== "hint") setThinking("");
 	};
 
@@ -268,6 +292,7 @@ export function PracticeCodeDock({
 
 				<div className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50">
 					<input
+						ref={thinkingInputRef}
 						type="text"
 						data-testid="practice-code-thinking"
 						value={thinking}
@@ -283,7 +308,7 @@ export function PracticeCodeDock({
 						className="w-full bg-transparent px-2.5 py-1.5 text-sm outline-none placeholder:text-muted-foreground/70"
 					/>
 					<PracticeDockActionBar
-						disabled={compactionRunning}
+						disabled={isDisabled}
 						onAction={handleDockAction}
 						submitButton={
 							<Button

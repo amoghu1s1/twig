@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ViewReaderRef } from "./session-view-readers";
@@ -16,6 +16,7 @@ import { clipboardImageFiles, normalizeImageFile } from "@/components/draft-imag
 import { drawingKeyForPath } from "@/components/scratchpad/model";
 import { snapshotScratchpadPng } from "@/components/scratchpad/export";
 import { PracticeDockActionBar } from "@/components/practice-dock-actions";
+import { formatBlockquoteInsertion, type RegisterQuoteTarget } from "@/components/chat/use-quote-router";
 import type { PrepareThinkingSubmission } from "./plugin-submission-adapters";
 import { imageUrl, type PracticeThinkingAction } from "@/src/core";
 import { cn } from "@/lib/utils";
@@ -56,6 +57,9 @@ export interface PracticeDockProps {
 	onEscape?: () => void;
 	/** Compaction is running for this chat. */
 	compactionRunning?: boolean;
+	/** Disable submit & dock actions (e.g. while a turn is already in flight). */
+	disabled?: boolean;
+	registerQuoteTarget?: RegisterQuoteTarget;
 }
 
 export function PracticeDock({
@@ -71,10 +75,13 @@ export function PracticeDock({
 	preparing = false,
 	onEscape,
 	compactionRunning = false,
+	disabled = false,
+	registerQuoteTarget,
 }: PracticeDockProps) {
 	const controller = useOptionalInteractionLayers();
 	const pathname = usePathname();
 	const rootRef = useRef<HTMLDivElement>(null);
+	const thinkingInputRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [nativeThinking, setNativeThinking] = useState("");
 	const [attachedImages, setAttachedImages] = useState<ImageContent[]>([]);
@@ -92,6 +99,18 @@ export function PracticeDock({
 	const imagesRef = useRef(attachedImages);
 	imagesRef.current = attachedImages;
 	const editRevision = useRef(0);
+
+	useEffect(() => {
+		if (!registerQuoteTarget) return;
+		return registerQuoteTarget((quote) => {
+			onExpand();
+			const next = formatBlockquoteInsertion(thinkingRef.current, quote);
+			thinkingRef.current = next;
+			editRevision.current++;
+			setThinking(next);
+			window.requestAnimationFrame(() => thinkingInputRef.current?.focus());
+		});
+	}, [registerQuoteTarget, onExpand]);
 
 	useLayoutEffect(() => {
 		if (!viewReader) return;
@@ -167,12 +186,18 @@ export function PracticeDock({
 		void addFiles(files);
 	};
 
+	const isDisabled = disabled || compactionRunning;
+
 	const submit = (action: PracticeThinkingAction = "submit") => {
-		if (compactionRunning || preparing) return;
+		if (isDisabled || preparing) return;
 		const imgs = imagesRef.current;
 
 		if (action !== "submit") {
 			const text = thinkingRef.current;
+			if (action === "ask" && !text.trim() && imgs.length === 0) {
+				thinkingInputRef.current?.focus();
+				return;
+			}
 			// Hint preserves the learner's text draft so they can keep refining in place.
 			if (action !== "hint") {
 				thinkingRef.current = "";
@@ -306,6 +331,7 @@ export function PracticeDock({
 					)}
 
 					<PathInput
+						ref={thinkingInputRef}
 						value={thinking}
 						onValueChange={(value) => {
 							thinkingRef.current = value;
@@ -345,7 +371,7 @@ export function PracticeDock({
 							<Button
 								type="button"
 								data-testid="practice-send"
-								disabled={!canSubmit || compactionRunning || preparing}
+								disabled={!canSubmit || isDisabled || preparing}
 								onClick={() => submit("submit")}
 								className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 							>
@@ -367,7 +393,7 @@ export function PracticeDock({
 								}}
 							/>
 							<PracticeDockActionBar
-								disabled={compactionRunning || preparing}
+								disabled={isDisabled || preparing}
 								onAction={(action) => submit(action)}
 								leftSlot={
 									<>
@@ -376,7 +402,7 @@ export function PracticeDock({
 											data-testid="practice-attach-image"
 											title="Attach or paste image"
 											aria-label="Attach image"
-											disabled={compactionRunning || preparing}
+											disabled={isDisabled || preparing}
 											onClick={() => fileInputRef.current?.click()}
 											className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
 										>
@@ -387,7 +413,7 @@ export function PracticeDock({
 											data-testid="practice-attach-scratchpad"
 											title="Attach current scratchpad drawing"
 											aria-label="Attach scratchpad"
-											disabled={compactionRunning || preparing}
+											disabled={isDisabled || preparing}
 											onClick={() => void attachScratchpad()}
 											className="flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
 										>
@@ -402,7 +428,7 @@ export function PracticeDock({
 									<Button
 										type="button"
 										data-testid="practice-send"
-										disabled={!canSubmit || compactionRunning || preparing}
+										disabled={!canSubmit || isDisabled || preparing}
 										onClick={() => submit("submit")}
 										className="h-9 rounded-[6px] px-3.5 text-sm font-medium"
 									>

@@ -548,6 +548,34 @@ export function composerSideAnchor(messages: readonly LhViewMessage[]): SideChat
 		if (!messageId || messageId.startsWith("c_")) continue;
 		return { messageId, partId: part.id, blockIndex: 0, blockText: part.text };
 	}
+	for (const message of [...messages].reverse()) {
+		if (message.role !== "assistant") continue;
+		for (let i = message.parts.length - 1; i >= 0; i--) {
+			const p = message.parts[i]!;
+			if (
+				(p.type === "tool-problem" ||
+					p.type === "tool-practice_check" ||
+					p.type === "tool-practice_match" ||
+					p.type === "tool-practice_code" ||
+					p.type === "tool-conclude" ||
+					p.type === "tool-practice_summary") &&
+				p.sourceMessageId &&
+				!p.sourceMessageId.startsWith("c_") &&
+				p.toolCallId
+			) {
+				const input = (p.input ?? {}) as { statement?: unknown; verdict?: unknown; summary?: unknown };
+				const text =
+					typeof input.statement === "string"
+						? input.statement
+						: typeof input.verdict === "string"
+							? input.verdict
+							: typeof input.summary === "string"
+								? input.summary
+								: "Practice card";
+				return { messageId: p.sourceMessageId, partId: `${p.sourceMessageId}-p${p.toolCallId}`, blockIndex: 0, blockText: text };
+			}
+		}
+	}
 	return null;
 }
 

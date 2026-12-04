@@ -84,12 +84,66 @@ export function extractSessionHeadings(messages: readonly LhViewMessage[]): Sess
 	return headings;
 }
 
-/** Extract answered Question / Check / Prediction / Explain / Code cards. */
+const PRACTICE_OUTCOME_BADGE: Record<string, string> = {
+	solved: "solved",
+	solvedWithHints: "hints",
+	movedOn: "moved on",
+	surrendered: "surrendered",
+	dismissed: "dismissed",
+};
+
+/** Extract answered Question / Check / Prediction / Explain / Code and Practice problem cards. */
 export function extractSessionQuestions(messages: readonly LhViewMessage[]): SessionQuestionItem[] {
 	const items: SessionQuestionItem[] = [];
+	const poseByIndex: number[] = [];
 	for (const m of messages) {
 		if (m.role !== "assistant") continue;
 		for (const part of m.parts) {
+			if (
+				(part.type === "tool-problem" ||
+					part.type === "tool-practice_check" ||
+					part.type === "tool-practice_match" ||
+					part.type === "tool-practice_code") &&
+				part.toolCallId &&
+				part.state !== "output-error"
+			) {
+				const input = (part.input ?? {}) as { statement?: unknown; topic?: unknown };
+				const label =
+					part.type === "tool-practice_check"
+						? "Check"
+						: part.type === "tool-practice_match"
+							? "Match"
+							: part.type === "tool-practice_code"
+								? "Code"
+								: "Problem";
+				const rawText =
+					typeof input.topic === "string" && input.topic.trim()
+						? input.topic.trim()
+						: typeof input.statement === "string"
+							? input.statement
+							: "";
+				poseByIndex.push(items.length);
+				items.push({
+					cardId: part.toolCallId,
+					kindLabel: `${label} #${poseByIndex.length}`,
+					excerpt: answeredCardExcerpt(rawText || "(problem)", 72),
+				});
+				continue;
+			}
+			if (part.type === "tool-conclude" && part.state === "output-available" && poseByIndex.length > 0) {
+				const outcome = typeof (part.input as { outcome?: unknown } | undefined)?.outcome === "string"
+					? ((part.input as { outcome: string }).outcome)
+					: "";
+				if (outcome === "voided") {
+					const idx = poseByIndex.pop()!;
+					items.splice(idx, 1);
+				} else if (outcome) {
+					const lastIdx = poseByIndex[poseByIndex.length - 1]!;
+					const badge = PRACTICE_OUTCOME_BADGE[outcome] ?? outcome;
+					if (items[lastIdx]) items[lastIdx] = { ...items[lastIdx]!, badge };
+				}
+				continue;
+			}
 			if (part.state !== "output-available" || !part.toolCallId) continue;
 			if (
 				part.type === "tool-quiz" ||

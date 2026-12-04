@@ -122,6 +122,57 @@ function SideBlock({ passage, store, block }: { passage: SidePassageValue; store
 	);
 }
 
+/**
+ * Anchors a settled Practice card (`ProblemCard`, `PracticeCheckCard`,
+ * `PracticeMatchCard`, `PracticeCodeCard`, `ConcludeCard`, `PracticeSummaryCard`)
+ * for selection Quote / Add-to-notes / Ask-about-this and inline side windows.
+ * Renders cleanly even when no `SideChatProvider` is mounted (e.g. unit render tests).
+ */
+export function PracticeSideAnchor({
+	messageId,
+	toolCallId,
+	blockText,
+	children,
+}: {
+	messageId?: string;
+	toolCallId?: string;
+	blockText: string;
+	children: ReactNode;
+}) {
+	const store = useSideChatStore();
+	const enabled = Boolean(store && messageId && !messageId.startsWith("c_") && toolCallId);
+	const partId = enabled ? `${messageId}-p${toolCallId}` : "";
+	const key = enabled ? sideBlockKey(partId, 0) : "";
+	const windows = useSideWindows(key);
+	const anchor = useMemo<SideChatAnchor | null>(
+		() => (enabled && messageId ? { messageId, partId, blockIndex: 0, blockText: blockText.trim() || "Practice card" } : null),
+		[enabled, messageId, partId, blockText],
+	);
+	useEffect(() => {
+		if (!store || !anchor || !key) return;
+		store.blocks.set(key, anchor);
+		return () => {
+			if (store.blocks.get(key) === anchor) store.blocks.delete(key);
+		};
+	}, [store, key, anchor]);
+
+	return (
+		<>
+			<div
+				data-practice-card=""
+				data-answered-card={toolCallId || undefined}
+				data-side-block={key || undefined}
+				data-side-enabled={enabled ? "" : undefined}
+			>
+				{children}
+			</div>
+			{windows.map((view) => (
+				<SideChatWindow key={view.renderKey} view={view} store={store!} />
+			))}
+		</>
+	);
+}
+
 // ─── the window ──────────────────────────────────────────────────────────────
 
 /** One-line, markdown-light excerpt for the closed bar and header. */
@@ -632,15 +683,17 @@ export function SideSelectionAsk({
 			const startProse = elementOf(range.startContainer)?.closest("[data-source-message-id]");
 			const sourceId = startProse?.getAttribute("data-source-message-id");
 			const startSide = elementOf(range.startContainer)?.closest(`[${SIDE_HL_MESSAGE_ATTR}][${SIDE_HL_THREAD_ATTR}]`);
+			const startPractice = elementOf(range.startContainer)?.closest("[data-practice-card]");
 			const inSettledTutor = Boolean(sourceId && !sourceId.startsWith("c_"));
 			const inSettledSide = Boolean(startSide);
+			const inSettledPractice = Boolean(startPractice && startPractice.hasAttribute("data-side-enabled"));
 
 			const anchor = end ? store.blocks.get(end.getAttribute("data-side-block") ?? "") : undefined;
 			const askable = !!(anchor && start && end?.hasAttribute("data-side-enabled"));
 			const scopeEl = scopeRef?.current ?? document.body;
 			const highlightTarget = highlights && (inSettledTutor || inSettledSide) ? captureHighlightTarget(scopeEl, range) : null;
 
-			if (!askable && !((inSettledTutor || inSettledSide) && (notes || onQuote || highlightTarget))) {
+			if (!askable && !((inSettledTutor || inSettledSide || inSettledPractice) && (notes || onQuote || highlightTarget))) {
 				setTarget(null);
 				return;
 			}

@@ -87,7 +87,7 @@ export function PracticeProgressStrip({ messages }: { messages: readonly LhMessa
 						{ledger.retestQueue.length > 0 && (
 							<div className="border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
 								<span className="font-medium text-foreground">Queued for fresh-surface retest: </span>
-								{ledger.retestQueue.map((r) => r.targetNames.join(", ") || "untagged").join("; ")}
+								{ledger.retestQueue.map((r) => r.targetNames.join(", ") || r.topic || "untagged").join("; ")}
 							</div>
 						)}
 					</div>

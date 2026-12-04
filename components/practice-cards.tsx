@@ -7,6 +7,7 @@ import { SvgImage } from "@/components/artifacts/svg-image";
 import { HighlightedCode } from "@/components/highlighted-code";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ThinkingBlock } from "@/components/thinking-block";
+import { PracticeSideAnchor } from "@/components/side-chat";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { useInteractionLayers } from "@/components/interaction-layers";
@@ -57,12 +58,14 @@ export function ProblemCard({ part }: ArtifactPartProps) {
 	const input = (part.input ?? {}) as { statement?: string };
 	const statement = typeof input.statement === "string" ? input.statement : "";
 	return (
+		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={statement}>
 		<div data-testid="problem-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
 			<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>
 			<div className="lh-prose text-[15px]">
 				<ToolContentResponse>{statement}</ToolContentResponse>
 			</div>
 		</div>
+		</PracticeSideAnchor>
 	);
 }
 
@@ -73,15 +76,18 @@ export function PracticeCheckCard({ part }: ArtifactPartProps) {
 			? (part.input as { statement: string }).statement
 			: "";
 		return (
+			<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={fallback}>
 			<div data-testid="practice-check-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
 				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Quick check</div>
 				<div className="lh-prose text-[15px]">
 					<ToolContentResponse>{fallback}</ToolContentResponse>
 				</div>
 			</div>
+			</PracticeSideAnchor>
 		);
 	}
 	return (
+		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={parsed.statement}>
 		<div data-testid="practice-check-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
 			<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				Quick check{parsed.multiSelect ? " · Multi-select" : ""}
@@ -102,6 +108,7 @@ export function PracticeCheckCard({ part }: ArtifactPartProps) {
 				))}
 			</ul>
 		</div>
+		</PracticeSideAnchor>
 	);
 }
 
@@ -112,15 +119,18 @@ export function PracticeMatchCard({ part }: ArtifactPartProps) {
 			? (part.input as { statement: string }).statement
 			: "";
 		return (
+			<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={fallback}>
 			<div data-testid="practice-match-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
 				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Classify &amp; Match</div>
 				<div className="lh-prose text-[15px]">
 					<ToolContentResponse>{fallback}</ToolContentResponse>
 				</div>
 			</div>
+			</PracticeSideAnchor>
 		);
 	}
 	return (
+		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={parsed.statement}>
 		<div data-testid="practice-match-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
 			<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Classify &amp; Match</div>
 			<div className="lh-prose text-[15px]">
@@ -141,6 +151,7 @@ export function PracticeMatchCard({ part }: ArtifactPartProps) {
 				))}
 			</ul>
 		</div>
+		</PracticeSideAnchor>
 	);
 }
 
@@ -151,6 +162,7 @@ export function PracticeCodeCard({ part }: ArtifactPartProps) {
 	const language = parsed?.language ?? "python";
 	const starterCode = parsed?.starterCode ?? (typeof raw.starterCode === "string" ? raw.starterCode : "");
 	return (
+		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={statement}>
 		<div data-testid="practice-code-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
 			<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				Code · {CODE_LANGUAGE_LABELS[language]}
@@ -164,6 +176,7 @@ export function PracticeCodeCard({ part }: ArtifactPartProps) {
 				</pre>
 			)}
 		</div>
+		</PracticeSideAnchor>
 	);
 }
 
@@ -206,6 +219,7 @@ export function ConcludeCard({ part }: ArtifactPartProps) {
 	}
 
 	return (
+		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={verdict || reveal || "Concluded"}>
 		<div data-testid="conclude-card" className="lh-card-enter relative my-1 rounded-xl border bg-card p-4">
 			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				Concluded
@@ -234,6 +248,7 @@ export function ConcludeCard({ part }: ArtifactPartProps) {
 				problemInput={(part.problemInput ?? {}) as { mode?: unknown; target?: unknown }}
 			/>
 		</div>
+		</PracticeSideAnchor>
 	);
 }
 
@@ -353,6 +368,7 @@ function MetadataPopover({
 }
 
 const ACTION_LABELS: Partial<Record<PracticeThinkingAction, string>> = {
+	ask: "CLARIFYING QUESTION",
 	hint: "HINT REQUESTED",
 	"show-solution": "SHOW SOLUTION",
 	"step-down": "REQUESTED EASIER STEP",

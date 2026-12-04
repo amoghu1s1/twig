@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { SvgImage } from "@/components/artifacts/svg-image";
 import { PracticeDockActionBar } from "@/components/practice-dock-actions";
+import { formatBlockquoteInsertion, type RegisterQuoteTarget } from "@/components/chat/use-quote-router";
 import { cn } from "@/lib/utils";
 import {
 	gradePracticeCheck,
@@ -31,6 +32,8 @@ export interface PracticeCheckDockProps {
 	onAction: (action: Exclude<PracticeThinkingAction, "submit">, text: string) => void;
 	onEscape?: () => void;
 	compactionRunning?: boolean;
+	disabled?: boolean;
+	registerQuoteTarget?: RegisterQuoteTarget;
 }
 
 /**
@@ -47,6 +50,8 @@ export function PracticeCheckDock({
 	onAction,
 	onEscape,
 	compactionRunning = false,
+	disabled = false,
+	registerQuoteTarget,
 }: PracticeCheckDockProps) {
 	const parsed = useMemo(() => parsePracticeCheckInput(input), [input]);
 	const options = useMemo(() => {
@@ -59,8 +64,22 @@ export function PracticeCheckDock({
 	const [missedBanner, setMissedBanner] = useState<string | null>(null);
 	const thinkingRef = useRef(thinking);
 	thinkingRef.current = thinking;
+	const thinkingInputRef = useRef<HTMLInputElement>(null);
+
+	useEffect(() => {
+		if (!registerQuoteTarget) return;
+		return registerQuoteTarget((quote) => {
+			onExpand();
+			const next = formatBlockquoteInsertion(thinkingRef.current, quote, { inline: true });
+			thinkingRef.current = next;
+			setThinking(next);
+			window.requestAnimationFrame(() => thinkingInputRef.current?.focus());
+		});
+	}, [registerQuoteTarget, onExpand]);
 
 	if (!parsed) return null;
+
+	const isDisabled = disabled || compactionRunning;
 
 	const toggle = (value: string) => {
 		setMissedBanner(null);
@@ -74,7 +93,7 @@ export function PracticeCheckDock({
 	};
 
 	const submit = () => {
-		if (selected.length === 0 || compactionRunning) return;
+		if (selected.length === 0 || isDisabled) return;
 		const grade = gradePracticeCheck(parsed, selected);
 		const labelByVal = new Map(options.map((o) => [o.value, o.label]));
 		const chosenLabels = selected.map((v) => labelByVal.get(v) ?? v);
@@ -102,7 +121,12 @@ export function PracticeCheckDock({
 	};
 
 	const handleDockAction = (action: Exclude<PracticeThinkingAction, "submit">) => {
+		if (isDisabled) return;
 		const note = thinkingRef.current.trim();
+		if (action === "ask" && !note) {
+			thinkingInputRef.current?.focus();
+			return;
+		}
 		onAction(action, note);
 		if (action !== "hint") setThinking("");
 	};
@@ -180,6 +204,7 @@ export function PracticeCheckDock({
 
 				<div className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50">
 					<input
+						ref={thinkingInputRef}
 						type="text"
 						data-testid="practice-check-thinking"
 						value={thinking}
@@ -200,13 +225,13 @@ export function PracticeCheckDock({
 						className="w-full bg-transparent px-2.5 py-1.5 text-sm outline-none placeholder:text-muted-foreground/70"
 					/>
 					<PracticeDockActionBar
-						disabled={compactionRunning}
+						disabled={isDisabled}
 						onAction={handleDockAction}
 						submitButton={
 							<Button
 								type="button"
 								data-testid="practice-send"
-								disabled={selected.length === 0 || compactionRunning}
+								disabled={selected.length === 0 || isDisabled}
 								onClick={submit}
 								className="h-9 rounded-[6px] px-3.5 text-sm font-medium"
 							>

@@ -60,6 +60,7 @@ export function ChatSessionComposer({
 	onEscape,
 	placeholder,
 	nextProblem,
+	nextLabel,
 	onNext,
 	imageDraft,
 	pendingInput = false,
@@ -77,6 +78,7 @@ export function ChatSessionComposer({
 	onEscape?: () => void;
 	placeholder?: string;
 	nextProblem?: boolean;
+	nextLabel?: string;
 	onNext?: () => void;
 	/** The pasted-image draft: parent-held; the composer shows it above the
 	 *  input, takes pastes/drops, and removes. */
@@ -106,6 +108,7 @@ export function ChatSessionComposer({
 			onEscape={onEscape}
 			placeholder={placeholder}
 			nextProblem={nextProblem}
+			nextLabel={nextLabel}
 			onNext={onNext}
 			imageDraft={imageDraft}
 		/>
@@ -124,6 +127,7 @@ export function Composer({
 	onEscape,
 	placeholder = "Ask, answer, or steer the lesson…",
 	nextProblem = false,
+	nextLabel = "Next problem",
 	onNext,
 	imageDraft,
 	defaultDropTarget = true,
@@ -150,6 +154,7 @@ export function Composer({
 	 *  composer fires the next-problem signal instead of doing nothing —
 	 *  the keyboard-first move-on. */
 	nextProblem?: boolean;
+	nextLabel?: string;
 	/** The signal's dispatcher (send({type:"next"})) — the chip and the
 	 *  empty-Enter share it. */
 	onNext?: () => void;
@@ -231,10 +236,10 @@ export function Composer({
 					<button
 						type="submit"
 						data-testid="next-problem-button"
-						aria-label="Next problem"
+						aria-label={nextLabel}
 						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium uppercase tracking-wide text-background transition-colors hover:bg-success/85"
 					>
-						Next problem
+						{nextLabel}
 						<ArrowRightIcon className="size-4" />
 					</button>
 				) : (

@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { PracticeDockActionBar } from "@/components/practice-dock-actions";
+import { formatBlockquoteInsertion, type RegisterQuoteTarget } from "@/components/chat/use-quote-router";
 import { cn } from "@/lib/utils";
 import {
 	gradePracticeMatch,
@@ -27,6 +28,8 @@ export interface PracticeMatchDockProps {
 	onAction: (action: Exclude<PracticeThinkingAction, "submit">, text: string) => void;
 	onEscape?: () => void;
 	compactionRunning?: boolean;
+	disabled?: boolean;
+	registerQuoteTarget?: RegisterQuoteTarget;
 }
 
 /**
@@ -42,30 +45,40 @@ export function PracticeMatchDock({
 	onAction,
 	onEscape,
 	compactionRunning = false,
+	disabled = false,
+	registerQuoteTarget,
 }: PracticeMatchDockProps) {
 	const parsed = useMemo(() => parsePracticeMatchInput(input), [input]);
 	const [mapping, setMapping] = useState<Record<string, string>>({});
 	const [thinking, setThinking] = useState("");
-	const [perItemFeedback, setPerItemFeedback] = useState<Record<string, boolean> | null>(null);
+	const [lastMissScore, setLastMissScore] = useState<{ right: number; total: number } | null>(null);
 	const thinkingRef = useRef(thinking);
 	thinkingRef.current = thinking;
+	const thinkingInputRef = useRef<HTMLInputElement>(null);
+
+	useEffect(() => {
+		if (!registerQuoteTarget) return;
+		return registerQuoteTarget((quote) => {
+			onExpand();
+			const next = formatBlockquoteInsertion(thinkingRef.current, quote, { inline: true });
+			thinkingRef.current = next;
+			setThinking(next);
+			window.requestAnimationFrame(() => thinkingInputRef.current?.focus());
+		});
+	}, [registerQuoteTarget, onExpand]);
 
 	if (!parsed) return null;
 
+	const isDisabled = disabled || compactionRunning;
 	const allMatched = parsed.items.every((it) => Boolean(mapping[it.id]));
 
 	const assign = (itemId: string, catId: string) => {
 		setMapping((prev) => ({ ...prev, [itemId]: catId }));
-		setPerItemFeedback((prev) => {
-			if (!prev) return null;
-			const next = { ...prev };
-			delete next[itemId];
-			return next;
-		});
+		setLastMissScore(null);
 	};
 
 	const submit = () => {
-		if (!allMatched || compactionRunning) return;
+		if (!allMatched || isDisabled) return;
 		const grade = gradePracticeMatch(parsed, mapping);
 		const catLabelById = new Map(parsed.categories.map((c) => [c.id, c.label]));
 		const lines = parsed.items.map((it) => {
@@ -74,7 +87,7 @@ export function PracticeMatchDock({
 		});
 		const summaryText = `${grade.score.right}/${grade.score.total} matched\n${lines.join("\n")}`;
 		const note = thinkingRef.current.trim();
-		setPerItemFeedback(grade.correct ? null : grade.perItem);
+		setLastMissScore(grade.correct ? null : grade.score);
 		onSubmitStructured({
 			format: "match",
 			payload: {
@@ -90,7 +103,12 @@ export function PracticeMatchDock({
 	};
 
 	const handleDockAction = (action: Exclude<PracticeThinkingAction, "submit">) => {
+		if (isDisabled) return;
 		const note = thinkingRef.current.trim();
+		if (action === "ask" && !note) {
+			thinkingInputRef.current?.focus();
+			return;
+		}
 		onAction(action, note);
 		if (action !== "hint") setThinking("");
 	};
@@ -122,19 +140,11 @@ export function PracticeMatchDock({
 					<div className="space-y-2">
 						{parsed.items.map((item) => {
 							const chosen = mapping[item.id];
-							const status = perItemFeedback?.[item.id];
 							return (
 								<div
 									key={item.id}
 									data-testid={`practice-match-item-${item.id}`}
-									className={cn(
-										"space-y-1.5 rounded-lg border px-3 py-2",
-										status === false
-											? "border-error/60 bg-error/5"
-											: status === true
-												? "border-success/50 bg-success/5"
-												: "border-border/70 bg-background/50",
-									)}
+									className="space-y-1.5 rounded-lg border border-border/70 bg-background/50 px-3 py-2"
 								>
 									<div className="text-sm text-foreground">
 										<ToolContentResponse>{item.prompt}</ToolContentResponse>
@@ -166,10 +176,16 @@ export function PracticeMatchDock({
 							);
 						})}
 					</div>
+					{lastMissScore && (
+						<p data-testid="practice-match-miss" role="status" className="text-xs text-error">
+							{lastMissScore.right} of {lastMissScore.total} matched — review and try again
+						</p>
+					)}
 				</div>
 
 				<div className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50">
 					<input
+						ref={thinkingInputRef}
 						type="text"
 						data-testid="practice-match-thinking"
 						value={thinking}
@@ -190,13 +206,13 @@ export function PracticeMatchDock({
 						className="w-full bg-transparent px-2.5 py-1.5 text-sm outline-none placeholder:text-muted-foreground/70"
 					/>
 					<PracticeDockActionBar
-						disabled={compactionRunning}
+						disabled={isDisabled}
 						onAction={handleDockAction}
 						submitButton={
 							<Button
 								type="button"
 								data-testid="practice-send"
-								disabled={!allMatched || compactionRunning}
+								disabled={!allMatched || isDisabled}
 								onClick={submit}
 								className="h-9 rounded-[6px] px-3.5 text-sm font-medium"
 							>

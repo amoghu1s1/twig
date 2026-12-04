@@ -11,6 +11,25 @@ import {
 } from "@/src/core";
 import { SessionStarter } from "@/components/start-session";
 import { ToolContentResponse } from "@/components/ai-elements/message";
+import { PracticeSideAnchor } from "@/components/side-chat";
+
+function SummaryItemList({ items, spaced = false }: { items: readonly PracticeSummaryItem[]; spaced?: boolean }) {
+	return (
+		<ul className={spaced ? "space-y-1.5 text-xs" : "space-y-1 text-xs"}>
+			{items.map((item, i) => (
+				<li key={i} className="leading-relaxed">
+					<ToolContentResponse className="inline size-auto font-medium text-foreground [&_p]:inline [&_p]:m-0 [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.625]">
+						{item.area}
+					</ToolContentResponse>
+					<span className="text-muted-foreground"> — </span>
+					<ToolContentResponse className="inline size-auto text-muted-foreground [&_p]:inline [&_p]:m-0 [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.625]">
+						{item.note}
+					</ToolContentResponse>
+				</li>
+			))}
+		</ul>
+	);
+}
 
 export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 	const [busyKind, setBusyKind] = useState<"teach" | "practice" | null>(null);
@@ -62,6 +81,7 @@ export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 	};
 
 	return (
+		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={data.summary}>
 		<div data-testid="practice-summary-card" className="lh-card-enter my-2 space-y-3 rounded-xl border bg-card p-4 text-sm">
 			<div className="flex items-center justify-between gap-2">
 				<span className="font-ui text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -78,14 +98,7 @@ export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 						<CheckCircle2Icon className="size-3.5" aria-hidden />
 						Solid
 					</div>
-					<ul className="space-y-1 text-xs">
-						{data.solid.map((item, i) => (
-							<li key={i} className="leading-relaxed">
-								<span className="font-medium text-foreground">{item.area}</span>
-								<span className="text-muted-foreground"> — {item.note}</span>
-							</li>
-						))}
-					</ul>
+					<SummaryItemList items={data.solid} />
 				</div>
 			)}
 
@@ -107,14 +120,7 @@ export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 							{busyKind === "practice" ? "Starting…" : "Practice these again"}
 						</button>
 					</div>
-					<ul className="space-y-1 text-xs">
-						{data.needsPractice.map((item, i) => (
-							<li key={i} className="leading-relaxed">
-								<span className="font-medium text-foreground">{item.area}</span>
-								<span className="text-muted-foreground"> — {item.note}</span>
-							</li>
-						))}
-					</ul>
+					<SummaryItemList items={data.needsPractice} />
 				</div>
 			)}
 
@@ -136,14 +142,7 @@ export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 							{busyKind === "teach" ? "Starting…" : "Start remedial Teach"}
 						</button>
 					</div>
-					<ul className="space-y-1.5 text-xs">
-						{data.remedialTeach.map((item, i) => (
-							<li key={i} className="leading-relaxed">
-								<span className="font-medium text-foreground">{item.area}</span>
-								<span className="text-muted-foreground"> — {item.note}</span>
-							</li>
-						))}
-					</ul>
+					<SummaryItemList items={data.remedialTeach} spaced />
 				</div>
 			)}
 
@@ -153,5 +152,6 @@ export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 				</p>
 			)}
 		</div>
+		</PracticeSideAnchor>
 	);
 }

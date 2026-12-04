@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownRightIcon, EyeIcon, FlagIcon, LightbulbIcon, MoreHorizontalIcon } from "lucide-react";
+import { ArrowDownRightIcon, EyeIcon, FlagIcon, LightbulbIcon, MessageCircleQuestionIcon, MoreHorizontalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
@@ -129,6 +129,18 @@ export function PracticeDockActionBar({
 						/>
 					)}
 				</div>
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					data-testid="practice-ask"
+					disabled={disabled}
+					onClick={() => fire("ask")}
+					className="h-8 gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+				>
+					<MessageCircleQuestionIcon className="size-3.5" />
+					Ask
+				</Button>
 				<Button
 					type="button"
 					variant="ghost"
