@@ -113,8 +113,9 @@ const RESEARCH_DESCRIPTION =
 	"NEVER use it for things you know cold, internal reasoning, or math.";
 const DEMO_DESCRIPTION =
 	"Dispatch a background sub-agent that BUILDS and headlessly TESTS an interactive teaching instrument — a single-file HTML " +
-	"demo (parameter sweep, simulation, animation, sampling) rendered live in the lesson. Use it when the concept is DYNAMIC: " +
-	"something to sweep, animate, or sample is better experienced than described. " +
+	"demo (parameter sweep, simulation, animation, sampling) rendered live in the lesson. Use it whenever the concept moves, " +
+	"rotates, or changes with a parameter (waveforms and phase shifts, rotating phasors, contour levels, tangent planes, oscillators): " +
+	"an inline ```svg shows one static snapshot and does not replace `demo` — pair both when helpful. " +
 	"The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the tested demo arrives later " +
 	"as a new message. Write a precise brief: concept, controls, interactions, style.";
 const VISUAL_DESCRIPTION =
