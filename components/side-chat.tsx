@@ -109,7 +109,7 @@ function SideBlock({ passage, store, block }: { passage: SidePassageValue; store
 							blurAfterPointerClick(e);
 							store.openAt(anchor);
 						}}
-						className="absolute bottom-0 right-0 z-10 flex size-5 items-center justify-center rounded-full bg-background/80 text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/sideblock:opacity-100"
+						className="absolute bottom-0 right-0 z-10 flex size-5 items-center justify-center rounded-full bg-background/80 text-muted-foreground/70 opacity-60 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/sideblock:opacity-100"
 					>
 						<MessageCircleQuestionIcon className="size-3.5" />
 					</button>

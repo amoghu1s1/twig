@@ -252,7 +252,7 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
 								<span className="min-w-0 truncate text-muted-foreground">{entry.expression}</span>
 								<span className="shrink-0 tabular-nums">= {entry.text}</span>
 							</button>
-							<CopyButton text={entry.text} className="opacity-0 group-hover/row:opacity-100" />
+							<CopyButton text={entry.text} className="opacity-60 focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/row:opacity-100" />
 						</div>
 					))}
 				</div>

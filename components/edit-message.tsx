@@ -17,7 +17,7 @@ export function EditMessageButton({ onEdit }: { onEdit: () => void }) {
 			aria-label="Edit message"
 			title="Edit message"
 			onClick={onEdit}
-			className="rounded-sm p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+			className="rounded-sm p-0.5 text-muted-foreground opacity-60 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
 		>
 			<PencilIcon className="size-3" />
 		</button>

@@ -259,7 +259,7 @@ function ReaderChatGroup({
 							blurAfterPointerClick(e);
 							store.openAt(anchor);
 						}}
-						className="absolute right-0 top-0.5 z-10 flex size-6 items-center justify-center rounded-full bg-background/90 text-muted-foreground/80 opacity-0 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/sideblock:opacity-100"
+						className="absolute right-0 top-0.5 z-10 flex size-6 items-center justify-center rounded-full bg-background/90 text-muted-foreground/80 opacity-60 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/sideblock:opacity-100"
 					>
 						<MessageCircleQuestionIcon className="size-3.5" />
 					</button>
@@ -985,7 +985,7 @@ export function SentenceReader({
 												readingDiscuss.setDraft({ passage: groupMarkdown });
 												setReaderDiscussOpen(true);
 											}}
-											className="absolute right-0 top-0.5 z-10 flex size-6 items-center justify-center rounded-full bg-background/90 text-muted-foreground/80 opacity-0 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/sideblock:opacity-100"
+											className="absolute right-0 top-0.5 z-10 flex size-6 items-center justify-center rounded-full bg-background/90 text-muted-foreground/80 opacity-60 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/sideblock:opacity-100"
 										>
 											<MessageCircleQuestionIcon className="size-3.5" />
 										</button>

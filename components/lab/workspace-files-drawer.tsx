@@ -342,7 +342,7 @@ export function WorkspaceFilesDrawer({
 											title={`Insert import for ${item.name} into notebook`}
 											aria-label={`Insert import for ${item.name}`}
 											data-testid={`lab-insert-import-${item.path}`}
-											className="cursor-pointer rounded p-0.5 opacity-0 hover:text-foreground group-hover:opacity-100"
+											className="cursor-pointer rounded p-0.5 opacity-60 hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
 										>
 											<ArrowRightFromLineIcon className="size-3" />
 										</button>
@@ -357,7 +357,7 @@ export function WorkspaceFilesDrawer({
 												}}
 												title={`Rename ${item.name}`}
 												aria-label={`Rename ${item.name}`}
-												className="cursor-pointer rounded p-0.5 opacity-0 hover:text-foreground group-hover:opacity-100"
+												className="cursor-pointer rounded p-0.5 opacity-60 hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
 											>
 												<PencilIcon className="size-3" />
 											</button>
@@ -366,7 +366,7 @@ export function WorkspaceFilesDrawer({
 												onClick={() => void deleteFile(item.path)}
 												title={`Delete ${item.name}`}
 												aria-label={`Delete ${item.name}`}
-												className="cursor-pointer rounded p-0.5 opacity-0 hover:text-error group-hover:opacity-100"
+												className="cursor-pointer rounded p-0.5 opacity-60 hover:text-error focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
 											>
 												<Trash2Icon className="size-3" />
 											</button>
