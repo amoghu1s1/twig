@@ -126,6 +126,11 @@ While a select question is expanded and active:
 - **Space** acts like clicking the walked row: toggles a multi-select option or
   picks a single-select option. Selecting Other focuses its input; Space on an
   already selected Other row deselects it without erasing its text.
+- **1–9** picks the listed option by its shown number (display order, quiz
+  shuffle included): single-select displaces, multi-select toggles. It selects
+  only — **Enter**/Submit still confirms. The trailing **I don't know** /
+  **Other…** rows are not numbered (Other needs its input). Digits typed into
+  the thinking or Other fields stay text, as do Alt/Ctrl/⌘+digit combos.
 - **←/→** adjust quiz confidence through its stops, except on **I don't know**.
 - **Tab** toggles between the thinking field and walked (or first) answer row.
   Focus follows the arrow walk while in the rows. The confidence slider is not

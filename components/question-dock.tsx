@@ -567,7 +567,10 @@ function QuestionDockForm({
 			const t = e.target as HTMLElement | null;
 			// Surfaces that own their keys never drive the rows: the floating
 			// calculator and the scratchpad sidebar, both outside this form.
-			if (t?.closest?.("[data-calculator], [data-scratchpad]")) return;
+			// The sentence reader (full-screen dialog over the dock) likewise
+			// owns the keyboard while open — digits/arrows must not act on a
+			// question hidden behind it.
+			if (t?.closest?.("[data-calculator], [data-scratchpad], [data-testid='sentence-reader']")) return;
 			// A TYPING field is where keys mean text (owner round 4): the
 			// thinking/answer fields, search boxes, renames — never a range
 			// input, whose focus after a click or drag must not kill the
@@ -576,6 +579,7 @@ function QuestionDockForm({
 				!!t &&
 				((t.tagName === "INPUT" && (t as HTMLInputElement).type !== "range") ||
 					t.tagName === "TEXTAREA" ||
+					t.tagName === "SELECT" ||
 					t.isContentEditable);
 			// Alt/Cmd/Ctrl combos are never ours (Alt+arrows cycle sessions
 			// globally — they must not ALSO walk the question rows).
@@ -625,6 +629,20 @@ function QuestionDockForm({
 						Math.max(0, i + (e.key === "ArrowRight" ? 1 : -1)),
 					),
 				);
+			} else if (/^[1-9]$/.test(e.key)) {
+				// Number keys pick the LISTED option by its shown position
+				// (#1210): selects exactly like a click/Space (never submits —
+				// Enter/Submit confirms), following the shuffled display order.
+				// The trailing "I don't know" / "Other…" rows are never numbered
+				// (Other needs its input; both stay reachable via ↑/↓+Space).
+				// No shift exclusion: AZERTY layouts need Shift for digits, and
+				// shifted US-layout symbols (!@#) fail the regex on their own.
+				const idx = Number(e.key) - 1;
+				if (idx >= optionCount || e.repeat || e.defaultPrevented || e.isComposing) return;
+				e.preventDefault();
+				setKbdIdx(idx);
+				if (t?.closest?.("[data-kbdrow]")) focusRow(idx);
+				toggle(idx);
 			} else if (e.key === " ") {
 				if (kbdIdx === null) return; // plain Space keeps scrolling the page
 				e.preventDefault();
@@ -692,6 +710,7 @@ function QuestionDockForm({
 										type="button"
 										role={qd.mode === "multi-select" ? "checkbox" : "radio"}
 										aria-checked={isSel}
+										aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}
 										data-kbdrow={i}
 										onClick={() => toggle(i)}
 										className={cn(
@@ -714,6 +733,11 @@ function QuestionDockForm({
 											)}
 										</span>
 										<span>
+											{i < 9 && (
+												<span aria-hidden className="mr-1.5 font-mono text-xs text-muted-foreground/70">
+													{i + 1}
+												</span>
+											)}
 											<ToolContentResponse>{opt.label}</ToolContentResponse>
 											{kind !== "quiz" && opt.description && (
 												// Option subtext renders in Source Sans 3 (owner's mockup);

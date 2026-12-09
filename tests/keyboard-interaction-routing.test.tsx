@@ -178,6 +178,58 @@ it("question's visible plain-Tab row/thinking cycle survives native Tab preventi
 	remove();
 });
 
+it("number keys pick quiz options like clicks (single displaces, re-press stays, never submits)", async () => {
+	const f = fixture();
+	let submits = 0;
+	await f.render(<><QuestionDock toolName="quiz" toolCallId="q1" input={{ question: "Pick", options: [{ label: "Yes", value: "yes" }, { label: "No", value: "no" }], correctAnswer: "yes", explanation: "Yes" }} expanded onExpand={() => {}} onSubmit={() => { submits++; }} dictationClaim={false} /><input data-testid="typing" /></>);
+	const row = (i: number) => document.querySelector<HTMLElement>(`[data-kbdrow="${i}"]`)!;
+	const checked = () => [row(0).getAttribute("aria-checked"), row(1).getAttribute("aria-checked")];
+	await f.key(document.body, "2");
+	assert.deepEqual(checked(), ["false", "true"]);
+	assert.equal(row(1).getAttribute("aria-keyshortcuts"), "2", "row advertises its number shortcut");
+	assert.equal(submits, 0, "picking never submits");
+	await f.key(document.body, "1");
+	assert.deepEqual(checked(), ["true", "false"], "single-select displaces");
+	await f.key(document.body, "1");
+	assert.deepEqual(checked(), ["true", "false"], "re-pressing the picked digit stays (single-select idempotent)");
+	await f.key(document.body, "9");
+	assert.deepEqual(checked(), ["true", "false"], "a digit beyond the options changes nothing");
+	assert.notEqual(row(2).getAttribute("aria-checked"), "true", "…and never reaches the I-don't-know row");
+	await f.key(document.body, "2", { ctrlKey: true });
+	assert.deepEqual(checked(), ["true", "false"], "modified digits are not ours");
+	// (The thinking field is a contentEditable PathInput; linkedom does not
+	// implement isContentEditable, so the typing guard is exercised through
+	// a real input — the same `typing` check in the dock machine.)
+	get("typing").focus();
+	await f.key(get("typing"), "2");
+	assert.deepEqual(checked(), ["true", "false"], "digits typed into the thinking field stay text");
+});
+
+it("number keys toggle multi-select options without repeat flicker", async () => {
+	const f = fixture();
+	await f.render(<QuestionDock toolName="quiz" toolCallId="q2" input={{ question: "Pick both", options: [{ label: "Yes", value: "yes" }, { label: "No", value: "no" }], correctAnswer: ["yes", "no"], multiSelect: true, explanation: "Both" }} expanded onExpand={() => {}} onSubmit={() => {}} dictationClaim={false} />);
+	const row = (i: number) => document.querySelector<HTMLElement>(`[data-kbdrow="${i}"]`)!;
+	await f.key(document.body, "1");
+	await f.key(document.body, "2");
+	assert.deepEqual([row(0).getAttribute("aria-checked"), row(1).getAttribute("aria-checked")], ["true", "true"]);
+	await f.key(document.body, "1");
+	assert.deepEqual([row(0).getAttribute("aria-checked"), row(1).getAttribute("aria-checked")], ["false", "true"], "multi toggles off");
+	await f.key(document.body, "2", { repeat: true });
+	assert.equal(row(1).getAttribute("aria-checked"), "true", "held-key repeats do not flicker the toggle");
+});
+
+it("number keys pick ask_user options and never select Other", async () => {
+	const f = fixture();
+	await f.render(<QuestionDock toolName="ask_user_question" toolCallId="a1" input={{ question: "Fixture?", options: [{ label: "Listed answer" }, { label: "Another answer" }] }} expanded onExpand={() => {}} onSubmit={() => {}} dictationClaim={false} />);
+	const row = (i: number) => document.querySelector<HTMLElement>(`[data-kbdrow="${i}"]`)!;
+	await f.key(document.body, "3");
+	assert.notEqual(row(0).getAttribute("aria-checked"), "true");
+	assert.notEqual(row(1).getAttribute("aria-checked"), "true");
+	assert.notEqual(row(2).getAttribute("aria-checked"), "true", "digit 3 with two options must not land on Other");
+	await f.key(document.body, "2");
+	assert.equal(row(1).getAttribute("aria-checked"), "true");
+});
+
 it("ReadingThinking intentionally claims Escape even with no callback, without closing its containing modal", async () => {
 	const f = fixture();
 	await f.render(<div data-testid="modal"><ReadingThinkingField value="" revision={0} onChange={() => {}} claim={false} /></div>);
