@@ -58,6 +58,24 @@ describe("SVG display compatibility", () => {
 		assert.equal(svgImageSource(source), expected);
 		assert.equal(svgImageSource(expected), expected);
 	});
+
+	it("escapes bare ampersands in text and attributes, preserving valid entities and verbatim segments", () => {
+		const source = '<?example R & D?><svg xmlns="http://www.w3.org/2000/svg" aria-label="P & Q" data-note=\'A & B\'><text>R & L Circuit</text><text>&amp; &lt; &gt; &quot; &apos; &#123; &#x1F; P & Q &copy; R &amp S</text><!-- R & L --><![CDATA[R & L]]></svg>';
+		const expected = source
+			.replace('aria-label="P & Q"', 'aria-label="P &amp; Q"')
+			.replace("data-note='A & B'", "data-note='A &amp; B'")
+			.replace("<text>R & L Circuit</text>", "<text>R &amp; L Circuit</text>")
+			.replace("P & Q &copy; R &amp S", "P &amp; Q &amp;copy; R &amp;amp S");
+		assert.equal(svgImageSource(source), expected);
+		assert.equal(svgImageSource(expected), expected, "bare-& escaping is idempotent");
+	});
+
+	it("escapes a trailing bare ampersand and converts nbsp before bare-& handling", () => {
+		const source = '<svg xmlns="http://www.w3.org/2000/svg"><text>A&nbsp;B &</text></svg>';
+		const expected = '<svg xmlns="http://www.w3.org/2000/svg"><text>A&#160;B &amp;</text></svg>';
+		assert.equal(svgImageSource(source), expected);
+		assert.equal(svgImageSource(expected), expected);
+	});
 });
 
 describe("generated SVG image boundary", () => {
