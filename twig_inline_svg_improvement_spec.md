@@ -2,7 +2,7 @@
 
 > **Purpose:** Engineering audit and step-by-step improvement blueprint for Twig's inline SVG (` ```svg `) feature and its relationship with `visual` and `demo` artifacts. Written as a self-contained implementation guide for a coding agent running inside a harness.
 >
-> **Status:** Plan revised after owner grill/review against the current tree (`main` @ `75486e83`). **Implementation is NOT yet authorized** — this branch currently carries the plan only. Implementation starts only on an explicit execute instruction.
+> **Status:** Implemented on this branch (owner executed after the grill). Commits: `83d27e0d` WS2 (bare-`&` + duplicate deletion), `a3f82b18` WS3 (prompt tightening), `40586660` WS1+WS4 (shared `InlineSvgFigure`, `chartSize` fix, practice parity, invert/PNG/escalation). §0 decisions below governed the implementation.
 > **Branch:** `feat/inline-svg-improvements`
 
 ## 0. Decisions Locked (Owner Grill)
