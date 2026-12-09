@@ -37,6 +37,7 @@ export type KeyAction =
 	| "question-next-row"
 	| "question-prev-row"
 	| "question-pick-row"
+	| "question-pick-option"
 	| "question-submit"
 	| "open-settings"
 	| "toggle-user-thinking"
