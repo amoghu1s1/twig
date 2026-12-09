@@ -44,6 +44,20 @@
   "exclude": [
     "node_modules",
     "dist",
-    ".next"
+    ".next",
+    // Plugin packages are separate npm packages (own package.json, own
+    // `typecheck` script, types from their generated .sdk after
+    // `npm run plugins:setup`). Including them here made a fresh clone's
+    // `npm run typecheck` fail with ~165 module-resolution errors that
+    // tell the developer nothing about the app. Root production code never
+    // imports from plugins/ (they load dynamically).
+    "plugins/**",
+    // These root tests import plugin-package sources directly, which pulls
+    // the packages (and their post-setup-only deps) into the program despite
+    // the exclude above. They still RUN under tsx via npm test; only their
+    // presence in the root typecheck program is deferred to plugins:setup.
+    "tests/coding-practice-flow.test.ts",
+    "tests/plugin-markdown.test.tsx",
+    "tests/rich-code-blocks-instructions.test.ts"
   ]
 }
