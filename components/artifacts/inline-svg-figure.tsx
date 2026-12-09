@@ -33,15 +33,50 @@ import { SvgImage, svgImageSource } from "@/components/artifacts/svg-image";
 import { downloadFile, svgToPng } from "@/components/artifacts/download";
 import { InvertDiscIcon } from "@/components/artifacts/invert-disc";
 import { FIGURE_STAGE_INK, figureDisplayWidth, prepareSvgFigure, useThemeInk } from "@/components/svg-figure";
-import { CopyCorner } from "@/components/copy-corner";
+import { CopyCorner, CORNER_BUTTON_TOUCH_CLASS } from "@/components/copy-corner";
 import { Hint } from "@/components/ui/hint";
 import { ChatActionsContext } from "@/components/chat";
 
-const CORNER_BUTTON =
-	"flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/md:opacity-100";
-/** Newer actions stay partly visible on touch (no hover): spec WS4. */
-const CORNER_BUTTON_TOUCH =
-	"flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-60 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/md:opacity-100";
+/** All six corner controls share the touch-visible treatment
+ *  (CORNER_BUTTON_TOUCH_CLASS from copy-corner): partly visible on touch
+ *  viewports, hover-revealed from `sm` up — never a mix of visible/invisible. */
+const CORNER_BUTTON_TOUCH = CORNER_BUTTON_TOUCH_CLASS;
+
+/** A short human hint identifying this figure for the teacher, extracted from
+ *  the SVG itself: its `<title>` if present, else the first few `<text>`
+ *  strings. Collapsed/truncated to ~60 chars, entities decoded, quotes
+ *  stripped. Anchors the Fix/Demo escalation prompts so the teacher knows
+ *  WHICH figure (not just "the one above") in a long session. Pure. */
+export function figureHint(source: string): string | null {
+	const decode = (s: string) =>
+		s
+			.replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+			.replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
+			.replace(/&lt;/g, "<")
+			.replace(/&gt;/g, ">")
+			.replace(/&quot;/g, '"')
+			.replace(/&apos;/g, "'")
+			.replace(/&amp;/g, "&");
+	const clean = (raw: string) =>
+		decode(raw.replace(/<[^>]+>/g, ""))
+			.replace(/\s+/g, " ")
+			.replace(/["“”]/g, "")
+			.trim();
+	const title = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(source)?.[1];
+	if (title) {
+		const t = clean(title);
+		if (t) return t.length > 60 ? `${t.slice(0, 57).trimEnd()}…` : t;
+	}
+	const texts: string[] = [];
+	for (const m of source.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/gi)) {
+		const t = clean(m[1] ?? "");
+		if (t) texts.push(t);
+		if (texts.length >= 3) break;
+	}
+	if (!texts.length) return null;
+	const joined = texts.join(", ");
+	return joined.length > 60 ? `${joined.slice(0, 57).trimEnd()}…` : joined;
+}
 
 export function InlineSvgFigure({
 	source,
@@ -69,8 +104,11 @@ export function InlineSvgFigure({
 	// The svg the browser refused to draw (a new source gets a fresh try).
 	const [refused, setRefused] = useState<string | null>(null);
 	// Display-only invert (local state): rescues figures with hardcoded
-	// light/dark fills that clash with the theme/stage. Same filter the
-	// visual card rides; never written back to the stored source.
+	// light/dark fills that clash with the theme/stage. The filter rides an
+	// explicit LIGHT surface behind it (see the holder below), so a normal
+	// theme-ink figure inverts to dark-on-white instead of vanishing
+	// dark-on-dark, while an opaque white-rect figure inverts to a dark
+	// plate on top of that surface. Never written back to the stored source.
 	const [inverted, setInverted] = useState(false);
 	// Inside a button or link (a quiz option), the figure is part of that
 	// control: no corner buttons nested in it, a click goes to the control.
@@ -79,6 +117,9 @@ export function InlineSvgFigure({
 		setInControl(!!holderRef.current?.closest("button, a, [role='button']"));
 	}, []);
 	const svg = useMemo(() => (incomplete || ink === null ? null : prepareSvgFigure(source, ink)), [incomplete, ink, source]);
+	// Anchor the escalation prompts to THIS figure (title/first text labels),
+	// so a click on an older diagram in a long session still identifies it.
+	const hint = useMemo(() => figureHint(source), [source]);
 
 	if (!incomplete && ink !== null && (svg === null || refused === svg)) {
 		return (
@@ -93,32 +134,35 @@ export function InlineSvgFigure({
 		);
 	}
 	const showEscalation = allowEscalation && !!actions;
+	const hintSuffix = hint ? ` ("${hint}")` : "";
 	return (
 		<div data-testid="md-svg" className={cn("group/md relative my-4", className)}>
 			<div
-				ref={holderRef}
-				className="mx-auto flex w-full justify-center"
-				style={{
-					...(svg ? { maxWidth: `${figureDisplayWidth(chartSize(svg).w)}px` } : undefined),
-					...(inverted ? { filter: "invert(1) hue-rotate(180deg)" } : undefined),
-				}}
+				className={cn("mx-auto w-full", inverted && "rounded-lg bg-white p-2")}
+				style={svg ? { maxWidth: `${figureDisplayWidth(chartSize(svg).w)}px` } : undefined}
 			>
-				{svg ? (
-					<SvgImage svg={svg} className="block h-auto w-full" onError={() => setRefused(svg)} />
-				) : (
-					<span aria-busy="true" className="my-4 inline-block size-4 animate-spin rounded-full border border-current border-b-2 text-muted-foreground" />
-				)}
+				<div
+					ref={holderRef}
+					className="flex w-full justify-center"
+					style={inverted ? { filter: "invert(1) hue-rotate(180deg)" } : undefined}
+				>
+					{svg ? (
+						<SvgImage svg={svg} className="block h-auto w-full" onError={() => setRefused(svg)} />
+					) : (
+						<span aria-busy="true" className="my-4 inline-block size-4 animate-spin rounded-full border border-current border-b-2 text-muted-foreground" />
+					)}
+				</div>
 			</div>
 			{svg && showControls && !inControl && (
 				<div className="absolute top-0 right-0 flex items-start gap-0.5">
-					<CopyCorner getText={() => source} label="Copy figure source" />
+					<CopyCorner getText={() => source} label="Copy figure source" touchVisible />
 					{overlay && (
 						<Hint label="Open full-screen" side="bottom">
 							<button
 								type="button"
 								aria-label="Expand figure"
 								data-testid="md-svg-expand"
-								className={CORNER_BUTTON}
+								className={CORNER_BUTTON_TOUCH}
 								onClick={(e) => {
 									blurAfterPointerClick(e);
 									// The full-screen stage is white: dark ink there; the
@@ -179,7 +223,7 @@ export function InlineSvgFigure({
 									className={CORNER_BUTTON_TOUCH}
 									onClick={(e) => {
 										blurAfterPointerClick(e);
-										actions.sendText("The inline figure above has a visual/geometry issue—please fix it or rebuild it with visual.");
+										actions.sendText(`The inline figure above${hintSuffix} has a visual/geometry issue—please fix it or rebuild it with visual.`);
 									}}
 								>
 									<WrenchIcon className="size-3.5" />
@@ -193,7 +237,7 @@ export function InlineSvgFigure({
 									className={CORNER_BUTTON_TOUCH}
 									onClick={(e) => {
 										blurAfterPointerClick(e);
-										actions.sendText("Can you build an interactive demo for the inline figure above so I can sweep its parameters?");
+										actions.sendText(`Can you build an interactive demo for the inline figure above${hintSuffix} so I can sweep its parameters?`);
 									}}
 								>
 									<SlidersHorizontalIcon className="size-3.5" />

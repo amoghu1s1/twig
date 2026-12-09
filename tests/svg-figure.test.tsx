@@ -16,7 +16,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MessageResponse } from "../components/ai-elements/message.tsx";
 import { MarkdownCode } from "../components/md-blocks.tsx";
 import { FIGURE_STAGE_INK, SVG_FIGURE_MAX_CHARS, figureDisplayWidth, prepareSvgFigure } from "../components/svg-figure.ts";
-import { InlineSvgFigure } from "../components/artifacts/inline-svg-figure.tsx";
+import { InlineSvgFigure, figureHint } from "../components/artifacts/inline-svg-figure.tsx";
 import { chartSize, SessionMermaidContext } from "../components/session-overlay.tsx";
 import { ChatActionsContext } from "../components/chat.tsx";
 
@@ -43,6 +43,17 @@ describe("preparing a figure", () => {
 	it("shows a math-unit viewBox at a default width, a pixel one at its own", () => {
 		assert.equal(figureDisplayWidth(2.4), 360);
 		assert.equal(figureDisplayWidth(440), 440);
+	});
+
+	it("figureHint prefers the title, falls back to the first text labels, and truncates to ~60 chars", () => {
+		assert.equal(figureHint('<svg><title>Phasor diagram</title><text>V</text></svg>'), "Phasor diagram");
+		assert.equal(
+			figureHint("<svg><text>Resonance &amp; Q</text><text><tspan>V</tspan>rms</text><text>\n  &#966; angle </text><text>ignored fourth</text></svg>"),
+			"Resonance & Q, Vrms, φ angle",
+		);
+		assert.equal(figureHint("<svg><circle r='1'/></svg>"), null);
+		const long = figureHint(`<svg><text>${"x".repeat(90)}</text></svg>`)!;
+		assert.ok(long.length <= 58 && long.endsWith("…"), `truncated hint: ${long}`);
 	});
 
 	it("chartSize parses single-quoted and comma-separated viewBoxes", () => {
@@ -158,7 +169,17 @@ describe("a mounted figure", () => {
 		assert.equal(host.querySelector('[data-testid="md-svg-demo"]'), null, "no Demo button without ChatActionsContext");
 		await click(invert);
 		assert.equal(invert.getAttribute("aria-pressed"), "true");
-		assert.match(host.querySelector("img")!.parentElement!.getAttribute("style") ?? "", /invert\(1\) hue-rotate\(180deg\)/);
+		const filtered = host.querySelector("img")!.parentElement!;
+		assert.match(filtered.getAttribute("style") ?? "", /invert\(1\) hue-rotate\(180deg\)/, "the figure itself is filtered");
+		const surface = filtered.parentElement!;
+		assert.match(surface.getAttribute("class") ?? "", /bg-white/, "an explicit light surface sits BEHIND the filter, so theme ink inverts to dark-on-white");
+		assert.match(surface.getAttribute("class") ?? "", /rounded-lg/);
+		// Touch uniformity: every corner control shares the touch-visible classes.
+		for (const testid of ["md-svg-invert", "md-svg-download"]) {
+			assert.match(host.querySelector(`[data-testid="${testid}"]`)!.getAttribute("class") ?? "", /opacity-60/);
+		}
+		const copyBtn = host.querySelector('[aria-label="Copy figure source"]')!;
+		assert.match(copyBtn.getAttribute("class") ?? "", /opacity-60/, "Copy shares the touch-visible treatment");
 	});
 
 	it("suppresses every corner button inside a quiz option's button, invert and download included", async () => {
@@ -174,6 +195,7 @@ describe("a mounted figure", () => {
 		const host = await mount(TRIANGLE, false, (node) => (
 			<SessionMermaidContext.Provider value={{ openMermaid: () => {}, openFigure: (svg, inverted) => void (opened = { svg, inverted }) }}>{node}</SessionMermaidContext.Provider>
 		));
+		assert.match(host.querySelector('[data-testid="md-svg-expand"]')!.getAttribute("class") ?? "", /opacity-60/, "Expand shares the touch-visible treatment");
 		await click(host.querySelector('[data-testid="md-svg-invert"]')!);
 		await click(host.querySelector('[data-testid="md-svg-expand"]')!);
 		assert.ok(opened);
@@ -189,8 +211,8 @@ describe("a mounted figure", () => {
 		await click(host.querySelector('[data-testid="md-svg-fix"]')!);
 		await click(host.querySelector('[data-testid="md-svg-demo"]')!);
 		assert.deepEqual(sent, [
-			"The inline figure above has a visual/geometry issue—please fix it or rebuild it with visual.",
-			"Can you build an interactive demo for the inline figure above so I can sweep its parameters?",
+			'The inline figure above ("0.5") has a visual/geometry issue—please fix it or rebuild it with visual.',
+			'Can you build an interactive demo for the inline figure above ("0.5") so I can sweep its parameters?',
 		]);
 	});
 
