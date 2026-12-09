@@ -28,7 +28,7 @@
  */
 
 import { cloneElement, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { CheckIcon, CopyIcon, MaximizeIcon } from "lucide-react";
+import { MaximizeIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
 	CodeBlock,
@@ -42,8 +42,10 @@ import { useAppearance } from "@/components/settings/appearance";
 import { MermaidError } from "@/components/mermaid-error";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { chartSize, useSessionMermaid } from "@/components/session-overlay";
-import { SvgImage } from "@/components/artifacts/svg-image";
-import { FIGURE_STAGE_INK, figureDisplayWidth, prepareSvgFigure, useThemeInk } from "@/components/svg-figure";
+import { CopyCorner } from "@/components/copy-corner";
+import { InlineSvgFigure } from "@/components/artifacts/inline-svg-figure";
+
+export { CopyCorner };
 import { Hint } from "@/components/ui/hint";
 import { BUILTIN_MERMAID_LANGUAGE, PluginCodeBlock } from "@/components/plugin-renderers";
 
@@ -52,79 +54,9 @@ import { BUILTIN_MERMAID_LANGUAGE, PluginCodeBlock } from "@/components/plugin-r
 export const MarkdownDisplayOnlyContext = createContext(false);
 
 // ─── The one affordance: the hover-reveal corner copy ────────────────────────
-
-/** Clipboard write with a fallback: navigator.clipboard needs the
- *  `clipboard-sanitized-write` permission, which Electron's deny-by-default
- *  handler (electron/main.cjs) must grant from the loopback origin — and
- *  browsers with a stale/absent API reject too. The hidden-textarea
- *  execCommand path is the belt under that: a failed write would otherwise
- *  be a silent no-op, which is exactly what the owner saw. Returns whether
- *  the copy landed (drives the Copied pill). */
-async function copyText(text: string): Promise<boolean> {
-	try {
-		await navigator.clipboard.writeText(text);
-		return true;
-	} catch {
-		/* fall through to the legacy path */
-	}
-	try {
-		const ta = document.createElement("textarea");
-		ta.value = text;
-		ta.setAttribute("readonly", "");
-		ta.style.position = "fixed";
-		ta.style.opacity = "0";
-		document.body.appendChild(ta);
-		ta.select();
-		const ok = document.execCommand("copy");
-		ta.remove();
-		return ok;
-	} catch {
-		return false;
-	}
-}
-
-/** A small muted copy icon for a block's top-right corner. The CONSUMER'S
- *  wrapper carries `group/md relative` (a NAMED group — the message container
- *  is also a `group`, and an unnamed group-hover would light EVERY corner in
- *  the message at once, the all-at-once the owner saw) and positions this
- *  via className; the icon self-hides until hover (opacity-0 →
- *  group-hover/md:opacity-100). Copies getText() on click; the icon flips
- *  to a check for a beat — enough feedback on its own (a "Copied" pill was
- *  tried and removed by owner ask, 2026-09-19). */
-export function CopyCorner({
-	getText,
-	label,
-	className,
-}: {
-	getText: () => string;
-	label: string;
-	className?: string;
-}) {
-	const [copied, setCopied] = useState(false);
-	const timerRef = useRef<number | undefined>(undefined);
-	useEffect(() => () => window.clearTimeout(timerRef.current), []);
-	return (
-		<span className={cn("relative inline-flex", className)}>
-			<button
-				type="button"
-				aria-label={label}
-				data-testid="md-copy"
-				className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/md:opacity-100"
-				onClick={(e) => {
-					blurAfterPointerClick(e);
-					void copyText(getText()).then((ok) => {
-						if (!ok) return;
-						setCopied(true);
-						window.clearTimeout(timerRef.current);
-						timerRef.current = window.setTimeout(() => setCopied(false), 1500);
-					});
-				}}
-			>
-				{copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-			</button>
-		</span>
-	);
-}
+// CopyCorner + copyText live in components/copy-corner.tsx (extracted so the
+// shared InlineSvgFigure can use them without a cycle through this file);
+// re-exported above for existing importers.
 
 // ─── Code + mermaid fences (the Streamdown `code` override) ──────────────────
 
@@ -236,69 +168,21 @@ function MermaidInline({ chart }: { chart: string }) {
 	);
 }
 
-/** A hand-drawn ```svg figure (components/svg-figure.ts), in the message
- *  flow: an inert image in the theme's ink, at its natural size (1 viewBox
- *  unit = 1 px, so its labels match the text; a math-unit viewBox gets a
- *  default width) capped to the column, with
- *  the hover corner's copy + full screen. A spinner while the fence
- *  streams; a figure that isn't one whole <svg>, or that the browser can't
- *  draw, shows as its source instead. */
+/** A hand-drawn ```svg figure in the message flow — delegates to the shared
+ *  InlineSvgFigure (components/artifacts/inline-svg-figure.tsx, WS1), which
+ *  owns the themed rendering, width cap, corner actions (copy/full-screen/
+ *  invert/PNG + chat-only Fix/Demo escalation), and the spinner. This wrapper
+ *  injects the two message-flow seams: the streaming-fence flag and the
+ *  CodeFence source fallback. */
 function SvgFigure({ source }: { source: string }) {
 	const incomplete = useIsCodeFenceIncomplete();
-	const holderRef = useRef<HTMLDivElement>(null);
-	const ink = useThemeInk(holderRef);
-	const overlay = useSessionMermaid();
-	// The svg the browser refused to draw (a new source gets a fresh try).
-	const [refused, setRefused] = useState<string | null>(null);
-	// Inside a button or link (a quiz option), the figure is part of that
-	// control: no corner buttons nested in it, a click goes to the control.
-	const [inControl, setInControl] = useState(false);
-	useEffect(() => {
-		setInControl(!!holderRef.current?.closest("button, a, [role='button']"));
-	}, []);
-	const svg = useMemo(() => (incomplete || ink === null ? null : prepareSvgFigure(source, ink)), [incomplete, ink, source]);
-
-	if (!incomplete && ink !== null && (svg === null || refused === svg)) {
-		return (
-			<div data-testid="md-svg-source">
-				<p className="mb-1 text-xs text-muted-foreground">This figure couldn&apos;t be drawn. Its source:</p>
-				<CodeFence source={source} language="xml" incomplete={false} />
-			</div>
-		);
-	}
 	return (
-		<div data-testid="md-svg" className="group/md relative my-4">
-			<div ref={holderRef} className="mx-auto flex w-full justify-center" style={svg ? { maxWidth: `${figureDisplayWidth(chartSize(svg).w)}px` } : undefined}>
-				{svg ? (
-					<SvgImage svg={svg} className="block h-auto w-full" onError={() => setRefused(svg)} />
-				) : (
-					<span aria-busy="true" className="my-4 inline-block size-4 animate-spin rounded-full border border-current border-b-2 text-muted-foreground" />
-				)}
-			</div>
-			{svg && !inControl && (
-				<div className="absolute top-0 right-0 flex items-start gap-0.5">
-					<CopyCorner getText={() => source} label="Copy figure source" />
-					{overlay && (
-						<Hint label="Open full-screen" side="bottom">
-							<button
-								type="button"
-								aria-label="Expand figure"
-								data-testid="md-svg-expand"
-								className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/md:opacity-100"
-								onClick={(e) => {
-									blurAfterPointerClick(e);
-									// The full-screen stage is white: dark ink there.
-									const staged = prepareSvgFigure(source, FIGURE_STAGE_INK);
-									if (staged) overlay.openFigure(staged, false);
-								}}
-							>
-								<MaximizeIcon className="size-3.5" />
-							</button>
-						</Hint>
-					)}
-				</div>
-			)}
-		</div>
+		<InlineSvgFigure
+			source={source}
+			incomplete={incomplete}
+			allowEscalation
+			renderFallback={(s) => <CodeFence source={s} language="xml" incomplete={false} />}
+		/>
 	);
 }
 

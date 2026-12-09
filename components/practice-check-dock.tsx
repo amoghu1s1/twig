@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ToolContentResponse } from "@/components/ai-elements/message";
-import { SvgImage } from "@/components/artifacts/svg-image";
+import { InlineSvgFigure } from "@/components/artifacts/inline-svg-figure";
 import { PracticeDockActionBar } from "@/components/practice-dock-actions";
 import { formatBlockquoteInsertion, type RegisterQuoteTarget } from "@/components/chat/use-quote-router";
 import { cn } from "@/lib/utils";
@@ -155,11 +155,7 @@ export function PracticeCheckDock({
 					<div className="lh-prose text-sm">
 						<ToolContentResponse>{parsed.statement}</ToolContentResponse>
 					</div>
-					{parsed.svg && (
-						<div className="my-2">
-							<SvgImage svg={parsed.svg} />
-						</div>
-					)}
+					{parsed.svg && <InlineSvgFigure source={parsed.svg} className="my-2" />}
 					<div className="space-y-1.5">
 						{options.map((opt, idx) => {
 							const active = selected.includes(opt.value);

@@ -57,7 +57,7 @@ export function useSessionMermaid() {
  *  pair is the fallback. The final fallback covers a degenerate svg with
  *  neither. Pure. */
 export function chartSize(svg: string): { w: number; h: number } {
-	const m = /<svg[^>]*\bviewBox="([\d.eE+-]+)\s+([\d.eE+-]+)\s+([\d.eE+-]+)\s+([\d.eE+-]+)"/.exec(svg);
+	const m = /<svg\b[^>]*\bviewBox\s*=\s*["']\s*([\d.eE+-]+)[\s,]+([\d.eE+-]+)[\s,]+([\d.eE+-]+)[\s,]+([\d.eE+-]+)\s*["']/i.exec(svg);
 	if (m) {
 		const w = Number.parseFloat(m[3]!);
 		const h = Number.parseFloat(m[4]!);

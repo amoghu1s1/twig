@@ -16,6 +16,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MessageResponse } from "../components/ai-elements/message.tsx";
 import { MarkdownCode } from "../components/md-blocks.tsx";
 import { FIGURE_STAGE_INK, SVG_FIGURE_MAX_CHARS, figureDisplayWidth, prepareSvgFigure } from "../components/svg-figure.ts";
+import { InlineSvgFigure } from "../components/artifacts/inline-svg-figure.tsx";
+import { chartSize, SessionMermaidContext } from "../components/session-overlay.tsx";
+import { ChatActionsContext } from "../components/chat.tsx";
 
 const TRIANGLE =
 	'<svg viewBox="0 0 300 200" xmlns="http://www.w3.org/2000/svg"><polygon points="20,180 280,180 280,20" fill="none" stroke="currentColor"/><text x="150" y="196">0.5</text></svg>';
@@ -40,6 +43,14 @@ describe("preparing a figure", () => {
 	it("shows a math-unit viewBox at a default width, a pixel one at its own", () => {
 		assert.equal(figureDisplayWidth(2.4), 360);
 		assert.equal(figureDisplayWidth(440), 440);
+	});
+
+	it("chartSize parses single-quoted and comma-separated viewBoxes", () => {
+		assert.deepEqual(chartSize("<svg viewBox='0 0 420 260'></svg>"), { w: 420, h: 260 });
+		assert.deepEqual(chartSize('<svg viewBox="0,0,420,260"></svg>'), { w: 420, h: 260 });
+		assert.deepEqual(chartSize('<svg viewBox="0, 0, 420, 260"></svg>'), { w: 420, h: 260 });
+		assert.deepEqual(chartSize('<svg viewBox = " -10 , -20 , 420 , 260 "></svg>'), { w: 420, h: 260 });
+		assert.deepEqual(chartSize('<svg viewBox="0 0 420 260"></svg>'), { w: 420, h: 260 });
 	});
 
 	it("refuses anything that isn't one whole <svg> element, or is too large", () => {
@@ -69,7 +80,7 @@ describe("a mounted figure", () => {
 	const saved = { ...globalThis } as Record<string, unknown>;
 	let root: Root | undefined;
 
-	async function mount(source: string, inButton = false) {
+	async function mount(source: string, inButton = false, wrap?: (node: React.ReactNode) => React.ReactNode) {
 		Object.assign(globalThis, {
 			window: dom.window,
 			document: dom.document,
@@ -83,8 +94,32 @@ describe("a mounted figure", () => {
 		dom.document.body.appendChild(host);
 		root = createRoot(host);
 		const figure = <MarkdownCode data-block="" className="language-svg">{source}</MarkdownCode>;
-		await act(async () => root!.render(inButton ? <button type="button">{figure}</button> : figure));
+		const inner = inButton ? <button type="button">{wrap ? wrap(figure) : figure}</button> : wrap ? wrap(figure) : figure;
+		await act(async () => root!.render(inner));
 		return host;
+	}
+
+	async function mountNode(node: React.ReactNode) {
+		Object.assign(globalThis, {
+			window: dom.window,
+			document: dom.document,
+			Element: dom.window.Element,
+			HTMLElement: dom.window.HTMLElement,
+			MutationObserver: dom.window.MutationObserver,
+			IS_REACT_ACT_ENVIRONMENT: true,
+			getComputedStyle: () => ({ color: "rgb(1, 2, 3)" }),
+		});
+		const host = dom.document.createElement("div");
+		dom.document.body.appendChild(host);
+		root = createRoot(host);
+		await act(async () => root!.render(node));
+		return host;
+	}
+
+	async function click(el: Element) {
+		await act(async () => {
+			el.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+		});
 	}
 
 	afterEach(async () => {
@@ -113,6 +148,69 @@ describe("a mounted figure", () => {
 		assert.equal(host.querySelectorAll("button").length, 1, "no buttons nested in the option");
 	});
 
+	it("has invert + PNG download in its corner, and no escalation without chat actions", async () => {
+		const host = await mount(TRIANGLE);
+		const invert = host.querySelector('[data-testid="md-svg-invert"]')!;
+		assert.ok(invert, "invert toggle renders");
+		assert.equal(invert.getAttribute("aria-pressed"), "false");
+		assert.ok(host.querySelector('[data-testid="md-svg-download"]'), "PNG download renders");
+		assert.equal(host.querySelector('[data-testid="md-svg-fix"]'), null, "no Fix button without ChatActionsContext");
+		assert.equal(host.querySelector('[data-testid="md-svg-demo"]'), null, "no Demo button without ChatActionsContext");
+		await click(invert);
+		assert.equal(invert.getAttribute("aria-pressed"), "true");
+		assert.match(host.querySelector("img")!.parentElement!.getAttribute("style") ?? "", /invert\(1\) hue-rotate\(180deg\)/);
+	});
+
+	it("suppresses every corner button inside a quiz option's button, invert and download included", async () => {
+		const host = await mount(TRIANGLE, true);
+		assert.equal(host.querySelector('[data-testid="md-svg-invert"]'), null);
+		assert.equal(host.querySelector('[data-testid="md-svg-download"]'), null);
+		assert.equal(host.querySelector('[data-testid="md-svg-expand"]'), null);
+		assert.equal(host.querySelectorAll("button").length, 1, "only the option button itself");
+	});
+
+	it("expands on the white stage in stage ink, carrying the invert state", async () => {
+		let opened: { svg: string; inverted: boolean } | null = null;
+		const host = await mount(TRIANGLE, false, (node) => (
+			<SessionMermaidContext.Provider value={{ openMermaid: () => {}, openFigure: (svg, inverted) => void (opened = { svg, inverted }) }}>{node}</SessionMermaidContext.Provider>
+		));
+		await click(host.querySelector('[data-testid="md-svg-invert"]')!);
+		await click(host.querySelector('[data-testid="md-svg-expand"]')!);
+		assert.ok(opened);
+		assert.match((opened as { svg: string }).svg, new RegExp(`svg\\{color:${FIGURE_STAGE_INK};`));
+		assert.equal((opened as { inverted: boolean }).inverted, true);
+	});
+
+	it("escalation buttons send the fix/demo prompts when chat actions are present", async () => {
+		const sent: string[] = [];
+		const host = await mount(TRIANGLE, false, (node) => (
+			<ChatActionsContext.Provider value={{ chatId: "c1", syncFromServer: async () => {}, sendText: (t) => void sent.push(t), openSetup: () => {} }}>{node}</ChatActionsContext.Provider>
+		));
+		await click(host.querySelector('[data-testid="md-svg-fix"]')!);
+		await click(host.querySelector('[data-testid="md-svg-demo"]')!);
+		assert.deepEqual(sent, [
+			"The inline figure above has a visual/geometry issue—please fix it or rebuild it with visual.",
+			"Can you build an interactive demo for the inline figure above so I can sweep its parameters?",
+		]);
+	});
+
+	it("the shared figure themes practice-style sources and expands (practice parity)", async () => {
+		let opened: { svg: string; inverted: boolean } | null = null;
+		const host = await mountNode(
+			<SessionMermaidContext.Provider value={{ openMermaid: () => {}, openFigure: (svg, inverted) => void (opened = { svg, inverted }) }}>
+				<InlineSvgFigure source={TRIANGLE} />
+			</SessionMermaidContext.Provider>,
+		);
+		const img = host.querySelector("img")!;
+		assert.ok(img, "practice figure renders as an image, not raw source");
+		const svg = decodeURIComponent(img.getAttribute("src")!.replace(/^data:image\/svg\+xml;charset=utf-8,/, ""));
+		assert.ok(svg.includes("svg{color:rgb(1, 2, 3);"), "theme ink reaches the practice figure (dark-theme fix)");
+		assert.match(host.innerHTML, /max-width:\s*300px/, "natural width cap applies");
+		assert.equal(host.querySelector('[data-testid="md-svg-fix"]'), null, "no escalation in practice by default");
+		await click(host.querySelector('[data-testid="md-svg-expand"]')!);
+		assert.ok(opened, "practice figure opens fullscreen");
+	});
+
 	it("shows its source when the browser can't draw it", async () => {
 		const host = await mount(TRIANGLE);
 		await act(async () => {
@@ -135,5 +233,21 @@ describe("drawing rules", () => {
 		assert.match(formatting, /Do not draw ASCII-art diagrams/);
 		const demos = fs.readFileSync("src/agent/prompts/teacher/50-demos.md", "utf-8");
 		assert.match(demos, /any figure inside a question, can be an inline ```svg block/);
+	});
+
+	it("svg prompt rules: no LaTeX inside svg text, pixel-scale viewBox, theme-safe, capped scope", () => {
+		const formatting = fs.readFileSync("src/agent/prompts/shared/40-formatting.md", "utf-8");
+		assert.match(formatting, /Never write LaTeX/);
+		assert.match(formatting, /KaTeX does not run inside SVG images/);
+		assert.match(formatting, /300–520 units wide/);
+		assert.match(formatting, /Never draw a solid white background/);
+		assert.match(formatting, /≤15 primitives/);
+	});
+
+	it("the visual ladder is labeled: chalkboard sketch, textbook plate, lab bench", () => {
+		const demos = fs.readFileSync("src/agent/prompts/teacher/50-demos.md", "utf-8");
+		assert.match(demos, /Chalkboard Sketch/);
+		assert.match(demos, /Textbook Plate/);
+		assert.match(demos, /Lab Bench/);
 	});
 });

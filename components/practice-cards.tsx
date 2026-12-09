@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ToolContentResponse } from "@/components/ai-elements/message";
-import { SvgImage } from "@/components/artifacts/svg-image";
+import { InlineSvgFigure } from "@/components/artifacts/inline-svg-figure";
 import { HighlightedCode } from "@/components/highlighted-code";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ThinkingBlock } from "@/components/thinking-block";
@@ -95,11 +95,7 @@ export function PracticeCheckCard({ part }: ArtifactPartProps) {
 			<div className="lh-prose text-[15px]">
 				<ToolContentResponse>{parsed.statement}</ToolContentResponse>
 			</div>
-			{parsed.svg && (
-				<div className="my-2">
-					<SvgImage svg={parsed.svg} />
-				</div>
-			)}
+			{parsed.svg && <InlineSvgFigure source={parsed.svg} className="my-2" />}
 			<ul className="mt-2.5 space-y-1 text-xs text-muted-foreground">
 				{parsed.options.map((opt, idx) => (
 					<li key={idx} className="rounded-md border border-border/60 bg-background/40 px-2.5 py-1.5">
