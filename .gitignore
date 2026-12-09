@@ -32,3 +32,10 @@ xai-credentials.json*
 
 # dev-fresh launcher scratch (fresh-user sim): disposable per launch
 .fresh-data/
+
+# Root plan/spec scratch files: local-only working documents, never committed
+# (see AGENTS.md — plan files carry the word "plan" in their name so these hit).
+/*PLAN*.md
+/*plan*.md
+/*_spec.md
+/*-FOLLOWUPS.md
