@@ -16,7 +16,13 @@ const files = readdirSync(testsDir)
 
 const nodeOptions = `${process.env.NODE_OPTIONS ?? ""} --max-old-space-size=2048`.trim();
 
-const child = spawn(process.execPath, ["--import", "tsx", "--test", ...files], {
+const extraArgs = process.argv.slice(2);
+
+// Per-test timeout (2 min): a single wedged test (e.g. a fake-turn promise
+// that never settles on some machines) must FAIL and name itself instead of
+// hanging the whole suite until the caller's patience or CI job timeout ends.
+// Placed before caller args so an explicit --test-timeout still overrides.
+const child = spawn(process.execPath, ["--import", "tsx", "--test", "--test-timeout=120000", ...extraArgs, ...files], {
 	cwd: root,
 	stdio: "inherit",
 	env: { ...process.env, NODE_ENV: "test", NODE_OPTIONS: nodeOptions },

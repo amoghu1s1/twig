@@ -30,6 +30,7 @@
 		"build": "npm run plugins:build-core && npm run plugins:build-authoring && next build",
 		"start": "next start -H localhost",
 		"test": "node scripts/run-tests.mjs",
+		"test:agent": "node scripts/run-tests.mjs --test-reporter=dot",
 		"postinstall": "node scripts/copy-pyodide.mjs",
 		"lint": "eslint .",
 		"typecheck": "tsc --noEmit",
