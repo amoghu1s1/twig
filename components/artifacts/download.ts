@@ -37,12 +37,13 @@ export function downloadFile(name: string, content: string | Uint8Array<ArrayBuf
  *  browser's secure image mode: no script, no external fetches — then
  *  drawn to a canvas at `scale`× its intrinsic size (900px wide when it
  *  declares none). Only on click. */
-export async function svgToPng(svgSource: string, scale = 2): Promise<Blob> {
+export async function svgToPng(svgSource: string, scale = 2, fallbackSize?: { w: number; h: number }): Promise<Blob> {
 	const img = new Image();
 	img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgSource)}`;
 	await img.decode();
-	const width = img.naturalWidth || 900;
-	const height = img.naturalHeight || Math.round(width * 0.75);
+	const hasExplicitDimensions = /<svg\b[^>]*\bwidth\s*=/.test(svgSource) && /<svg\b[^>]*\bheight\s*=/.test(svgSource);
+	const width = (hasExplicitDimensions ? img.naturalWidth : 0) || fallbackSize?.w || img.naturalWidth || 900;
+	const height = (hasExplicitDimensions ? img.naturalHeight : 0) || fallbackSize?.h || img.naturalHeight || Math.round(width * 0.75);
 	const canvas = document.createElement("canvas");
 	canvas.width = Math.round(width * scale);
 	canvas.height = Math.round(height * scale);

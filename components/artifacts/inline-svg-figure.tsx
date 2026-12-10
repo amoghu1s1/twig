@@ -35,6 +35,7 @@ import { InvertDiscIcon } from "@/components/artifacts/invert-disc";
 import { FIGURE_STAGE_INK, figureDisplayWidth, prepareSvgFigure, useThemeInk } from "@/components/svg-figure";
 import { CopyCorner, CORNER_BUTTON_TOUCH_CLASS } from "@/components/copy-corner";
 import { Hint } from "@/components/ui/hint";
+import { useAppearance } from "@/components/settings/appearance";
 import { ChatActionsContext } from "@/components/chat";
 
 /** All six corner controls share the touch-visible treatment
@@ -99,24 +100,25 @@ export function InlineSvgFigure({
 }) {
 	const holderRef = useRef<HTMLDivElement>(null);
 	const ink = useThemeInk(holderRef);
+	const { resolvedMode } = useAppearance();
 	const overlay = useSessionMermaid();
 	const actions = useContext(ChatActionsContext);
 	// The svg the browser refused to draw (a new source gets a fresh try).
 	const [refused, setRefused] = useState<string | null>(null);
 	// Display-only invert (local state): rescues figures with hardcoded
-	// light/dark fills that clash with the theme/stage. The filter rides an
-	// explicit LIGHT surface behind it (see the holder below), so a normal
-	// theme-ink figure inverts to dark-on-white instead of vanishing
-	// dark-on-dark, while an opaque white-rect figure inverts to a dark
-	// plate on top of that surface. Never written back to the stored source.
+	// light/dark fills that clash with the theme/stage. The backing surface
+	// contrasts with the inverted theme ink (white on dark themes, dark on
+	// light themes) so currentColor figures never vanish into the backing.
+	// Never written back to the stored source.
 	const [inverted, setInverted] = useState(false);
 	// Inside a button or link (a quiz option), the figure is part of that
 	// control: no corner buttons nested in it, a click goes to the control.
 	const [inControl, setInControl] = useState(false);
+	const svg = useMemo(() => (incomplete || ink === null ? null : prepareSvgFigure(source, ink)), [incomplete, ink, source]);
+	const naturalSize = useMemo(() => (svg ? chartSize(svg) : null), [svg]);
 	useEffect(() => {
 		setInControl(!!holderRef.current?.closest("button, a, [role='button']"));
-	}, []);
-	const svg = useMemo(() => (incomplete || ink === null ? null : prepareSvgFigure(source, ink)), [incomplete, ink, source]);
+	}, [svg !== null]);
 	// Anchor the escalation prompts to THIS figure (title/first text labels),
 	// so a click on an older diagram in a long session still identifies it.
 	const hint = useMemo(() => figureHint(source), [source]);
@@ -135,11 +137,12 @@ export function InlineSvgFigure({
 	}
 	const showEscalation = allowEscalation && !!actions;
 	const hintSuffix = hint ? ` ("${hint}")` : "";
+	const invertBacking = resolvedMode === "light" ? "rounded-lg bg-neutral-950 p-2" : "rounded-lg bg-white p-2";
 	return (
 		<div data-testid="md-svg" className={cn("group/md relative my-4", className)}>
 			<div
-				className={cn("mx-auto w-full", inverted && "rounded-lg bg-white p-2")}
-				style={svg ? { maxWidth: `${figureDisplayWidth(chartSize(svg).w)}px` } : undefined}
+				className={cn("mx-auto w-full", inverted && invertBacking)}
+				style={naturalSize ? { maxWidth: `${figureDisplayWidth(naturalSize.w)}px` } : undefined}
 			>
 				<div
 					ref={holderRef}
@@ -203,7 +206,7 @@ export function InlineSvgFigure({
 								// display-only repairs SvgImage uses (xmlns/bare &).
 								const staged = prepareSvgFigure(source, FIGURE_STAGE_INK);
 								if (!staged) return;
-								void svgToPng(svgImageSource(staged))
+								void svgToPng(svgImageSource(staged), 2, naturalSize ?? undefined)
 									.then((blob) => downloadFile("figure.png", blob, "image/png"))
 									.catch(() => {
 										/* rasterizing failed; the figure still readable inline */

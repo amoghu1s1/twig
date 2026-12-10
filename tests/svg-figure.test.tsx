@@ -17,6 +17,8 @@ import { MessageResponse } from "../components/ai-elements/message.tsx";
 import { MarkdownCode } from "../components/md-blocks.tsx";
 import { FIGURE_STAGE_INK, SVG_FIGURE_MAX_CHARS, figureDisplayWidth, prepareSvgFigure } from "../components/svg-figure.ts";
 import { InlineSvgFigure, figureHint } from "../components/artifacts/inline-svg-figure.tsx";
+import { AppearanceProvider } from "../components/settings/appearance.tsx";
+import { BUILTIN_THEMES } from "../src/core/index.ts";
 import { chartSize, SessionMermaidContext } from "../components/session-overlay.tsx";
 import { ChatActionsContext } from "../components/chat.tsx";
 
@@ -56,12 +58,13 @@ describe("preparing a figure", () => {
 		assert.ok(long.length <= 58 && long.endsWith("…"), `truncated hint: ${long}`);
 	});
 
-	it("chartSize parses single-quoted and comma-separated viewBoxes", () => {
+	it("chartSize parses single-quoted, comma-separated viewBoxes, and decimal px dimensions", () => {
 		assert.deepEqual(chartSize("<svg viewBox='0 0 420 260'></svg>"), { w: 420, h: 260 });
 		assert.deepEqual(chartSize('<svg viewBox="0,0,420,260"></svg>'), { w: 420, h: 260 });
 		assert.deepEqual(chartSize('<svg viewBox="0, 0, 420, 260"></svg>'), { w: 420, h: 260 });
 		assert.deepEqual(chartSize('<svg viewBox = " -10 , -20 , 420 , 260 "></svg>'), { w: 420, h: 260 });
 		assert.deepEqual(chartSize('<svg viewBox="0 0 420 260"></svg>'), { w: 420, h: 260 });
+		assert.deepEqual(chartSize('<svg width="320.5px" height="160.25"></svg>'), { w: 320.5, h: 160.25 });
 	});
 
 	it("refuses anything that isn't one whole <svg> element, or is too large", () => {
@@ -180,6 +183,18 @@ describe("a mounted figure", () => {
 		}
 		const copyBtn = host.querySelector('[aria-label="Copy figure source"]')!;
 		assert.match(copyBtn.getAttribute("class") ?? "", /opacity-60/, "Copy shares the touch-visible treatment");
+	});
+
+	it("uses a dark invert backing on light themes so dark theme ink never vanishes white-on-white", async () => {
+		const lightTheme = BUILTIN_THEMES.find((t) => t.mode === "light")!;
+		const host = await mount(TRIANGLE, false, (node) => (
+			<AppearanceProvider initialAppearance={{ mode: "light", theme: lightTheme.id }} initialTheme={lightTheme}>
+				{node}
+			</AppearanceProvider>
+		));
+		await click(host.querySelector('[data-testid="md-svg-invert"]')!);
+		const surface = host.querySelector("img")!.parentElement!.parentElement!;
+		assert.match(surface.getAttribute("class") ?? "", /bg-neutral-950/);
 	});
 
 	it("suppresses every corner button inside a quiz option's button, invert and download included", async () => {
