@@ -37,6 +37,7 @@ import {
 } from "./live-processes.ts";
 import { configurationForReuse, conversationForReuse } from "./reuse-context.ts";
 import {
+	BRIDGE_SERVER_NAME,
 	createAntigravityToolBridge,
 	isBridgeToolName,
 	toolNameFromAcpMcp,
@@ -256,6 +257,43 @@ function asObject(value: unknown): Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value)
 		? (value as Record<string, unknown>)
 		: {};
+}
+
+const LAZY_MCP_SCHEMA_PATH_RE = new RegExp(`(?:^|/)\\.gemini/[^/]+/mcp/${BRIDGE_SERVER_NAME}/[^/]+\\.json$`);
+
+/**
+ * agy >= 1.5.27 lazy-loads MCP tools by reading its generated schema file
+ * (`~/.gemini/antigravity-cli/mcp/learnharness/<tool>.json`) via built-in `read_file`
+ * before calling `call_mcp_tool`. Only allow `read_file` on those schema files.
+ */
+function isAllowedLazyMcpSchemaRead(name: string, rawArgs: Record<string, unknown>): boolean {
+	if (name !== "read_file") return false;
+	const target = typeof rawArgs.Path === "string" ? rawArgs.Path : typeof rawArgs.path === "string" ? rawArgs.path : "";
+	if (!target) return false;
+	const normalized = target.replaceAll("\\", "/");
+	if (normalized.split("/").includes("..")) return false;
+	return LAZY_MCP_SCHEMA_PATH_RE.test(normalized);
+}
+
+/**
+ * Resolves either legacy direct MCP calls (`mcp_learnharness_<tool>`) or
+ * agy >= 1.5.27 lazy `call_mcp_tool` calls targeting `BRIDGE_SERVER_NAME`.
+ */
+function resolveBridgeToolCall(
+	rawName: string,
+	rawArgs: Record<string, unknown>,
+	declaredToolNames: ReadonlySet<string>,
+): { name: string; arguments: JsonObject } | null {
+	if (isBridgeToolName(rawName)) {
+		const name = toolNameFromAcpMcp(rawName);
+		return name && declaredToolNames.has(name) ? { name, arguments: rawArgs as JsonObject } : null;
+	}
+	if (rawName === "call_mcp_tool" && rawArgs.ServerName === BRIDGE_SERVER_NAME && typeof rawArgs.ToolName === "string") {
+		const name = rawArgs.ToolName;
+		if (!declaredToolNames.has(name)) return null;
+		return { name, arguments: asObject(rawArgs.Arguments) as JsonObject };
+	}
+	return null;
 }
 
 class AntigravityProcess implements LiveAntigravityProcess {
@@ -514,8 +552,11 @@ class AntigravityProcess implements LiveAntigravityProcess {
 			case "tool_call_update": {
 				const name = typeof update.name === "string" ? update.name : "";
 				const status = typeof update.status === "string" ? update.status : "";
-				// Fail closed if a non-bridge built-in tool somehow executes to completion.
-				if (status === "completed" && name && !isBridgeToolName(name)) {
+				if (status !== "completed" || !name) return;
+				const rawArgs = asObject(update.rawInput ?? update.args);
+				const isAllowedBridgeCall = resolveBridgeToolCall(name, rawArgs, this.declaredToolNames) !== null;
+				// Fail closed if a non-bridge built-in tool executes to completion (other than agy's MCP schema read).
+				if (!isAllowedBridgeCall && !isAllowedLazyMcpSchemaRead(name, rawArgs)) {
 					this.fail("antigravity CLI executed an unsupported built-in tool");
 				}
 				return;
@@ -536,10 +577,10 @@ class AntigravityProcess implements LiveAntigravityProcess {
 		const allowOpt = options.find((o) => o.kind === "allow_once" || o.kind === "allow_always") ?? options[0];
 		const denyOpt = options.find((o) => o.kind === "reject_once" || o.kind === "reject_always");
 
-		const strippedName = isBridgeToolName(rawName) ? toolNameFromAcpMcp(rawName) : "";
-		if (strippedName && this.declaredToolNames.has(strippedName) && toolCallId && allowOpt?.optionId) {
-			const args = asObject(toolCall.rawInput ?? toolCall.args) as JsonObject;
-			this.bridge.approvePermission({ id: toolCallId, name: strippedName, arguments: args });
+		const rawArgs = asObject(toolCall.rawInput ?? toolCall.args);
+		const resolved = resolveBridgeToolCall(rawName, rawArgs, this.declaredToolNames);
+		if (resolved && toolCallId && allowOpt?.optionId) {
+			this.bridge.approvePermission({ id: toolCallId, name: resolved.name, arguments: resolved.arguments });
 			this.client.respond(id, { outcome: { outcome: "selected", optionId: allowOpt.optionId } });
 			return;
 		}

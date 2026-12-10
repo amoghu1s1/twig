@@ -215,3 +215,147 @@ test("denies built-in tools, approves and bridges Twig MCP tools, and reuses ACP
 	assert.equal(spawns, 1);
 	assert.deepEqual(turn2.content, [{ type: "text", text: "TURN2:Follow up" }]);
 });
+
+test("supports agy 1.5.27 lazy MCP schema read_file and call_mcp_tool, while failing closed on other built-in tools", async () => {
+	const lazyScript = `
+		const readline = require("readline");
+		const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");
+		let mcpServer = null;
+		let mcpSessionId = null;
+		let pendingPromptId = null;
+
+		async function mcpPost(body) {
+			const headers = { "Content-Type": "application/json", "Accept": "application/json, text/event-stream" };
+			for (const h of mcpServer.headers || []) headers[h.name] = h.value;
+			if (mcpSessionId) headers["mcp-session-id"] = mcpSessionId;
+			const res = await fetch(mcpServer.url, { method: "POST", headers, body: JSON.stringify(body) });
+			const sid = res.headers.get("mcp-session-id");
+			if (sid) mcpSessionId = sid;
+			const text = await res.text();
+			const dataLine = text.split("\\n").find((l) => l.startsWith("data: "));
+			return dataLine ? JSON.parse(dataLine.slice(6)) : JSON.parse(text);
+		}
+
+		readline.createInterface({ input: process.stdin }).on("line", async (line) => {
+			if (!line.trim()) return;
+			const msg = JSON.parse(line);
+			if (msg.method === "initialize") {
+				send({ id: msg.id, result: { protocolVersion: 1, agentInfo: { name: "Fake", version: "1.5.27" } } });
+			} else if (msg.method === "session/new") {
+				mcpServer = msg.params.mcpServers[0];
+				send({ id: msg.id, result: { sessionId: "acp-lazy" } });
+			} else if (msg.method === "session/set_config_option") {
+				send({ id: msg.id, result: { configOptions: [] } });
+			} else if (msg.method === "session/prompt") {
+				pendingPromptId = msg.id;
+				// 1. agy reads its generated MCP schema file via built-in read_file (auto-approved)
+				send({
+					method: "session/update",
+					params: {
+						sessionId: "acp-lazy",
+						update: {
+							sessionUpdate: "tool_call_update",
+							toolCallId: "call_schema_1",
+							name: "read_file",
+							status: "completed",
+							rawInput: { Path: "/home/user/.gemini/antigravity-cli/mcp/learnharness/twig_echo.json" },
+						},
+					},
+				});
+				// 2. Deny call_mcp_tool for an external MCP server
+				send({
+					id: 901,
+					method: "session/request_permission",
+					params: {
+						sessionId: "acp-lazy",
+						toolCall: {
+							toolCallId: "call_other_mcp",
+							name: "call_mcp_tool",
+							rawInput: { ServerName: "other_server", ToolName: "twig_echo", Arguments: { msg: "no" } },
+						},
+						options: [
+							{ optionId: "allow", kind: "allow_once" },
+							{ optionId: "deny", kind: "reject_once" },
+						],
+					},
+				});
+			} else if (msg.id === 901) {
+				if (msg.result?.outcome?.optionId !== "deny") process.exit(2);
+				// 3. Approve call_mcp_tool for learnharness
+				send({
+					id: 902,
+					method: "session/request_permission",
+					params: {
+						sessionId: "acp-lazy",
+						toolCall: {
+							toolCallId: "call_echo_lazy",
+							name: "call_mcp_tool",
+							rawInput: { ServerName: "learnharness", ToolName: "twig_echo", Arguments: { msg: "lazy_hi" } },
+						},
+						options: [
+							{ optionId: "allow", kind: "allow_once" },
+							{ optionId: "deny", kind: "reject_once" },
+						],
+					},
+				});
+			} else if (msg.id === 902) {
+				if (msg.result?.outcome?.optionId !== "allow") process.exit(3);
+				mcpPost({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fake", version: "1" } } })
+					.then(() => mcpPost({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "twig_echo", arguments: { msg: "lazy_hi" } } }))
+					.catch(() => {});
+			} else if (msg.method === "session/close") {
+				process.exit(0);
+			}
+		});
+	`;
+
+	const streamFn = createAntigravityStreamFunction(() => spawnFakeAcp(lazyScript));
+	const turn = await streamFn(
+		TEST_MODEL,
+		normalizeContext({ systemPrompt: "You are a tutor.", tools: [ECHO_TOOL], messages: [{ role: "user", content: "Echo", timestamp: 2 }] }),
+		{ sessionId: "chat-lazy" },
+	).result();
+	assert.equal(turn.stopReason, "toolUse", turn.errorMessage);
+	assert.deepEqual(turn.content, [{ type: "toolCall", id: "call_echo_lazy", name: "twig_echo", arguments: { msg: "lazy_hi" } }]);
+});
+
+test("fails closed when read_file targets a non-MCP path or traversal", async () => {
+	const badReadScript = `
+		const readline = require("readline");
+		const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");
+		readline.createInterface({ input: process.stdin }).on("line", (line) => {
+			if (!line.trim()) return;
+			const msg = JSON.parse(line);
+			if (msg.method === "initialize") {
+				send({ id: msg.id, result: { protocolVersion: 1, agentInfo: { name: "Fake", version: "1.5.27" } } });
+			} else if (msg.method === "session/new") {
+				send({ id: msg.id, result: { sessionId: "acp-bad-read" } });
+			} else if (msg.method === "session/set_config_option") {
+				send({ id: msg.id, result: { configOptions: [] } });
+			} else if (msg.method === "session/prompt") {
+				send({
+					method: "session/update",
+					params: {
+						sessionId: "acp-bad-read",
+						update: {
+							sessionUpdate: "tool_call_update",
+							toolCallId: "call_bad_read",
+							name: "read_file",
+							status: "completed",
+							rawInput: { Path: "/home/user/.gemini/antigravity-cli/mcp/learnharness/../../secret.json" },
+						},
+					},
+				});
+			}
+		});
+	`;
+
+	const streamFn = createAntigravityStreamFunction(() => spawnFakeAcp(badReadScript));
+	const turn = await streamFn(
+		TEST_MODEL,
+		normalizeContext({ systemPrompt: "You are a tutor.", tools: [ECHO_TOOL], messages: [{ role: "user", content: "Read", timestamp: 2 }] }),
+		{ sessionId: "chat-bad-read" },
+	).result();
+	assert.equal(turn.stopReason, "error");
+	assert.equal(turn.errorMessage, "antigravity CLI executed an unsupported built-in tool");
+});
