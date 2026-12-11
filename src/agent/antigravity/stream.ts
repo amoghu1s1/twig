@@ -50,6 +50,12 @@ const ABORT_MESSAGE = "Request was aborted";
 const START_FAILED_MESSAGE = "agy CLI failed to start";
 const HANDSHAKE_TIMEOUT_MS = 20_000;
 
+const ACP_TOOL_ROUTING_NOTE = [
+	"IMPORTANT (ACP tool routing):",
+	`1. Invoke every Twig harness tool ONLY via real MCP tool calls (call_mcp_tool with ServerName: "${BRIDGE_SERVER_NAME}"). NEVER write [tool call ...] or JSON tool payloads in assistant text.`,
+	`2. NEVER call built-in file, search, or shell tools (read_file, list_dir, find_by_name, grep_search, run_command, etc.) on lesson or workspace files—always use the "${BRIDGE_SERVER_NAME}" MCP tools (read, ls, grep, find) instead. Only use read_file to inspect ~/.gemini/antigravity-cli/mcp/${BRIDGE_SERVER_NAME}/*.json tool schemas.`,
+].join("\n");
+
 type AcpThoughtLevel = "low" | "medium" | "high" | "xhigh";
 
 const THOUGHT_LEVEL_MAP: Record<ThinkingLevel, AcpThoughtLevel> = {
@@ -340,10 +346,13 @@ class AntigravityProcess implements LiveAntigravityProcess {
 		await this.client.request("initialize", { protocolVersion: 1, clientCapabilities: {} }, { timeoutMs: HANDSHAKE_TIMEOUT_MS, signal });
 		if (this.stopping) return;
 
+		const appendedPrompt = this.declaredToolNames.size > 0
+			? [systemPrompt, ACP_TOOL_ROUTING_NOTE].filter(Boolean).join("\n\n")
+			: systemPrompt;
 		const sessionParams: Record<string, unknown> = {
 			cwd: this.cwd,
 			mcpServers: [this.bridge.mcpServerConfig],
-			...(systemPrompt ? { _meta: { antigravity: { systemPrompt: { append: systemPrompt } } } } : {}),
+			...(appendedPrompt ? { _meta: { antigravity: { systemPrompt: { append: appendedPrompt } } } } : {}),
 		};
 		const session = await this.client.request<AcpSessionNewResult>("session/new", sessionParams, { timeoutMs: HANDSHAKE_TIMEOUT_MS, signal });
 		if (this.stopping) return;

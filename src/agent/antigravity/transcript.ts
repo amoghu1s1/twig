@@ -35,7 +35,7 @@ function getReplayParts(message: Message): ReplayPart[] {
 		case "assistant":
 			return message.content.flatMap((block) => {
 				if (block.type === "text") return [`[assistant]\n${block.text}`];
-				if (block.type === "toolCall") return [`[tool call ${block.name}] ${JSON.stringify(block.arguments)}`];
+				if (block.type === "toolCall") return [`<prior_tool_call name="${block.name}">${JSON.stringify(block.arguments)}</prior_tool_call>`];
 				return [];
 			});
 		case "toolResult": {

@@ -319,6 +319,64 @@ test("supports agy 1.5.27 lazy MCP schema read_file and call_mcp_tool, while fai
 	assert.deepEqual(turn.content, [{ type: "toolCall", id: "call_echo_lazy", name: "twig_echo", arguments: { msg: "lazy_hi" } }]);
 });
 
+test("appends ACP tool routing note to systemPrompt only when tools are declared and avoids [tool call ...] replay syntax", async () => {
+	let capturedAppend = "";
+	let capturedPrompt = "";
+	const captureScript = `
+		const readline = require("readline");
+		const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");
+		let append = "";
+		readline.createInterface({ input: process.stdin }).on("line", (line) => {
+			if (!line.trim()) return;
+			const msg = JSON.parse(line);
+			if (msg.method === "initialize") {
+				send({ id: msg.id, result: { protocolVersion: 1 } });
+			} else if (msg.method === "session/new") {
+				append = msg.params?._meta?.antigravity?.systemPrompt?.append || "";
+				send({ id: msg.id, result: { sessionId: "acp-cap" } });
+			} else if (msg.method === "session/set_config_option") {
+				send({ id: msg.id, result: { configOptions: [] } });
+			} else if (msg.method === "session/prompt") {
+				const promptText = msg.params.prompt.map((b) => b.text).join("\\n");
+				send({ method: "session/update", params: { sessionId: "acp-cap", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify({ append, promptText }) } } } });
+				send({ id: msg.id, result: { stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } } });
+			} else if (msg.method === "session/close") {
+				process.exit(0);
+			}
+		});
+	`;
+	const streamFn = createAntigravityStreamFunction(() => spawnFakeAcp(captureScript));
+	const ctx = normalizeContext({
+		systemPrompt: "BASE_PROMPT",
+		tools: [ECHO_TOOL],
+		messages: [
+			{ role: "user", content: "Hi", timestamp: 1 },
+			{
+				role: "assistant",
+				content: [{ type: "toolCall", id: "c1", name: "twig_echo", arguments: { msg: "x" } }],
+				api: ANTIGRAVITY_API,
+				provider: ANTIGRAVITY_PROVIDER,
+				model: TEST_MODEL.id,
+				usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+				stopReason: "toolUse",
+				timestamp: 2,
+			},
+			{ role: "toolResult", toolCallId: "c1", toolName: "twig_echo", content: [{ type: "text", text: "ok" }], isError: false, timestamp: 3 },
+		],
+	});
+	const res = await streamFn(TEST_MODEL, ctx, { sessionId: "chat-cap" }).result();
+	assert.equal(res.stopReason, "stop");
+	const textBlock = res.content.find((c) => c.type === "text");
+	assert.ok(textBlock && textBlock.type === "text");
+	const parsed = JSON.parse(textBlock.text) as { append: string; promptText: string };
+	capturedAppend = parsed.append;
+	capturedPrompt = parsed.promptText;
+	assert.match(capturedAppend, /^BASE_PROMPT/);
+	assert.match(capturedAppend, /NEVER call built-in file, search, or shell tools/);
+	assert.match(capturedPrompt, /<prior_tool_call name="twig_echo">/);
+	assert.doesNotMatch(capturedPrompt, /\[tool call twig_echo\]/);
+});
+
 test("fails closed when read_file targets a non-MCP path or traversal", async () => {
 	const badReadScript = `
 		const readline = require("readline");
