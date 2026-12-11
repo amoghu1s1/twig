@@ -8,7 +8,7 @@ export type LiveAntigravityProcess = {
 	kill(): void;
 };
 
-export const LIVE_PROCESS_IDLE_TIMEOUT_MS = 10 * 60_000;
+export const LIVE_PROCESS_IDLE_TIMEOUT_MS = 30 * 60_000;
 
 /** Test seam for deterministic idle expiry tests. */
 export const liveProcessIdleTimeoutMs = { current: LIVE_PROCESS_IDLE_TIMEOUT_MS };

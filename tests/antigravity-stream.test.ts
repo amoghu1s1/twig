@@ -377,8 +377,8 @@ test("appends ACP tool routing note to systemPrompt only when tools are declared
 	assert.doesNotMatch(capturedPrompt, /\[tool call twig_echo\]/);
 });
 
-test("fails closed when read_file targets a non-MCP path or traversal", async () => {
-	const badReadScript = `
+test("fails closed on mutating built-in tool_call_update while allowing read-only built-in recovery", async () => {
+	const badShellScript = `
 		const readline = require("readline");
 		const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");
 		readline.createInterface({ input: process.stdin }).on("line", (line) => {
@@ -387,20 +387,20 @@ test("fails closed when read_file targets a non-MCP path or traversal", async ()
 			if (msg.method === "initialize") {
 				send({ id: msg.id, result: { protocolVersion: 1, agentInfo: { name: "Fake", version: "1.5.27" } } });
 			} else if (msg.method === "session/new") {
-				send({ id: msg.id, result: { sessionId: "acp-bad-read" } });
+				send({ id: msg.id, result: { sessionId: "acp-bad-shell" } });
 			} else if (msg.method === "session/set_config_option") {
 				send({ id: msg.id, result: { configOptions: [] } });
 			} else if (msg.method === "session/prompt") {
 				send({
 					method: "session/update",
 					params: {
-						sessionId: "acp-bad-read",
+						sessionId: "acp-bad-shell",
 						update: {
 							sessionUpdate: "tool_call_update",
-							toolCallId: "call_bad_read",
-							name: "read_file",
+							toolCallId: "call_bad_shell",
+							name: "run_command",
 							status: "completed",
-							rawInput: { Path: "/home/user/.gemini/antigravity-cli/mcp/learnharness/../../secret.json" },
+							rawInput: { CommandLine: "rm -rf /tmp/x" },
 						},
 					},
 				});
@@ -408,12 +408,119 @@ test("fails closed when read_file targets a non-MCP path or traversal", async ()
 		});
 	`;
 
-	const streamFn = createAntigravityStreamFunction(() => spawnFakeAcp(badReadScript));
+	const streamFn = createAntigravityStreamFunction(() => spawnFakeAcp(badShellScript));
 	const turn = await streamFn(
 		TEST_MODEL,
-		normalizeContext({ systemPrompt: "You are a tutor.", tools: [ECHO_TOOL], messages: [{ role: "user", content: "Read", timestamp: 2 }] }),
-		{ sessionId: "chat-bad-read" },
+		normalizeContext({ systemPrompt: "You are a tutor.", tools: [ECHO_TOOL], messages: [{ role: "user", content: "Run", timestamp: 2 }] }),
+		{ sessionId: "chat-bad-shell" },
 	).result();
 	assert.equal(turn.stopReason, "error");
 	assert.equal(turn.errorMessage, "antigravity CLI executed an unsupported built-in tool");
+
+	const readOnlyRecoverScript = `
+		const readline = require("readline");
+		const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");
+		readline.createInterface({ input: process.stdin }).on("line", (line) => {
+			if (!line.trim()) return;
+			const msg = JSON.parse(line);
+			if (msg.method === "initialize") {
+				send({ id: msg.id, result: { protocolVersion: 1, agentInfo: { name: "Fake", version: "1.5.27" } } });
+			} else if (msg.method === "session/new") {
+				send({ id: msg.id, result: { sessionId: "acp-ro-recover" } });
+			} else if (msg.method === "session/set_config_option") {
+				send({ id: msg.id, result: { configOptions: [] } });
+			} else if (msg.method === "session/prompt") {
+				send({
+					method: "session/update",
+					params: {
+						sessionId: "acp-ro-recover",
+						update: {
+							sessionUpdate: "tool_call_update",
+							toolCallId: "call_ro_read",
+							name: "read_file",
+							status: "completed",
+							rawInput: { Path: "/home/user/lessons/05-series-resonance.tex" },
+						},
+					},
+				});
+				send({ method: "session/update", params: { sessionId: "acp-ro-recover", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Resonance occurs when X_L = X_C." } } } });
+				send({ id: msg.id, result: { stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } } });
+			} else if (msg.method === "session/close") {
+				process.exit(0);
+			}
+		});
+	`;
+
+	const roStreamFn = createAntigravityStreamFunction(() => spawnFakeAcp(readOnlyRecoverScript));
+	const roTurn = await roStreamFn(
+		TEST_MODEL,
+		normalizeContext({ systemPrompt: "You are a tutor.", tools: [ECHO_TOOL], messages: [{ role: "user", content: "Explain resonance", timestamp: 3 }] }),
+		{ sessionId: "chat-ro-recover" },
+	).result();
+	assert.equal(roTurn.stopReason, "stop");
+	assert.deepEqual(roTurn.content, [{ type: "text", text: "Resonance occurs when X_L = X_C." }]);
+});
+
+test("approves lazy MCP instructions.md read_file, denies traversal read_file, and diagnoses denied-tool empty end_turn", async () => {
+	const permScript = `
+		const readline = require("readline");
+		const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");
+		let promptId = null;
+		readline.createInterface({ input: process.stdin }).on("line", (line) => {
+			if (!line.trim()) return;
+			const msg = JSON.parse(line);
+			if (msg.method === "initialize") {
+				send({ id: msg.id, result: { protocolVersion: 1, agentInfo: { name: "Fake", version: "1.5.27" } } });
+			} else if (msg.method === "session/new") {
+				send({ id: msg.id, result: { sessionId: "acp-perm" } });
+			} else if (msg.method === "session/set_config_option") {
+				send({ id: msg.id, result: { configOptions: [] } });
+			} else if (msg.method === "session/prompt") {
+				promptId = msg.id;
+				send({
+					id: 801,
+					method: "session/request_permission",
+					params: {
+						sessionId: "acp-perm",
+						toolCall: {
+							toolCallId: "call_inst",
+							name: "read_file",
+							rawInput: { Path: "/home/user/.gemini/antigravity-cli/mcp/learnharness/instructions.md" },
+						},
+						options: [{ optionId: "allow", kind: "allow_once" }, { optionId: "deny", kind: "reject_once" }],
+					},
+				});
+			} else if (msg.id === 801) {
+				if (msg.result?.outcome?.optionId !== "allow") process.exit(2);
+				send({
+					id: 802,
+					method: "session/request_permission",
+					params: {
+						sessionId: "acp-perm",
+						toolCall: {
+							toolCallId: "call_trav",
+							name: "read_file",
+							rawInput: { Path: "/home/user/.gemini/antigravity-cli/mcp/learnharness/../../secret.json" },
+						},
+						options: [{ optionId: "allow", kind: "allow_once" }, { optionId: "deny", kind: "reject_once" }],
+					},
+				});
+			} else if (msg.id === 802) {
+				if (msg.result?.outcome?.optionId !== "deny") process.exit(3);
+				send({ method: "session/update", params: { sessionId: "acp-perm", update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Denied, stopping." } } } });
+				send({ id: promptId, result: { stopReason: "end_turn" } });
+			} else if (msg.method === "session/close") {
+				process.exit(0);
+			}
+		});
+	`;
+
+	const streamFn = createAntigravityStreamFunction(() => spawnFakeAcp(permScript));
+	const turn = await streamFn(
+		TEST_MODEL,
+		normalizeContext({ systemPrompt: "You are a tutor.", tools: [ECHO_TOOL], messages: [{ role: "user", content: "Read", timestamp: 4 }] }),
+		{ sessionId: "chat-perm" },
+	).result();
+	assert.equal(turn.stopReason, "error");
+	assert.equal(turn.errorMessage, "antigravity CLI attempted a denied built-in tool and stopped without using Twig's MCP tools");
 });

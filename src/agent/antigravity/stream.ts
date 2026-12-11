@@ -52,8 +52,8 @@ const HANDSHAKE_TIMEOUT_MS = 20_000;
 
 const ACP_TOOL_ROUTING_NOTE = [
 	"IMPORTANT (ACP tool routing):",
-	`1. Invoke every Twig harness tool ONLY via real MCP tool calls (call_mcp_tool with ServerName: "${BRIDGE_SERVER_NAME}"). NEVER write [tool call ...] or JSON tool payloads in assistant text.`,
-	`2. NEVER call built-in file, search, or shell tools (read_file, list_dir, find_by_name, grep_search, run_command, etc.) on lesson or workspace files—always use the "${BRIDGE_SERVER_NAME}" MCP tools (read, ls, grep, find) instead. Only use read_file to inspect ~/.gemini/antigravity-cli/mcp/${BRIDGE_SERVER_NAME}/*.json tool schemas.`,
+	`1. Invoke every Twig harness tool ONLY via real MCP tool calls for server "${BRIDGE_SERVER_NAME}" (via call_mcp_tool with ServerName: "${BRIDGE_SERVER_NAME}" when required by your runtime, or direct mcp_${BRIDGE_SERVER_NAME}_<tool> calls). NEVER write <prior_tool_call>, [tool call ...], or JSON tool payloads in assistant text.`,
+	`2. NEVER call built-in file, search, or shell tools (read_file, list_dir, find_by_name, grep_search, run_command, etc.) on lesson or workspace files—always use the "${BRIDGE_SERVER_NAME}" MCP tools (read, ls, grep, find) instead. Only use read_file to inspect ~/.gemini/antigravity-cli/mcp/${BRIDGE_SERVER_NAME}/*.json or instructions.md.`,
 ].join("\n");
 
 type AcpThoughtLevel = "low" | "medium" | "high" | "xhigh";
@@ -130,6 +130,12 @@ class AntigravityTurn {
 
 	getMessage(): AssistantMessage {
 		return this.output;
+	}
+
+	hasVisibleOutput(): boolean {
+		return this.output.content.some(
+			(block) => (block.type === "text" && block.text.trim().length > 0) || block.type === "toolCall",
+		);
 	}
 
 	setContextWindow(tokens: number | undefined): void {
@@ -265,7 +271,8 @@ function asObject(value: unknown): Record<string, unknown> {
 		: {};
 }
 
-const LAZY_MCP_SCHEMA_PATH_RE = new RegExp(`(?:^|/)\\.gemini/[^/]+/mcp/${BRIDGE_SERVER_NAME}/[^/]+\\.json$`);
+const LAZY_MCP_SCHEMA_PATH_RE = new RegExp(`(?:^|/)\\.gemini/[^/]+/mcp/${BRIDGE_SERVER_NAME}/(?:[^/]+\\.json|instructions\\.md)$`);
+const READ_ONLY_BUILTIN_TOOLS = new Set(["read_file", "list_dir", "find_by_name", "grep_search"]);
 
 /**
  * agy >= 1.5.27 lazy-loads MCP tools by reading its generated schema file
@@ -273,6 +280,9 @@ const LAZY_MCP_SCHEMA_PATH_RE = new RegExp(`(?:^|/)\\.gemini/[^/]+/mcp/${BRIDGE_
  * before calling `call_mcp_tool`. Only allow `read_file` on those schema files.
  */
 function isAllowedLazyMcpSchemaRead(name: string, rawArgs: Record<string, unknown>): boolean {
+	if ((name === "list_resources" || name === "read_resource") && rawArgs.ServerName === BRIDGE_SERVER_NAME) {
+		return true;
+	}
 	if (name !== "read_file") return false;
 	const target = typeof rawArgs.Path === "string" ? rawArgs.Path : typeof rawArgs.path === "string" ? rawArgs.path : "";
 	if (!target) return false;
@@ -297,7 +307,7 @@ function resolveBridgeToolCall(
 	if (rawName === "call_mcp_tool" && rawArgs.ServerName === BRIDGE_SERVER_NAME && typeof rawArgs.ToolName === "string") {
 		const name = rawArgs.ToolName;
 		if (!declaredToolNames.has(name)) return null;
-		return { name, arguments: asObject(rawArgs.Arguments) as JsonObject };
+		return { name, arguments: asObject(rawArgs.Arguments ?? rawArgs.arguments) as JsonObject };
 	}
 	return null;
 }
@@ -312,6 +322,7 @@ class AntigravityProcess implements LiveAntigravityProcess {
 	private admitted: PendingToolCall[] = [];
 	private contextWindow: number | undefined;
 	private pendingError: string | undefined;
+	private deniedBuiltinTool = false;
 	private readonly client: AcpClient;
 
 	constructor(
@@ -506,10 +517,15 @@ class AntigravityProcess implements LiveAntigravityProcess {
 
 	private sendPrompt(prompt: AcpContentBlock[]): void {
 		if (!this.acpSessionId || this.stopping) return;
+		this.deniedBuiltinTool = false;
 		this.client
 			.request<AcpPromptResult>("session/prompt", { sessionId: this.acpSessionId, prompt })
 			.then((result) => {
 				if (this.stopping) return;
+				if (this.deniedBuiltinTool && !this.turn.hasVisibleOutput() && (!result?.stopReason || result.stopReason === "end_turn")) {
+					this.fail("antigravity CLI attempted a denied built-in tool and stopped without using Twig's MCP tools");
+					return;
+				}
 				this.turn.complete(result ?? {});
 				this.conversation.push(...structuredClone(conversationForReuse([this.turn.getMessage()])));
 				if (this.sessionId && !this.stopping && !this.closed) {
@@ -564,8 +580,12 @@ class AntigravityProcess implements LiveAntigravityProcess {
 				if (status !== "completed" || !name) return;
 				const rawArgs = asObject(update.rawInput ?? update.args);
 				const isAllowedBridgeCall = resolveBridgeToolCall(name, rawArgs, this.declaredToolNames) !== null;
-				// Fail closed if a non-bridge built-in tool executes to completion (other than agy's MCP schema read).
+				// Fail closed on mutating/shell built-in tools; warn-only if agy auto-completed a read-only built-in.
 				if (!isAllowedBridgeCall && !isAllowedLazyMcpSchemaRead(name, rawArgs)) {
+					if (READ_ONLY_BUILTIN_TOOLS.has(name)) {
+						console.warn(`antigravity CLI executed read-only built-in tool "${name}" instead of ${BRIDGE_SERVER_NAME} MCP`);
+						return;
+					}
 					this.fail("antigravity CLI executed an unsupported built-in tool");
 				}
 				return;
@@ -593,8 +613,13 @@ class AntigravityProcess implements LiveAntigravityProcess {
 			this.client.respond(id, { outcome: { outcome: "selected", optionId: allowOpt.optionId } });
 			return;
 		}
+		if (isAllowedLazyMcpSchemaRead(rawName, rawArgs) && allowOpt?.optionId) {
+			this.client.respond(id, { outcome: { outcome: "selected", optionId: allowOpt.optionId } });
+			return;
+		}
 
 		// Deny any non-Twig built-in tool so the model recovers using Twig's MCP tools.
+		this.deniedBuiltinTool = true;
 		if (denyOpt?.optionId) {
 			this.client.respond(id, { outcome: { outcome: "selected", optionId: denyOpt.optionId } });
 		} else {
