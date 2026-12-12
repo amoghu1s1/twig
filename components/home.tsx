@@ -2,11 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { CornerDownLeftIcon, DumbbellIcon, FlaskConicalIcon } from "lucide-react";
-import { GraphView } from "@/components/graph-view";
-import { MinimalHome } from "@/components/minimal-home";
-import { SetupDialog } from "@/components/setup-dialog";
 import { ComposerActions, LabFolderControl, NodePickerControl } from "@/components/composer-actions";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
@@ -24,6 +22,15 @@ import { useImageLightbox } from "@/components/image-lightbox";
 import { IMAGE_ONLY_TITLE } from "@/src/core";
 import { SessionStarter } from "@/components/start-session";
 import type { TurnUsage } from "@/src/core";
+
+// Lazy views (Wave 4): the graph canvas and the minimal home split into
+// their own chunks — `/` with rendering off never pulls graph-canvas or
+// d3-force into home's chunk. SetupDialog likewise loads only when first
+// opened (its mount below is gated on setupOpen; the component itself
+// renders null while closed, so the gate changes nothing observable).
+const GraphView = dynamic(() => import("@/components/graph-view").then((m) => m.GraphView), { ssr: false });
+const MinimalHome = dynamic(() => import("@/components/minimal-home").then((m) => m.MinimalHome), { ssr: false });
+const SetupDialog = dynamic(() => import("@/components/setup-dialog").then((m) => m.SetupDialog), { ssr: false });
 
 /**
  * Home — the knowledge graph is the main view, full-bleed edge to edge
@@ -388,6 +395,7 @@ export function Home({
 			    interception's landing surface — stage 1 is the self-contained
 			    first-key screen (zero-keys wave); Save never sends — the
 			    draft stays for the learner to send (owner 2026-10-09). */}
+			{setupOpen && (
 			<SetupDialog
 				open={setupOpen}
 				onClose={() => setSetupOpen(false)}
@@ -396,6 +404,7 @@ export function Home({
 					// Save only saves: the draft waits in the composer.
 				}}
 				/>
+			)}
 		</div>
 	);
 }

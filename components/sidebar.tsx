@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { HostDialog } from "@/components/host-dialog";
 import { DeleteSessionDialog } from "@/components/delete-session-dialog";
-import { CommandPalette } from "@/components/command-palette";
+import dynamic from "next/dynamic";
 import {
 	SESSION_TAGS_CHANGED_EVENT,
 	SESSION_TAGS_KEY,
@@ -77,6 +77,38 @@ const SIDEBAR_AUTOCLOSE = 928;
 
 // Module scope, guarded for SSR (the server has no navigator).
 const IS_ELECTRON = typeof navigator !== "undefined" && navigator.userAgent.includes("Electron");
+
+/** Wave 4 Part 7.3: the palette chunk loads on first Mod+P, not at shell
+ *  mount. `next/dynamic` must be called at module top level (Next lazy-loading
+ *  guide). No `ssr: false` needed: the gate below renders it only after a
+ *  client-side event, so it is never server-rendered either way. */
+const LazyCommandPalette = dynamic(
+	() => import("@/components/command-palette").then((mod) => mod.CommandPalette),
+);
+
+/** Tiny gate in place of the always-mounted palette: it replicates the
+ *  palette's own trigger — `CommandPalette` toggles on
+ *  `kbdEventForAction("command-palette")` (`lh:kbd-command-palette`, dispatched
+ *  by KeyboardShortcuts on Mod+P) — but only until the lazy chunk mounts it.
+ *  The first event mounts the palette with `initialOpen` forwarded; further
+ *  events while the chunk loads keep flipping that prop, and once mounted the
+ *  palette's own listener owns every toggle (`initialOpen` is read only on
+ *  mount, so the gate's later flips are inert). */
+function CommandPaletteGate() {
+	const [started, setStarted] = useState(false);
+	const [initialOpen, setInitialOpen] = useState(false);
+	useEffect(() => {
+		const onToggle = () => {
+			setStarted(true);
+			setInitialOpen((prev) => !prev);
+		};
+		const eventName = kbdEventForAction("command-palette");
+		window.addEventListener(eventName, onToggle);
+		return () => window.removeEventListener(eventName, onToggle);
+	}, []);
+	if (!started) return null;
+	return <LazyCommandPalette initialOpen={initialOpen} />;
+}
 
 declare global {
 	interface Window {
@@ -1482,7 +1514,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				    after the content in the tree, but it's window-level so order only
 				    matters for the events it dispatches, never for DOM priority. */}
 				<KeyboardShortcuts />
-				<CommandPalette />
+				<CommandPaletteGate />
 				<PluginWidgets />
 			</SettingsDialogProvider></InteractionLayersProvider>
 		</HostContentRootContext.Provider>

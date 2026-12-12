@@ -111,11 +111,33 @@ for (const extra of ["plugins", "dist", path.join("node_modules", "electron")]) 
 	}
 }
 
+// 2d) Payload curation II: traced trees the packaged server never reads at
+// runtime — no src/app code opens tests/, docs/, examples/, skills/, the
+// Electron shell sources, build/ icons, or the app/components source
+// trees from the standalone tree (the
+// shell and icons ship from the repo root via electron-builder; the authoring
+// docs/examples/skills content rides inside the zip below). Removal is
+// exists-guarded: once outputFileTracingExcludes stops tracing these, each
+// line becomes a no-op. The unpacked plugin-authoring tree is NOT pruned:
+// it is the shipped authoring bundle (docs/types/examples/SKILL) whose
+// completeness and link integrity tests/desktop-payload.test.ts pins, while
+// public/plugin-authoring/learnharness-plugins.zip is the served download
+// copy of the same bundle. Both shipments are deliberate.
+for (const extra of ["tests", "docs", "examples", "skills", "electron", "build", "components", "app"]) {
+	const target = path.join(STANDALONE, extra);
+	if (exists(target)) {
+		fs.rmSync(target, { recursive: true, force: true });
+		console.log(`[build-server] removed non-runtime traced payload: ${extra}`);
+	}
+}
+
 // 3) Sanity: the runtime-read prompt assets must be present (the teacher
 //    agent reads them from disk at request time).
 for (const asset of [
 	path.join("scripts", "plugin-loader.cjs"),
 	path.join("public", "plugin-loader.js"),
+	// The served authoring kit (curation II keeps this zip, drops the tree).
+	path.join("public", "plugin-authoring", "learnharness-plugins.zip"),
 	path.join("src", "agent", "system-prompt.md"),
 	path.join("src", "agent", "prompts", "teacher", "20-teaching.md"),
 	// The readings writer (docs/readings.md) reads its own prompt tree.

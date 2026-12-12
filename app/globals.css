@@ -692,6 +692,32 @@ body {
 	}
 }
 
+/* Shimmer sweep (components/ai-elements/shimmer.tsx): the gradient-text
+   highlight travels right-to-left across the label (background-position
+   100% -> 0% center, linear, looping) — the CSS form of the retired
+   motion-driven sweep. Duration is per-instance (inline animationDuration);
+   reduced motion shows the static muted label, appearing instantly like
+   the keyframes above. */
+@keyframes shimmer-sweep {
+	from {
+		background-position: 100% center;
+	}
+
+	to {
+		background-position: 0% center;
+	}
+}
+
+.shimmer-sweep {
+	animation: shimmer-sweep 2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.shimmer-sweep {
+		animation: none;
+	}
+}
+
 /* Source-message arrival: a brief, static theme-colored spotlight. */
 .lh-source-passage {
 	scroll-margin-top: 1rem;

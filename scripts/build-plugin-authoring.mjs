@@ -99,13 +99,92 @@ function ownedOutput(root, destination) {
 	}
 }
 
-export function buildPluginAuthoring({ root = path.resolve(import.meta.dirname, ".."), standalone = false } = {}) {
+/** Newest mtime under a file/tree, or null when freshness cannot be proven
+ *  (missing path, symlink, unreadable entry) — the build then runs and
+ *  reports the precise refusal itself. */
+function newestMtime(filename) {
+	try {
+		const stat = fs.lstatSync(filename);
+		if (stat.isSymbolicLink()) return null;
+		if (stat.isFile()) return stat.mtimeMs;
+		if (!stat.isDirectory()) return null;
+		let newest = -Infinity;
+		for (const name of fs.readdirSync(filename)) {
+			const child = newestMtime(path.join(filename, name));
+			if (child === null) return null;
+			if (child > newest) newest = child;
+		}
+		return newest;
+	} catch { return null; }
+}
+/** Skip predicate for one output mode. Inputs mirror exactly what the build
+ *  stages: root LICENSE, package.json (version → bundle.json + example
+ *  manifests), install-plugin-local.mjs, the AUTHORING_DOCS, skills SKILL.md
+ *  + README, every example's README + dist tree, every project file/directory
+ *  the build copies (PROJECT_FILES / PROJECT_DIRECTORIES), this script, the
+ *  two generator scripts it spawns, and src/core (their tsc/reference
+ *  inputs). Outputs: the unpacked directory tree and the zip beside it —
+ *  the zip is written last, so fresh means: zip exists, bundle.json parses
+ *  with this app version, no input is newer than the zip, and no file in
+ *  the unpacked tree is newer than the zip either (a post-build stray or
+ *  edit trips it, and the rebuild wipes strays). */
+function authoringOutputsFresh(root, directory, archiveOutput, appVersion) {
+	try {
+		const zipStat = fs.lstatSync(archiveOutput);
+		if (!zipStat.isFile() || zipStat.isSymbolicLink() || zipStat.size === 0) return false;
+		const metadata = JSON.parse(fs.readFileSync(path.join(directory, "bundle.json"), "utf8"));
+		if (metadata.appVersion !== appVersion) return false;
+		if (newestMtime(directory) === null || newestMtime(directory) > zipStat.mtimeMs) return false;
+		let newestInput = -Infinity;
+		const consider = (filename, required = true) => {
+			if (!required && !fs.lstatSync(filename, { throwIfNoEntry: false })) return true;
+			const mtime = newestMtime(filename);
+			if (mtime === null) return false;
+			if (mtime > newestInput) newestInput = mtime;
+			return true;
+		};
+		const singles = [
+			"LICENSE", "package.json", path.join("scripts", "install-plugin-local.mjs"),
+			path.join("scripts", "build-plugin-authoring.mjs"), path.join("scripts", "build-plugin-types.mjs"),
+			path.join("scripts", "build-plugin-api-reference.mjs"),
+			path.join("skills", "learnharness-plugins", "SKILL.md"), path.join("skills", "learnharness-plugins", "README.md"),
+			...AUTHORING_DOCS.map(name => path.join("docs", name)),
+		];
+		for (const relative of singles) if (!consider(path.join(root, relative))) return false;
+		if (!consider(path.join(root, "src", "core"), false)) return false;
+		for (const id of AUTHORING_EXAMPLES) {
+			const source = path.join(root, "examples", "plugins", id);
+			if (!consider(path.join(source, "README.md")) || !consider(path.join(source, "dist"))) return false;
+		}
+		for (const id of AUTHORING_PROJECTS) {
+			const source = path.join(root, "plugins", id);
+			for (const filename of PROJECT_FILES) if (!consider(path.join(source, filename), false)) return false;
+			for (const dirname of PROJECT_DIRECTORIES) if (!consider(path.join(source, dirname), false)) return false;
+		}
+		return newestInput <= zipStat.mtimeMs;
+	} catch { return false; }
+}
+
+export function buildPluginAuthoring({ root = path.resolve(import.meta.dirname, ".."), standalone = false, force = false } = {}) {
 	const base = standalone ? path.join(root, ".next", "standalone") : root;
 	const directory = path.join(base, standalone ? "plugin-authoring" : "dist/plugin-authoring");
 	const publicDirectory = path.join(base, "public", "plugin-authoring");
 	ownedOutput(root, directory); ownedOutput(root, publicDirectory);
 	const app = JSON.parse(fs.readFileSync(sourcePath(root, path.join(root, "package.json"), "file"), "utf8"));
 	if (!/^\d+\.\d+\.\d+$/.test(app.version)) throw Error("Authoring requires a numeric app version");
+	const archiveOutput = path.join(publicDirectory, AUTHORING_ZIP);
+	if (!force && authoringOutputsFresh(root, directory, archiveOutput, app.version)) {
+		const metadata = JSON.parse(fs.readFileSync(path.join(directory, "bundle.json"), "utf8"));
+		let entries = 0;
+		(function count(current) {
+			for (const name of fs.readdirSync(current)) {
+				const filename = path.join(current, name);
+				if (fs.lstatSync(filename).isDirectory()) count(filename); else entries++;
+			}
+		})(directory);
+		console.log("[plugin-authoring] up to date — skipping rebuild (use --force to rebuild):", archiveOutput);
+		return { directory, archive: archiveOutput, metadata, entries };
+	}
 	const stage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lh-authoring-")));
 	try {
 		copyFile(root, path.join(root, "LICENSE"), path.join(stage, "LICENSE"));
@@ -151,6 +230,6 @@ export function buildPluginAuthoring({ root = path.resolve(import.meta.dirname, 
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-	if (process.argv.slice(2).some(argument => argument !== "--standalone")) throw Error("Usage: node scripts/build-plugin-authoring.mjs [--standalone]");
-	buildPluginAuthoring({ standalone: process.argv.includes("--standalone") });
+	if (process.argv.slice(2).some(argument => !["--standalone", "--force"].includes(argument))) throw Error("Usage: node scripts/build-plugin-authoring.mjs [--standalone] [--force]");
+	buildPluginAuthoring({ standalone: process.argv.includes("--standalone"), force: process.argv.includes("--force") });
 }

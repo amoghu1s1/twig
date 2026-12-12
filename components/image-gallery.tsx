@@ -1,7 +1,7 @@
 "use client";
 
 import { imageFileName, imageUrl, isDisplayableImageUrl } from "@/src/core";
-import { useSessionMermaid } from "@/components/session-overlay";
+import { useSessionMermaid } from "@/components/session-mermaid";
 
 /** Raster thumbnails shared by learner messages and tool results. */
 export interface GalleryItem {

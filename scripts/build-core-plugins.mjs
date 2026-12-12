@@ -60,10 +60,89 @@ function runNpm(args, cwd) {
 	if (result.error) throw result.error;
 	if (result.status !== 0) throw new Error(`${path.basename(cwd)} build failed (${result.signal ?? result.status})`);
 }
-export function buildCorePlugins(root, { run = runNpm } = {}) {
+/** Newest mtime under `filename` (file or tree), or null when freshness
+ *  cannot be proven (missing path, symlink, unreadable entry) — callers then
+ *  run the real build, which reports the precise refusal. `skip` names
+ *  directory entries excluded from the walk. */
+function newestMtime(filename, skip = new Set()) {
+	try {
+		const stat = fs.lstatSync(filename);
+		if (stat.isSymbolicLink()) return null;
+		if (stat.isFile()) return stat.mtimeMs;
+		if (!stat.isDirectory()) return null;
+		let newest = -Infinity;
+		for (const name of fs.readdirSync(filename)) {
+			if (skip.has(name)) continue;
+			const child = newestMtime(path.join(filename, name), skip);
+			if (child === null) return null;
+			if (child > newest) newest = child;
+		}
+		return newest;
+	} catch { return null; }
+}
+function fileSet(directoryName) {
+	const found = new Set();
+	(function visit(current, relative) {
+		for (const name of fs.readdirSync(current)) {
+			const child = path.join(current, name), rel = relative ? `${relative}/${name}` : name, stat = fs.lstatSync(child);
+			if (stat.isDirectory()) visit(child, rel);
+			else if (stat.isFile()) found.add(rel);
+			else throw new Error(`Unsafe Core package file: ${child}`);
+		}
+	})(directoryName, "");
+	return found;
+}
+/** Skip predicate: staged outputs already carry the current inputs.
+ *  Inputs per catalog plugin: plugins/<id>/** (src, scripts, dist, licenses,
+ *  manifest/package/lockfiles, .sdk) excluding node_modules (dep content is
+ *  proxied by package-lock.json — a hand-patched node_modules without a lock
+ *  change is the blind spot --force exists for), tests and data; plus the
+ *  root catalog, app package.json, this script and the manifest parser.
+ *  Fresh iff validation passes, every staged file set equals its dist file
+ *  set (no stale extras, none missing), and the oldest output is at least as
+ *  new as the newest input. Outputs are cpSync copies, so their mtimes are
+ *  the copy time — after the inputs they were built from. */
+function coreOutputsFresh(root, ids, out) {
+	try {
+		if (!exists(out)) return false;
+		const source = path.join(root, "plugins");
+		const skip = new Set(["node_modules", "tests", "data", ".git"]);
+		let newestInput = -Infinity;
+		const consider = (filename) => {
+			const mtime = newestMtime(filename, skip);
+			if (mtime === null) return false;
+			if (mtime > newestInput) newestInput = mtime;
+			return true;
+		};
+		for (const filename of [
+			path.join(root, "core-plugins.json"), path.join(root, "package.json"),
+			path.join(root, "scripts", "build-core-plugins.mjs"), path.join(root, "src", "core", "plugins.ts"),
+		]) if (!consider(filename)) return false;
+		validateCorePackages(root, out);
+		for (const id of ids) {
+			const project = path.join(source, id), dist = path.join(project, "dist"), staged = path.join(out, id);
+			if (!exists(dist) || !consider(project)) return false;
+			const expected = fileSet(dist), actual = fileSet(staged);
+			if (expected.size !== actual.size || [...expected].some(name => !actual.has(name))) return false;
+		}
+		// Oldest staged output must be at least as new as the newest input.
+		let oldestOutput = Infinity;
+		for (const id of ids) {
+			const mtime = newestMtime(path.join(out, id));
+			if (mtime === null) return false;
+			if (mtime < oldestOutput) oldestOutput = mtime;
+		}
+		return newestInput <= oldestOutput;
+	} catch { return false; }
+}
+export function buildCorePlugins(root, { run = runNpm, force = false } = {}) {
 	const ids = readCoreCatalog(root), source = path.join(root, "plugins"), out = path.join(root, "core-plugins");
 	directory(source);
 	if (exists(out)) safeTree(out); // Never clean away accidentally misplaced data or linked files.
+	if (!force && coreOutputsFresh(root, ids, out)) {
+		console.log("[core-plugins] up to date — skipping rebuild (use --force to rebuild)");
+		return;
+	}
 	const staged = fs.mkdtempSync(path.join(root, ".core-plugins-build-"));
 	const previous = path.join(root, `.core-plugins-backup-${randomUUID()}`);
 	try {
@@ -85,6 +164,6 @@ export function buildCorePlugins(root, { run = runNpm } = {}) {
 	} finally { if (exists(staged)) fs.rmSync(staged, { recursive: true, force: true }); }
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	try { buildCorePlugins(path.resolve(import.meta.dirname, "..")); }
+	try { buildCorePlugins(path.resolve(import.meta.dirname, ".."), { force: process.argv.includes("--force") }); }
 	catch (error) { console.error("[core-plugins]", error); process.exitCode = 1; }
 }

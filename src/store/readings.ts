@@ -66,7 +66,7 @@ function readingFile(id: string): string {
 function readReadingFromDisk(id: string, file: string): ReadingRecord | null {
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(fs.readFileSync(file, "utf-8"));
+		parsed = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, "utf-8"));
 	} catch {
 		return null;
 	}
@@ -91,7 +91,7 @@ function write(record: ReadingRecord): void {
 	});
 	const lru = readingCacheFor(dir);
 	try {
-		const stat = fs.statSync(file);
+		const stat = fs.statSync(/* turbopackIgnore: true */ file);
 		// Clone before caching: the caller keeps (and may mutate) `record` and
 		// its nested values; the cache must hold exactly the disk bytes' shape.
 		setLruEntry(lru, record.id, { mtimeMs: stat.mtimeMs, size: stat.size, record: structuredClone(saved) });
@@ -111,7 +111,7 @@ function getReading(id: string): ReadingRecord | null {
 	const lru = readingCacheFor(dir);
 	let stat: fs.Stats;
 	try {
-		stat = fs.statSync(file);
+		stat = fs.statSync(/* turbopackIgnore: true */ file);
 	} catch {
 		lru.delete(id);
 		return null;
@@ -152,7 +152,7 @@ function updateReading(
 function listReadings(): ReadingRecord[] {
 	let files: string[];
 	try {
-		files = fs.readdirSync(readingsDir());
+		files = fs.readdirSync(/* turbopackIgnore: true */ readingsDir());
 	} catch {
 		return [];
 	}

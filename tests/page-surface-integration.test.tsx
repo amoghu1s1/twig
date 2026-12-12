@@ -3,17 +3,28 @@ import React, { act, type ReactNode } from "react";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime.js";
-import { Home } from "../components/home.tsx";
-import { DraftShell, NewSession } from "../components/new-session.tsx";
-import { PluginViewScreen } from "../components/plugin-view.tsx";
-import { PluginWidgets } from "../components/plugins.tsx";
-import { SettingsDialogProvider } from "../components/settings/settings-dialog.tsx";
 import { useInteractionLayers, type InteractionLayersController } from "../components/interaction-layers.tsx";
 import { findCurrentSurfaceBoundary, findSurfaceBoundary } from "../components/plugin-surface-targets.ts";
 import type { PluginUi, PluginWidgetHandle, PluginSurfaceProps } from "../src/core/plugin-ui.ts";
-import { mountPluginChrome } from "./helpers/plugin-chrome.tsx";
 import { renderWithInteractionLayers } from "./interaction-layer-render.tsx";
 import { parseHTML } from "linkedom";
+
+// LAZY-CHUNK HARNESS PRELOAD (Wave 4b diag): Home's MinimalHome/GraphView
+// are next/dynamic(ssr:false), and next/dynamic captures
+// `isServerSide = typeof window === 'undefined'` ONCE at module-eval time.
+// Statically importing Home (or sidebar/settings-dialog/new-session/
+// plugin-view, which transitively import next/dynamic) evaluated it with
+// no window, permanently stubbing ssr:false components to null — no flush
+// could ever land them. Define a window before those modules first
+// evaluate (deferred top-level imports below); mountPluginChrome swaps in
+// the real linkedom window per mount and restores this stub afterwards.
+(globalThis as Record<string, unknown>).window ??= {};
+const { Home } = await import("../components/home.tsx");
+const { DraftShell, NewSession } = await import("../components/new-session.tsx");
+const { PluginViewScreen } = await import("../components/plugin-view.tsx");
+const { PluginWidgets } = await import("../components/plugins.tsx");
+const { SettingsDialogProvider } = await import("../components/settings/settings-dialog.tsx");
+const { mountPluginChrome } = await import("./helpers/plugin-chrome.tsx");
 
 const draft = <DraftShell busy={false} text="Preserved draft" onChange={() => {}} onSend={() => {}} />;
 type Page = { name: string; path: string; node: ReactNode; floating: boolean; content: string };
@@ -92,7 +103,16 @@ async function withPage(page: Page, run: (f: {
 for (const page of pages) it(`${page.name}: covers page content but not native chrome, preserving page geometry and shared paint stratum`, async () => withPage(page, async f => {
 	const boundary = findCurrentSurfaceBoundary(f.document); assert.ok(boundary?.stack);
 	const body = boundary.body;
-	const content = f.document.querySelector<HTMLElement>(page.content); assert.ok(content);
+	// MinimalHome/GraphView are next/dynamic(ssr:false) chunks (Wave 4): the
+	// linkedom mount returns before the lazy chunk resolves, so flush
+	// timer ticks inside act until the page content lands (house pattern:
+	// act + setTimeout flush, cf. plugin-chrome mount). Assertion unchanged.
+	let content = f.document.querySelector<HTMLElement>(page.content);
+	for (let attempt = 0; !content && attempt < 200; attempt++) {
+		await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+		content = f.document.querySelector<HTMLElement>(page.content);
+	}
+	assert.ok(content);
 	assert.ok(body.contains(content));
 	const header = f.document.querySelector<HTMLElement>("header"); assert.ok(header);
 	assert.equal(body.contains(header), false, "host chrome is outside inert page-content coverage");

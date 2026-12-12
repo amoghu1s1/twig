@@ -19,8 +19,11 @@ import { readThemeBoot } from "@/src/server";
 // (the bundled lh-cmu @font-face in globals.css — no CDN).
 const ui = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" });
 const prose = Source_Sans_3({ subsets: ["latin"], variable: "--font-sans3" });
-const atkinson = Atkinson_Hyperlegible_Next({ subsets: ["latin"], variable: "--font-atkinson" });
-const lexend = Lexend({ subsets: ["latin"], variable: "--font-lexend" });
+// Opt-in reading fonts only (preload:false): --font-atkinson/--font-lexend
+// enter the prose stack solely when the reader picks that family in
+// Appearance (appearanceVars) — the default path is Source Sans 3.
+const atkinson = Atkinson_Hyperlegible_Next({ subsets: ["latin"], variable: "--font-atkinson", preload: false });
+const lexend = Lexend({ subsets: ["latin"], variable: "--font-lexend", preload: false });
 
 export const metadata: Metadata = {
 	title: "Twig",

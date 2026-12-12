@@ -14,6 +14,22 @@ const nextConfig: NextConfig = {
 	experimental: {
 		proxyClientMaxBodySize: Math.max(MAX_IMPORT_BODY_BYTES, 51 * 1024 * 1024),
 		agentUpgrade: "security",
+		// Barrel-heavy client deps: load only the named exports actually
+		// imported instead of each package's whole entry graph.
+		optimizePackageImports: [
+			"lucide-react",
+			"radix-ui",
+			"d3-force",
+			"d3-selection",
+			"d3-shape",
+			"d3-zoom",
+			"mathjs",
+			"@codemirror/autocomplete",
+			"@codemirror/commands",
+			"@codemirror/language",
+			"@codemirror/state",
+			"@codemirror/view",
+		],
 	},
 	// Desktop target (Electron wrapper, 2026-09-17): standalone output = a
 	// self-contained .next/standalone/server.js the Electron shell spawns
@@ -61,6 +77,29 @@ const nextConfig: NextConfig = {
 			"github-copilot-credentials.json*",
 			"xai-credentials.json*",
 			".env*",
+			// performance Part 9.2: narrow repo-root dirs the tracer sweeps
+			// into standalone (~21 MB) that no runtime code reads from disk.
+			// Deliberately NOT broad globs like dist/** (see warning above).
+			// Runtime exceptions are copied post-trace by
+			// scripts/build-server.mjs: scripts/plugin-loader.cjs (read via
+			// process.cwd() in plugin-host) and the plugin-authoring bundle
+			// (regenerated from docs/ + examples/ into standalone/
+			// plugin-authoring/ and public/plugin-authoring/). Prompt
+			// assets under src/agent/prompts/ stay traced via the includes
+			// below — src/ is intentionally not excluded.
+			// NOTE (2026-12-12, measured): "app/**"/"components/**" excludes
+			// here made the native tracer sweep the ENTIRE repo root into
+			// standalone (1.2 GB incl. auth.json — build-server refused).
+			// The tracer starts traversal at app/, so excluding it breaks
+			// collection wholesale. Those two dirs are pruned post-trace by
+			// scripts/build-server.mjs instead (compiled output unaffected).
+			"tests/**",
+			"docs/**",
+			"scripts/**",
+			"examples/**",
+			"plugin-authoring/**",
+			"tsconfig.tsbuildinfo",
+			"package-lock.json",
 		],
 	},
 	// Empirically verified gaps (2026-09-17 standalone smoke): the tracer

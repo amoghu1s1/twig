@@ -15,7 +15,7 @@ import { PhaseChip } from "@/components/phase-divider";
 import { PluginSessionTopBarActions } from "@/components/plugin-chrome";
 import { PracticeToolbar } from "@/components/practice-toolbar";
 import { PracticeProgressStrip } from "@/components/practice-progress-strip";
-import { latestTree } from "@/components/plan-block";
+import { latestTree } from "@/components/plan-tree";
 import type { useReadingsTray } from "@/components/readings/readings-tray";
 import type {
 	LhMessage,

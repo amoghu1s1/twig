@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import dynamic from "next/dynamic";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { useChatSession } from "@/components/session";
 import { usePlugins } from "./plugins";
@@ -21,7 +22,6 @@ import { PluginQuestionDock } from "./plugin-question-dock";
 import { capturePluginQuestionDismissal, confirmPluginQuestionDismissal, type PluginQuestionDismissalTarget } from "./plugin-question-dismissal";
 import type { SessionInputViewReader, ViewReaderRef } from "./session-view-readers";
 import { editableUserMessage, visibleQueuedSteers, type PluginQuestionDraft } from "@/components/session-core";
-import { SetupDialog } from "@/components/setup-dialog";
 import { cn } from "@/lib/utils";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { useStickToBottomContext, type StickToBottomContext } from "use-stick-to-bottom";
@@ -76,9 +76,8 @@ import type { CitationActions } from "@/components/citation-chip";
 import { revealCitationSource } from "@/components/citation-source";
 import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadPopover } from "@/components/side-thread";
 import { useSideThread, type SideThreadOpenArgs } from "@/components/use-side-thread";
-import { PlanPopup, latestTree } from "@/components/plan-block";
-import { PlanMarginalia, planExists } from "@/components/plan-window";
-import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
+import { latestTree, planExists } from "@/components/plan-tree";
+import { SessionMermaidContext, type SessionImage } from "@/components/session-mermaid";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
 import { MessageCircleQuestionIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -89,7 +88,7 @@ import { CardCollapseProvider, CardCollapseStore } from "@/components/card-colla
 import { ChatHighlightsProvider } from "@/components/highlights";
 import type { SessionHeadingItem } from "@/components/session-outline";
 import { SessionTurnRail, extractSessionTurns } from "@/components/session-turn-rail";
-import { SentenceReader, type SentenceReaderPassage } from "@/components/sentence-reader";
+import type { SentenceReaderPassage } from "@/components/sentence-reader";
 import type { PluginProblemDockProps } from "./plugin-problem-dock";
 import { readPluginProblemSubmission, pluginProblemForCall } from "@/src/core";
 import { ReadingsTray, useReadingsTray } from "@/components/readings/readings-tray";
@@ -131,6 +130,21 @@ import { TranscriptMessageRow } from "./chat/transcript-row";
 import { ChatTopBar } from "./chat/chat-top-bar";
 import { DockOverlay } from "./chat/chat-dock-slot";
 import { formatBlockquoteInsertion, useQuoteRouter } from "./chat/use-quote-router";
+
+// Lazy dialogs/overlays (Wave 4): each splits into its own chunk and loads
+// only under its existing open condition below — SetupDialog mounts only
+// while setupOpen (it renders null closed, so the gate is unobservable),
+// PlanPopup only while planOpen, SentenceReader only with a passage,
+// MermaidOverlay only with a focus. The dictation bar stays static.
+// PlanMarginalia likewise (Wave 4b): it renders only when a plan exists
+// AND a question owns the dock (planSlot gate below), so dagre (via
+// plan-block) loads on demand instead of in the chat chunk; planExists
+// itself is the pure plan-tree import above.
+const SetupDialog = dynamic(() => import("@/components/setup-dialog").then((m) => m.SetupDialog), { ssr: false });
+const SentenceReader = dynamic(() => import("@/components/sentence-reader").then((m) => m.SentenceReader), { ssr: false });
+const PlanPopup = dynamic(() => import("@/components/plan-block").then((m) => m.PlanPopup), { ssr: false });
+const PlanMarginalia = dynamic(() => import("@/components/plan-window").then((m) => m.PlanMarginalia), { ssr: false });
+const MermaidOverlay = dynamic(() => import("@/components/session-overlay").then((m) => m.MermaidOverlay), { ssr: false });
 
 const EMPTY_ATTACHMENTS: readonly AttachmentRecord[] = [];
 
@@ -2694,6 +2708,7 @@ export function Chat({
 		    deep-link. Save keeps the draft in the composer — it never sends
 		    (owner ruling 2026-10-09); Esc also keeps it (the dialog is
 		    closable by design — the gate is the server, not this modal). */}
+		{setupOpen && (
 		<SetupDialog
 			open={setupOpen}
 			onClose={() => setSetupOpen(false)}
@@ -2704,6 +2719,7 @@ export function Chat({
 				// the learner sends it themselves.
 			}}
 		/>
+		)}
 		</ChatActionsContext.Provider>
 		</NotesProvider>
 		</MistakesContext.Provider>

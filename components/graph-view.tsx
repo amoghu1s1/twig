@@ -14,10 +14,12 @@
  * per-camera-event full-canvas repaints (GPU spikes + coil whine) are
  * gone (at most one draw per frame, and NO frame at all while idle).
  *
- * Layout fallback (ledger absent): ONE synchronous incrementalLayout
- * pass (d3-force, core/layout.ts) inside a useEffect writes world-space
- * x/y, then the positions are handed to the renderer as data. No layout
- * animation ever starts; the only animation is the
+ * Layout fallback (ledger absent): deterministic seeded positions are
+ * written synchronously, then ONE incrementalLayout pass (d3-force,
+ * core/layout.ts) runs in a requestIdleCallback and freezes world-space
+ * x/y, which are handed to the renderer as data — the first painted
+ * frame already carries the settled layout (no placeholder teleport).
+ * No layout animation ever starts; the only animation is the
  * short hover fade, strictly bounded in time — idle CPU is zero (the
  * loop schedules no rAF until something actually changes).
  *
@@ -69,9 +71,13 @@ import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider } from "@/components/settings/controls";
 import Link from "next/link";
 import { FileTextIcon, ListTreeIcon, Loader2Icon, RotateCcwIcon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
-import { incrementalLayout, propositionSessionHref, storedPropositionNodes, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
-import { planCostLabel } from "@/components/usage-format";
+import { incrementalLayout, propositionSessionHref, seededRandom, storedPropositionNodes, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { CLUSTER_LIGHTNESS, fitTransform, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
+import { GraphCostControl } from "@/components/graph-cost-control";
+// Compat re-export: tests and older importers read these from graph-view
+// (the definitions now live in graph-cost-control.tsx — Wave 4b split).
+export { displayCostTotals } from "@/components/graph-cost-control";
+export { GraphCostControl };
 import { useAppearance } from "@/components/settings/appearance";
 import { useSwrJson } from "@/components/swr-cache";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
@@ -203,6 +209,27 @@ export function seedMissingNodePositions(
 	return positions;
 }
 
+/** Synchronous bootstrap seed for a ledger-less graph: the EXACT scatter
+ *  incrementalLayout's bootstrap branch starts from (core/layout.ts —
+ *  per node, seededRandom(id) drawn x-then-y as (rand()-0.5)*100, with
+ *  the same coincident-origin nudge), so the placeholder in posRef while
+ *  the idle layout runs IS the computation's deterministic start point,
+ *  stable across remounts. seedMissingNodePositions cannot do this job:
+ *  it early-returns on an empty base map. Exported for tests. */
+export function seedBootstrapPositions(
+	nodes: readonly { id: string }[],
+): Map<string, { x: number; y: number }> {
+	const positions = new Map<string, { x: number; y: number }>();
+	for (const node of nodes) {
+		const rand = seededRandom(node.id);
+		let x = (rand() - 0.5) * 100;
+		let y = (rand() - 0.5) * 100;
+		if (x === 0 && y === 0) x = 0.5;
+		positions.set(node.id, { x, y });
+	}
+	return positions;
+}
+
 /** Read `?node=<id>` safely from `window.location.search` without Next.js Suspense hooks. */
 export function readDeepLinkNodeId(): string | null {
 	if (typeof window === "undefined" || typeof window.location?.search !== "string") return null;
@@ -272,6 +299,25 @@ function tokenHex(cssVar: string): string {
 	return value ? cssColorToHex(value) : "#888888";
 }
 
+/** getComputedStyle(document.body).fontFamily, cached at module scope.
+ *  The cache key is the rendered mode PLUS the appearance `colors`
+ *  object identity: `colors` is rebuilt whenever the active theme or
+ *  any appearance delta changes (appearance.tsx memoizes it on
+ *  [activeTheme, appearance]), and resolvedMode flips on an OS
+ *  dark/light change under System — together they invalidate on every
+ *  mode/theme/appearance change that can move the body's font stack,
+ *  while repeated feeds (snapshot refetches, focus ticks) reuse the
+ *  string instead of paying a computed-style read each time. */
+let bodyFontCache: { mode: string; colors: unknown; fontFamily: string } | null = null;
+function bodyFontFamily(mode: string, colors: unknown): string {
+	if (bodyFontCache && bodyFontCache.mode === mode && bodyFontCache.colors === colors) {
+		return bodyFontCache.fontFamily;
+	}
+	const fontFamily = getComputedStyle(document.body).fontFamily;
+	bodyFontCache = { mode, colors, fontFamily };
+	return fontFamily;
+}
+
 // ---- Component ------------------------------------------------------------
 
 interface Selection {
@@ -290,172 +336,6 @@ function sizeDisplay(v: number): string {
 	return `${v >= 1 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100}`;
 }
 
-/** Compact token display: 45231 → "45.2k"; absent → "—". */
-function fmtTokens(n: number | undefined): string {
-	if (n === undefined) return "—";
-	if (n < 1000) return String(Math.round(n));
-	if (n < 1_000_000) return `${(n / 1000).toFixed(1)}k`;
-	return `${(n / 1_000_000).toFixed(2)}M`;
-}
-
-/** Relative time for run rows: "now", "12m", "3h", "2d". */
-function timeAgo(startedAt: number): string {
-	const mins = Math.round((Date.now() - startedAt) / 60_000);
-	if (mins < 1) return "now";
-	if (mins < 60) return `${mins}m`;
-	const hours = Math.round(mins / 60);
-	if (hours < 24) return `${hours}h`;
-	return `${Math.round(hours / 24)}d`;
-}
-
-/** Run/stage cost at 3 decimals (pipeline pennies are real money at this
- *  scale); headline totals use 2. Null (unpriced model) renders "—". */
-function fmtRunCost(dollars: number | null, providers: readonly string[] = []): string {
-	return planCostLabel(dollars, providers, (value) => `$${value.toFixed(3)}`);
-}
-function graphProviders(value: { subscriptionRuns?: number; subscriptionProviders?: string[] }): string[] {
-	return value.subscriptionProviders ?? ((value.subscriptionRuns ?? 0) > 0 ? ["ChatGPT"] : []);
-}
-function graphUsageLabel(costs: Pick<GraphCostSummary, "stages">): string {
-	const stages = [costs.stages.extraction, costs.stages.audit];
-	const providers = [...new Set(stages.flatMap(graphProviders))];
-	const priced = stages.some((stage) => stage.runs - stage.unpricedRuns - (stage.subscriptionRuns ?? 0) > 0);
-	const dollars = displayCostTotals(costs).totalDollars;
-	return planCostLabel(priced ? dollars : null, providers, (value) => `$${value.toFixed(2)}`);
-}
-
-/**
- * The cost figures the UI DISPLAYS (owner refinement round, 2026-09-24):
- * extraction + audit only. Cluster naming is dead — labels are session
- * titles / file names — so the core's naming fold (and its historical
- * spend) is deliberately not shown anywhere: the pill and the panel must
- * agree, and both read THIS, never GraphCostSummary.totalDollars.
- * (The core fold's naming stage was then culled outright — 2026-09-24 —
- * so the recent-runs list carries extraction runs only.)
- */
-export function displayCostTotals(costs: Pick<GraphCostSummary, "stages">): {
-	totalDollars: number;
-	unpricedRuns: number;
-} {
-	// The two live stages (the spine came and went on one day,
-	// 2026-09-30 — digest-aware extraction replaced it).
-	return {
-		totalDollars: costs.stages.extraction.dollars + costs.stages.audit.dollars,
-		unpricedRuns: costs.stages.extraction.unpricedRuns + costs.stages.audit.unpricedRuns,
-	};
-}
-
-/**
- * The graph-pipeline cost control (2026-09-20 placement wave): a bare
- * cumulative-dollars number — no pill chrome (owner: "just a number"),
- * hover-highlighted, click toggles the breakdown panel. Same dismiss
- * pattern as the settings gear: outside click or Escape closes. The
- * panel is viewport-capped + scrollable like the coverage dropdown.
- */
-/** Exported for the chains home (graph rendering off, owner
- * 2026-10-06): the same bare cumulative-dollars pill + panel. */
-export function GraphCostControl({ costs }: { costs: GraphCostSummary }) {
-	const [open, setOpen] = useState(false);
-	// Click anywhere outside (or Escape) closes the panel — the root
-	// wraps button + panel, so the toggle itself keeps working.
-	const rootRef = useRef<HTMLDivElement>(null);
-	const panelRef = useRef<HTMLDivElement>(null);
-	const popupLayer = usePopoverDismiss(rootRef, open, () => setOpen(false), { layerRootRef: panelRef });
-	return (
-		<div ref={rootRef} className="relative">
-			<Hint
-				// Trimmed (owner, subtlety round 2026-09-25).
-				label="Graph costs — click for details"
-				side="bottom"
-			>
-				<button
-				type="button"
-				aria-expanded={open}
-				onClick={() => setOpen((o) => !o)}
-				className={`rounded-lg px-2 py-1 text-xs tabular-nums transition-colors hover:bg-accent ${
-					open ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-				}`}
-			>
-				{graphUsageLabel(costs)}
-			</button>
-			</Hint>
-			{open && (
-				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 max-h-[60vh] overflow-y-auto">
-					<GraphCostPanel costs={costs} />
-				</div>
-			)}
-		</div>
-	);
-}
-
-/**
- * The cost control's expanded panel: stage totals (extraction / audit —
- * dollars headline, tokens secondary) + the recent-runs list.
- * Presentational: the fold happens server-side (core/cost-summary.ts);
- * dollars are inferred read-time, never stored. Cluster naming is GONE
- * from the panel (owner refinement round, 2026-09-24): labels are session
- * titles / file names now, the namer is dead, and its historical spend is
- * not tracked anymore — the headline sums the displayed stages only and
- * naming-kind runs never reach the list.
- */
-function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
-	const stageRows: [string, GraphCostSummary["stages"]["extraction"]][] = [
-		["Extraction", costs.stages.extraction],
-		["Audit", costs.stages.audit],
-	];
-	// The displayed figures come from displayCostTotals (naming excluded —
-	// the pill and this panel must agree).
-	const { unpricedRuns } = displayCostTotals(costs);
-	return (
-		<div className="w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border bg-card/95 p-3 text-xs shadow-lg backdrop-blur">
-			<div className="mb-2 flex items-baseline justify-between">
-				<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-					Graph pipeline costs
-				</span>
-				<span className="text-foreground tabular-nums">
-					{graphUsageLabel(costs)}
-					{unpricedRuns > 0 && (
-						<span className="text-muted-foreground"> · {unpricedRuns} unpriced</span>
-					)}
-				</span>
-			</div>
-			<div className="flex flex-col gap-1">
-				{stageRows.map(([label, stage]) => (
-					<div key={label} className="flex items-baseline justify-between gap-2 text-[11px]">
-						<span className="shrink-0 text-muted-foreground">{label}</span>
-						<span className="min-w-0 text-right tabular-nums">
-							{fmtRunCost(stage.runs - stage.unpricedRuns - (stage.subscriptionRuns ?? 0) <= 0 ? null : stage.dollars, graphProviders(stage))}
-							{stage.unpricedRuns > 0 && (stage.runs - stage.unpricedRuns - (stage.subscriptionRuns ?? 0) > 0 || (stage.subscriptionRuns ?? 0) > 0) && (
-								<span className="text-muted-foreground"> +{stage.unpricedRuns} unpriced</span>
-							)}
-							<span className="text-muted-foreground">
-								{" "}
-								· {fmtTokens(stage.tokens.inputTokens)} in / {fmtTokens(stage.tokens.outputTokens)} out
-							</span>
-						</span>
-					</div>
-				))}
-			</div>
-			<div className="mt-2 flex flex-col gap-0.5 border-t pt-2">
-				{costs.runs.map((run) => (
-						<div key={run.startedAt} className="flex items-baseline justify-between gap-2 text-[11px]">
-							<span className="min-w-0 flex-1 truncate text-muted-foreground">
-								<span className="text-foreground/70">{timeAgo(run.startedAt)}</span>{" "}
-								{run.title}
-								{run.merged && (
-									<span className="text-muted-foreground">
-										{" "}
-										+{run.merged.nodes}n
-									</span>
-								)}
-							</span>
-							<span className="shrink-0 tabular-nums">{fmtRunCost(run.dollars, graphProviders(run))}{run.dollars === null && run.subscriptionRuns === 1 ? " +1 unpriced" : ""}</span>
-						</div>
-					))}
-			</div>
-		</div>
-	);
-}
 
 /**
  * The rendering-settings gear + its collapsible panel (owner, graph-view
@@ -1113,17 +993,29 @@ export const GraphView = memo(function GraphView({
 	// frozen layout out of the layout effect.
 	const rendererRef = useRef<GraphCanvasRenderer | null>(null);
 	const posRef = useRef<Map<string, { x: number; y: number }> | null>(null);
+	// Bootstrap-layout generations: every layout-effect run claims the
+	// next generation; an idle layout result may only land while its
+	// generation is still current (a newer snapshot supersedes it).
+	// layoutPendingGen is that generation while its bootstrap layout is
+	// still running, 0 when positions are final (ledger or settled).
+	const layoutGenRef = useRef(0);
+	const layoutPendingGenRef = useRef(0);
 
 	// The id set that survives the current search — consumed by the
-	// visibility feed and the "no matches" hint.
+	// visibility feed and the "no matches" hint. Only this expensive
+	// derivation is deferred: the input keeps the live `query`, and the
+	// live-trim gates in the visibility feed / no-match hint still read
+	// `query` directly, so clearing the search unhides immediately even
+	// before the deferred set catches up.
+	const deferredQuery = useDeferredValue(query);
 	const visibleIds = useMemo(() => {
 		const set = new Set<string>();
 		if (snapshot)
 			for (const node of snapshot.nodes) {
-				if (isNodeVisible(node, query)) set.add(node.id);
+				if (isNodeVisible(node, deferredQuery)) set.add(node.id);
 			}
 		return set;
-	}, [snapshot, query]);
+	}, [snapshot, deferredQuery]);
 
 	// The derived graph refetches (via the SWR cache above) when a
 	// background pipeline run finishes — its merges just landed in the
@@ -1347,6 +1239,7 @@ export const GraphView = memo(function GraphView({
 	// through the pipeline, e.g. tests or a fresh install).
 	useEffect(() => {
 		if (!snapshot || snapshot.nodes.length === 0) return;
+		const gen = ++layoutGenRef.current;
 		// The ledger path: every positioned node uses its resting position;
 		// nodes the ledger doesn't know yet (raced mid-settle) fall through
 		// to seeded scatter below.
@@ -1362,18 +1255,62 @@ export const GraphView = memo(function GraphView({
 				// yet (raced mid-settle) get seeded ring positions instead of
 				// the old ?? 0 origin dump.
 				posRef.current = seedMissingNodePositions(snapshot.nodes, positions);
+				layoutPendingGenRef.current = 0;
+				// A deep-link focus that arrived while a bootstrap layout was
+				// pending (or before this snapshot existed) is only consumed
+				// by the construct effect, which re-runs on focusTick.
+				if (pendingFocusNodeIdRef.current) setFocusTick((t) => t + 1);
 				return () => {
-					posRef.current = null;
+					if (layoutGenRef.current === gen) {
+						posRef.current = null;
+						layoutPendingGenRef.current = 0;
+					}
 				};
 			}
 		}
 		// Bootstrap fallback: the ledger is absent (fresh graph) — run
 		// the SAME engine the server settle uses (d3-force via
 		// incrementalLayout, seeded deterministic) and freeze the result.
-		// Deterministic for a given node set across remounts.
-		posRef.current = incrementalLayout(snapshot.nodes, snapshot.edges, new Map());
+		// Deterministic for a given node set across remounts. The pass is
+		// non-blocking now: seeded positions (the computation's own start
+		// scatter) land in posRef synchronously, the settle runs in an
+		// idle callback, and Feed #1 stays gated on the pending
+		// generation — so the first painted frame carries the SETTLED
+		// layout (camera fit included), never the placeholder. Completion
+		// bumps focusTick, the feeds' rerun tick, re-firing construct +
+		// feeds with the final positions. The generation guard + callback
+		// cancellation keep a stale result from overwriting a newer
+		// snapshot's positions.
+		posRef.current = seedBootstrapPositions(snapshot.nodes);
+		layoutPendingGenRef.current = gen;
+		let cancelled = false;
+		const runLayout = () => {
+			if (cancelled || layoutGenRef.current !== gen) return;
+			const result = incrementalLayout(snapshot.nodes, snapshot.edges, new Map());
+			if (cancelled || layoutGenRef.current !== gen) return;
+			layoutPendingGenRef.current = 0;
+			posRef.current = result;
+			setFocusTick((t) => t + 1);
+		};
+		let idleId: number | undefined;
+		let timerId: ReturnType<typeof setTimeout> | undefined;
+		const idleWindow = window as unknown as {
+			requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+			cancelIdleCallback?: (id: number) => void;
+		};
+		if (typeof idleWindow.requestIdleCallback === "function") {
+			idleId = idleWindow.requestIdleCallback(runLayout, { timeout: 50 });
+		} else {
+			timerId = setTimeout(runLayout, 16);
+		}
 		return () => {
-			posRef.current = null;
+			cancelled = true;
+			if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
+			if (timerId !== undefined) clearTimeout(timerId);
+			if (layoutGenRef.current === gen) {
+				posRef.current = null;
+				layoutPendingGenRef.current = 0;
+			}
 		};
 	}, [snapshot]);
 
@@ -1391,7 +1328,11 @@ export const GraphView = memo(function GraphView({
 		// corrupt → undefined → the renderer fits on first open, ever.
 		let initialCamera: { k: number; x: number; y: number } | null = null;
 		const pendingId = pendingFocusNodeIdRef.current;
-		if (pendingId) {
+		// While a bootstrap layout is pending, posRef holds only the seeded
+		// placeholder — defer consuming the focus (leave the ref set):
+		// idle completion bumps focusTick, re-running this effect with the
+		// settled positions so the focus camera frames the real node.
+		if (pendingId && layoutPendingGenRef.current === 0) {
 			pendingFocusNodeIdRef.current = null;
 			const snap = snapshotRef.current;
 			const positions = posRef.current;
@@ -1533,6 +1474,11 @@ export const GraphView = memo(function GraphView({
 	// must refresh the canvas's captured paint, not just DOM CSS. The
 	// provider applies tokens in a layout effect before this passive feed.
 	useEffect(() => {
+		// Bootstrap pending: posRef is the seeded placeholder — hold the
+		// first setData until the idle layout settles (completion clears
+		// the pending generation and bumps focusTick, re-running this
+		// feed), so no frame ever paints placeholder positions.
+		if (layoutPendingGenRef.current !== 0) return;
 		const renderer = rendererRef.current;
 		const positions = posRef.current;
 		if (!renderer || !snapshot || snapshot.nodes.length === 0 || !positions) return;
@@ -1555,7 +1501,7 @@ export const GraphView = memo(function GraphView({
 				clusterLightness: CLUSTER_LIGHTNESS[resolvedMode],
 			},
 			// Match the app typography (Geist via the body's stack).
-			fontFamily: getComputedStyle(document.body).fontFamily,
+			fontFamily: bodyFontFamily(resolvedMode, colors),
 		});
 	}, [snapshot, isEmpty, resolvedMode, colors, focusTick]);
 
@@ -1568,6 +1514,8 @@ export const GraphView = memo(function GraphView({
 
 	// Feed #3 — visibility: hidden nodes drop out of rendering, picking,
 	// hover, AND labels; edges drop when either endpoint is hidden.
+	// The trim gate reads the LIVE query (clearing the search unhides at
+	// once); the set itself is the deferred derivation above.
 	useEffect(() => {
 		rendererRef.current?.setVisible(query.trim() ? visibleIds : null);
 		// The open detail card cannot outlive its node's visibility.

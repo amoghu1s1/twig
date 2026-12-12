@@ -37,7 +37,14 @@ describe("standalone JavaScript tracing exclusions and native workaround policy"
 		assert.equal(ignore(`${root}/node_modules/gcp-metadata/build/src/index.js`), false);
 	});
 	it("preserves all secret exclusions exactly", () => {
-		assert.deepEqual(patterns, ["**/data/**/*", "auth.json", "chatgpt-credentials.json*", "github-copilot-credentials.json*", "xai-credentials.json*", ".env*"]);
+		// Secret exclusions first (unchanged), then the Part 9.2 repo-dir
+		// trace prunes (performance plan): non-runtime trees only, each
+		// verified to have no runtime fs reads (scripts/plugin-loader.cjs is
+		// copied post-trace by build-server.mjs, which refuses if missing).
+		// app/** + components/** are NOT here: measured 2026-12-12 — excluding
+		// the tracer's traversal root swept the whole repo (incl. auth.json)
+		// into standalone. They are pruned post-trace in build-server.mjs.
+		assert.deepEqual(patterns, ["**/data/**/*", "auth.json", "chatgpt-credentials.json*", "github-copilot-credentials.json*", "xai-credentials.json*", ".env*", "tests/**", "docs/**", "scripts/**", "examples/**", "plugin-authoring/**", "tsconfig.tsbuildinfo", "package-lock.json"]);
 	});
 	it("retains exactly the narrow native-Turbopack closure workaround and existing runtime includes", () => {
 		assert.deepEqual(nextConfig.outputFileTracingIncludes!["*"], [

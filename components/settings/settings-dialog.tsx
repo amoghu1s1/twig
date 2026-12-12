@@ -46,24 +46,36 @@ import {
 	type PracticeSettings,
 	type UserSettings,
 } from "@/src/core";
+import dynamic from "next/dynamic";
 import { useAppearance } from "./appearance.tsx";
 import { SettingsSection } from "./controls.tsx";
-import { UpdateSettings } from "./update-settings.tsx";
-import { LabSettingsRows } from "./lab-rows.tsx";
-import { PracticeSettingsRows } from "./practice-rows.tsx";
-import { AgentSection } from "./agent-section.tsx";
 import type { ModelsSettings } from "@/src/core";
 import { MENU_CLOSE_EVENT, MENU_OPEN_EVENT } from "@/components/menu-shell";
 import { notifySettingsSaved } from "@/components/settings-signal";
-import { KeysSection } from "./keys-section.tsx";
 import { Hint } from "@/components/ui/hint";
-import { AppearanceSection, GraphSection } from "./appearance-section.tsx";
-import { KeyboardSection } from "./keyboard-section.tsx";
-import { PluginsSection } from "./plugins-section.tsx";
-import { PluginSettingsPage } from "./plugin-settings-page.tsx";
 import { usePlugins } from "@/components/plugins";
 import { ChatGPTUIProvider } from "./chatgpt-connection.tsx";
 import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
+
+/** Wave 4 Part 7.3: the provider and the dialog frame (nav, HostDialog layer,
+ *  focus/Escape ownership) stay in this lightweight module — the provider
+ *  renders children only until `open()` — while every section body is a
+ *  `next/dynamic` chunk that loads only when the dialog opens on it.
+ *  `dynamic()` calls are top-level with static paths (Next lazy-loading
+ *  guide) and named exports are selected off the loaded module. The default
+ *  (SSR-enabled) form is deliberate: sections render only after the
+ *  `/api/settings` read resolves client-side, and the SSR-testable body
+ *  (`SettingsDialogBody`) keeps its static-markup loading state. */
+const UpdateSettings = dynamic(() => import("./update-settings.tsx").then((mod) => mod.UpdateSettings));
+const LabSettingsRows = dynamic(() => import("./lab-rows.tsx").then((mod) => mod.LabSettingsRows));
+const PracticeSettingsRows = dynamic(() => import("./practice-rows.tsx").then((mod) => mod.PracticeSettingsRows));
+const AgentSection = dynamic(() => import("./agent-section.tsx").then((mod) => mod.AgentSection));
+const KeysSection = dynamic(() => import("./keys-section.tsx").then((mod) => mod.KeysSection));
+const AppearanceSection = dynamic(() => import("./appearance-section.tsx").then((mod) => mod.AppearanceSection));
+const GraphSection = dynamic(() => import("./appearance-section.tsx").then((mod) => mod.GraphSection));
+const KeyboardSection = dynamic(() => import("./keyboard-section.tsx").then((mod) => mod.KeyboardSection));
+const PluginsSection = dynamic(() => import("./plugins-section.tsx").then((mod) => mod.PluginsSection));
+const PluginSettingsPage = dynamic(() => import("./plugin-settings-page.tsx").then((mod) => mod.PluginSettingsPage));
 
 /** Owner (2026-09-20): hints earn their place — mechanics-explaining
  *  prose is out; only the keyboard note stays (storage location is a

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ImageContent } from "@earendil-works/pi-ai";
-import { useSessionMermaid } from "./session-overlay";
+import { useSessionMermaid } from "./session-mermaid";
 
 // Use session prose metrics, not the compact labels surrounding thinking/images.
 const previewSize = "calc(var(--lh-prose-size) * var(--lh-prose-leading) * 5)";

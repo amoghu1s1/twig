@@ -28,7 +28,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { DownloadIcon, MaximizeIcon, SlidersHorizontalIcon, WrenchIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
-import { chartSize, useSessionMermaid } from "@/components/session-overlay";
+import { chartSize, useSessionMermaid } from "@/components/session-mermaid";
 import { SvgImage, svgImageSource } from "@/components/artifacts/svg-image";
 import { downloadFile, svgToPng } from "@/components/artifacts/download";
 import { InvertDiscIcon } from "@/components/artifacts/invert-disc";

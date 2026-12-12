@@ -180,7 +180,7 @@ test("background-tool factory delegates to the activation service and rejects st
 	assert.equal(factoryCalls, 1);
 });
 
-test("frontend-only assets are explicitly allowlisted, immutable by revision, and fail closed on symlinks", async t => {
+test("frontend-only assets are explicitly allowlisted, revision-drift fails closed, and symlinks are refused", async t => {
 	const f = fixture(t);
 	const dir = f.plugin("example", { backend: undefined, main: "main.js", styles: "style.css" });
 	fs.writeFileSync(path.join(dir, "main.js"), "export const version = 1");
@@ -202,7 +202,9 @@ test("frontend-only assets are explicitly allowlisted, immutable by revision, an
 	await f.host.refresh();
 	assert.match(f.host.list()[0]!.error!, /Restart required/);
 	assert.equal(f.host.list()[0]!.revision, revision);
-	assert.equal(Buffer.from(f.host.asset("example", ["main.js"]).bytes).toString(), "export const version = 1");
+	// Assets are served from disk against the boot index (no RAM copies, Part 9.1):
+	// a file changed on disk after refresh is a 409, never stale bytes.
+	assert.throws(() => f.host.asset("example", ["main.js"]), status(409));
 	fs.unlinkSync(path.join(dir, "assets", "image.svg"));
 	fs.symlinkSync(path.join(dir, "data", "private.json"), path.join(dir, "assets", "image.svg"));
 	assert.throws(() => f.host.asset("example", ["assets", "image.svg"]), status(404));

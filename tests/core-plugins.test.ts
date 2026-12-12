@@ -51,7 +51,7 @@ test("core activation uses separate writable data, pinned assets, and persisted 
 	assert.deepEqual(fs.readdirSync(code).map(name => [name, fs.readFileSync(path.join(code, name), "utf8")]), before);
 	fs.writeFileSync(path.join(code, "main.js"), "export const changed = true;");
 	await f.host.refresh(); assert.match(f.host.list().find(p => p.id === "official")!.error!, /Restart required/);
-	assert.doesNotMatch(Buffer.from(f.host.asset("official", ["main.js"]).bytes).toString(), /changed/);
+	assert.throws(() => f.host.asset("official", ["main.js"]), /changed on disk/);
 	await f.host.setEnabled("official", false); await f.host.dispose();
 	const restarted = createPluginHost(f.deps); t.after(() => restarted.dispose()); await restarted.initialize();
 	assert.equal(restarted.list().find(p => p.id === "official")!.enabled, false);

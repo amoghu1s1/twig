@@ -5,7 +5,7 @@ import { ChatActionsContext } from "@/components/chat";
 import { MaximizeIcon } from "lucide-react";
 import { InvertDiscIcon } from "@/components/artifacts/invert-disc";
 import { Toggle } from "@/components/settings/controls";
-import { useSessionMermaid } from "@/components/session-overlay";
+import { useSessionMermaid } from "@/components/session-mermaid";
 import { downloadFile, svgToPng } from "@/components/artifacts/download";
 import { DownloadMenu } from "@/components/artifacts/download-menu";
 import { DispatchCard } from "@/components/artifacts/dispatch-card";

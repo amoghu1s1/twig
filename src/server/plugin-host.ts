@@ -80,11 +80,15 @@ interface Activation {
 	problems: Map<string, NativePluginProblemDefinition>;
 	ready: boolean;
 }
+/** Stat-only record of one package file. Boot never reads file contents into
+ *  memory (a large package is tens of MB of JS/WASM/fonts); consumers read or
+ *  stream from `fullPath` on demand and re-verify size/mtimeMs first. */
+interface PluginFileIndex { fullPath: string; size: number; mtimeMs: number }
 interface Package {
 	info: PluginInfo;
 	rootDirectory: string;
 	directory: string;
-	files: Map<string, Buffer>;
+	files: Map<string, PluginFileIndex>;
 	activation?: Activation;
 	backend?: PluginBackendModule;
 	restart?: string;
@@ -149,7 +153,7 @@ function snapshot(rootDirectory: string, id: string, appVersion: string, origin:
 	const directory = origin === "core" ? rootDirectory : path.join(/* turbopackIgnore: true */ rootDirectory, "dist");
 	if (!exists(directory)) throw new Error("Missing plugin build: expected dist/manifest.json. Build the plugin into dist/ or install a built package there.");
 	pluginRoot(directory);
-	const files = new Map<string, Buffer>();
+	const files = new Map<string, PluginFileIndex>();
 	const manifestBytes = fs.readFileSync(/* turbopackIgnore: true */ regularFile(directory, "manifest.json"));
 	const manifest = Object.freeze(parsePluginManifest(JSON.parse(manifestBytes.toString("utf8")), id, appVersion));
 	function collect(relative: string): void {
@@ -160,14 +164,22 @@ function snapshot(rootDirectory: string, id: string, appVersion: string, origin:
 			if (stat.isSymbolicLink()) throw new Error(`Symlinks are not allowed in plugin package files: ${file}`);
 			if (stat.isDirectory()) {
 				if (file === "assets" || file.startsWith("assets/")) collect(file);
-			} else if (stat.isFile()) files.set(file, fs.readFileSync(/* turbopackIgnore: true */ regularFile(directory, file)));
-			else throw new Error(`Invalid plugin file: ${file}`);
+			} else if (stat.isFile()) {
+				// Stat-only index: validate the path exactly as before (symlink /
+				// escape refusal via regularFile), but keep no bytes in RAM.
+				const fullPath = regularFile(directory, file);
+				files.set(file, { fullPath, size: stat.size, mtimeMs: stat.mtimeMs });
+			} else throw new Error(`Invalid plugin file: ${file}`);
 		}
 	}
 	collect("");
 	for (const entry of [manifest.main, manifest.backend, manifest.styles]) if (entry && !files.has(entry)) throw new Error(`Missing plugin entry: ${entry}`);
+	// Revision hashes path+size+mtimeMs only — no content reads at boot.
+	// Accepted proxy: a same-size, same-mtimeMs content swap (or a copy that
+	// preserves mtimes) would not change the revision; rebuilds restamp
+	// mtimes. Asset reads re-verify size+mtimeMs against this index.
 	const hash = createHash("sha256");
-	for (const [file, bytes] of files) { hash.update(`${file.length}:${file}:${bytes.length}:`); hash.update(bytes); }
+	for (const [file, entry] of files) hash.update(`${file.length}:${file}:${entry.size}:${entry.mtimeMs}:`);
 	return { rootDirectory, directory, files, info: { id, origin, manifest, enabled: false, status: "disabled", revision: hash.digest("hex") } };
 }
 const mimeTypes: Record<string, string> = {
@@ -507,6 +519,33 @@ export function createPluginHost(deps: PluginHostDependencies) {
 		return result;
 	}
 
+	/** All asset guards, then a stat re-verification against the boot index:
+	 *  supplies the fail-closed half of the old in-RAM snapshot — a file whose
+	 *  size/mtime drifted from its indexed revision is refused (restart
+	 *  required, exactly like a changed backend) instead of silently serving
+	 *  a different revision's bytes than the running code. */
+	function resolveAsset(id: string, segments: string[]): { fullPath: string; contentType: string; size: number } {
+		assertOpen();
+		const pkg = get(id), manifest = pkg.info.manifest;
+		if (!pkg.info.enabled || pkg.info.status !== "active" || !manifest || pkg.blocked) throw new PluginHostError(409, "Plugin assets are disabled or unavailable");
+		if (!segments.length || !segments.every(safeSegment)) throw new PluginHostError(400, "Invalid plugin asset path");
+		const file = segments.join("/");
+		if (!(segments.length === 1 && (file === manifest.main || file === manifest.styles)) && !(segments.length > 1 && segments[0] === "assets")) throw new PluginHostError(404, "Plugin asset is not allowlisted");
+		if (segments.some(s => s === "data") || file === manifest.backend) throw new PluginHostError(404, "Private plugin file");
+		let fullPath: string;
+		try {
+			if (pkg.info.origin === "core") pluginRoot(core!.directory);
+			pluginRoot(pkg.rootDirectory);
+			fullPath = regularFile(pkg.directory, file);
+		} catch { throw new PluginHostError(404, "Unknown or unsafe plugin asset"); }
+		const entry = pkg.files.get(file);
+		if (!entry) throw new PluginHostError(404, "Unknown plugin asset");
+		let stat: fs.Stats;
+		try { stat = fs.lstatSync(/* turbopackIgnore: true */ fullPath); } catch { throw new PluginHostError(404, "Unknown plugin asset"); }
+		if (stat.size !== entry.size || stat.mtimeMs !== entry.mtimeMs) throw new PluginHostError(409, "Plugin asset changed on disk; restart required");
+		return { fullPath, contentType: mimeTypes[path.extname(file).toLowerCase()] ?? "application/octet-stream", size: entry.size };
+	}
+
 	return {
 		initialize: () => enqueue(initializeInternal),
 		agentContributions,
@@ -599,20 +638,16 @@ export function createPluginHost(deps: PluginHostDependencies) {
 			} catch (error) { requireCurrent(); throw error; }
 		},
 		asset(id: string, segments: string[]): { bytes: Uint8Array; contentType: string } {
-			assertOpen();
-			const pkg = get(id), manifest = pkg.info.manifest;
-			if (!pkg.info.enabled || pkg.info.status !== "active" || !manifest || pkg.blocked) throw new PluginHostError(409, "Plugin assets are disabled or unavailable");
-			if (!segments.length || !segments.every(safeSegment)) throw new PluginHostError(400, "Invalid plugin asset path");
-			const file = segments.join("/");
-			if (!(segments.length === 1 && (file === manifest.main || file === manifest.styles)) && !(segments.length > 1 && segments[0] === "assets")) throw new PluginHostError(404, "Plugin asset is not allowlisted");
-			if (segments.some(s => s === "data") || file === manifest.backend) throw new PluginHostError(404, "Private plugin file");
-			try {
-				if (pkg.info.origin === "core") pluginRoot(core!.directory);
-				pluginRoot(pkg.rootDirectory); regularFile(pkg.directory, file);
-			} catch { throw new PluginHostError(404, "Unknown or unsafe plugin asset"); }
-			const bytes = pkg.files.get(file);
-			if (!bytes) throw new PluginHostError(404, "Unknown plugin asset");
-			return { bytes: Uint8Array.from(bytes), contentType: mimeTypes[path.extname(file).toLowerCase()] ?? "application/octet-stream" };
+			const { fullPath, contentType } = resolveAsset(id, segments);
+			// On-demand read (never boot-cached contents). Callers serving HTTP
+			// should prefer assetStream; this buffered form stays for small
+			// in-process consumers and tests.
+			return { bytes: Uint8Array.from(fs.readFileSync(/* turbopackIgnore: true */ fullPath)), contentType };
+		},
+		/** Stream one allowlisted asset straight from disk; stat-verified by resolveAsset. */
+		assetStream(id: string, segments: string[]): { stream: fs.ReadStream; contentType: string; size: number } {
+			const { fullPath, contentType, size } = resolveAsset(id, segments);
+			return { stream: fs.createReadStream(/* turbopackIgnore: true */ fullPath), contentType, size };
 		},
 		dispose(): Promise<void> {
 			if (disposing) return disposing;

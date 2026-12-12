@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, memo, useMemo, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { ArrowRightIcon } from "lucide-react";
 import { AssistantTextResponse, Message, MessageContent } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
@@ -20,7 +21,6 @@ import { ImageGallery } from "@/components/image-gallery";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { MistakesContextCard, type MistakesContextData } from "@/components/mistakes-context-card";
 import { PhaseDivider } from "@/components/phase-divider";
-import { PlanBlock } from "@/components/plan-block";
 import { ToolPartRenderer } from "@/components/plugin-renderers";
 import {
 	ProblemCard,
@@ -50,6 +50,12 @@ import {
 import { PluginProblemSubmitted } from "../plugin-problem-submitted";
 import { PluginQuestionPart } from "../plugin-question-part";
 import { isSubagentSteer } from "./chat-helpers";
+
+// Lazy (Wave 4): plan-block pulls dagre-d3-es + d3-shape — it splits into
+// its own chunk, loaded only when a transcript actually carries a plan
+// block. No loading UI (Next's default null): the diagram pops in within
+// a frame or two; transcript rows above/below keep their layout.
+const PlanBlock = dynamic(() => import("@/components/plan-block").then((m) => m.PlanBlock), { ssr: false });
 
 /** The quiet system line (custom-message scheme rendering): centered, muted,
  *  small — the transcript's voice for events that are not speech (wake

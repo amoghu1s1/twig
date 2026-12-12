@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { isPluginHostError } from "./plugin-host.ts";
 import { apiRequestRefusal } from "./desktop-access.ts";
 import type { PluginFrontendContext, PluginInfo } from "../core/plugins.ts";
@@ -11,6 +12,9 @@ export interface PluginTransportHost {
 	call(id: string, operation: string, input: unknown): Promise<unknown>;
 	convertDocument(id: string, request: Request): ReturnType<PluginFrontendContext["documents"]["toMarkdown"]>;
 	asset(id: string, segments: string[]): { bytes: Uint8Array; contentType: string };
+	/** Optional streaming form (the real host provides it): bytes are read
+	 *  from disk per request instead of being buffered whole. */
+	assetStream?(id: string, segments: string[]): { stream: Readable; contentType: string; size: number };
 }
 class InputError extends Error {}
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -53,8 +57,16 @@ export function createPluginTransport(deps: { getHost(): Promise<PluginTransport
 		}),
 		convertDocument: (id: string, request: Request) => guarded(async () => json(await (await deps.getHost()).convertDocument(id, request))),
 		asset: (id: string, segments: string[]) => guarded(async () => {
-			const { bytes, contentType } = (await deps.getHost()).asset(id, segments);
-			return new Response(new Uint8Array(bytes), { headers: { "Content-Type": contentType, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+			const host = await deps.getHost();
+			const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+			// Stream from disk when the host can (large plugin assets are never
+			// materialized whole); test doubles fall back to buffered bytes.
+			if (host.assetStream) {
+				const { stream, contentType, size } = host.assetStream(id, segments);
+				return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, { headers: { ...headers, "Content-Type": contentType, "Content-Length": String(size) } });
+			}
+			const { bytes, contentType } = host.asset(id, segments);
+			return new Response(new Uint8Array(bytes), { headers: { ...headers, "Content-Type": contentType } });
 		}),
 	};
 }

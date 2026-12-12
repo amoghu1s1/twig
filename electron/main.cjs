@@ -274,6 +274,45 @@ function freePort() {
  *  effect on the next model call — no restart. Real environment variables
  *  still win over the file inside the child (its documented rule). */
 
+// The file log opens ONCE (lazily, on first use) and stays open: the old
+// mkdirSync+appendFileSync per line made every server stdout line two
+// syscalls + a directory stat. Best effort only — any failure drops file
+// logging (console.log above still carries the line) and never crashes main:
+// the stream's own error handler absorbs EACCES/ENOSPC-style failures, and
+// write() after a failure is skipped via logStreamFailed. Surfaces without
+// createWriteStream (partial fs doubles in tests) keep the legacy append.
+let logStream = null;
+let logStreamFailed = false;
+function writeLogLine(stamp, line) {
+	const text = `[${stamp}] ${line}\n`;
+	if (typeof fs.createWriteStream !== "function") {
+		try {
+			const dir = path.join(app.getPath("userData"), "logs");
+			fs.mkdirSync(dir, { recursive: true });
+			fs.appendFileSync(path.join(dir, "main.log"), text);
+		} catch {
+			/* best effort */
+		}
+		return;
+	}
+	if (logStreamFailed) return;
+	try {
+		if (!logStream) {
+			const dir = path.join(app.getPath("userData"), "logs");
+			fs.mkdirSync(dir, { recursive: true });
+			logStream = fs.createWriteStream(path.join(dir, "main.log"), { flags: "a" });
+			logStream.on("error", () => {
+				logStream = null;
+				logStreamFailed = true;
+			});
+		}
+		logStream.write(text);
+	} catch {
+		logStream = null;
+		logStreamFailed = true;
+	}
+}
+
 function log(line) {
 	const stamp = new Date().toISOString();
 	// The stdout write is guarded (EPIPE hardening, 2026-10-10): a packaged
@@ -287,13 +326,7 @@ function log(line) {
 	}
 	// Belt and braces: also append to userData/logs so a misbehaving child
 	// can be diagnosed after the window is gone. Best effort only.
-	try {
-		const dir = path.join(app.getPath("userData"), "logs");
-		fs.mkdirSync(dir, { recursive: true });
-		fs.appendFileSync(path.join(dir, "main.log"), `[${stamp}] ${line}\n`);
-	} catch {
-		/* best effort */
-	}
+	writeLogLine(stamp, line);
 }
 
 function startServer(port) {
@@ -344,7 +377,12 @@ function startServer(port) {
 	});
 }
 
-/** No "ready" event exists — poll until the server answers (docs-confirmed). */
+/** No "ready" event exists — poll until the server answers (docs-confirmed).
+ *  Retry budget is unchanged (tries+1 attempts); only the early spacing
+ *  tightens: 25ms doubling to the old 200ms steady state, so a server that
+ *  answers quickly is noticed within ~175ms instead of up to 200ms per poll,
+ *  while the worst case stays ≈150×200ms (~30s) minus the ~425ms saved up
+ *  front. */
 function waitUntilUp(url, tries = 150) {
 	return new Promise((resolve, reject) => {
 		const attempt = (n) => {
@@ -354,7 +392,11 @@ function waitUntilUp(url, tries = 150) {
 			});
 			req.on("error", () => {
 				if (n <= 0) reject(new Error(`server never answered on ${url}`));
-				else setTimeout(() => attempt(n - 1), 200);
+				else {
+					const used = tries - n;
+					const delay = Math.min(200, 25 * 2 ** Math.min(used, 3));
+					setTimeout(() => attempt(n - 1), delay);
+				}
 			});
 		};
 		attempt(tries);
@@ -824,10 +866,22 @@ async function main() {
 				for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lh:subscriptions:changed");
 			},
 		});
-		await subscriptions.ready;
 		log(`starting server: ${serverEntry()}`);
 		log(`data dir: ${DATA_DIR()}${fs.existsSync(AUTH_FILE()) ? " · auth.json: present" : " · auth.json: ABSENT (no BYOK keys yet)"}`);
-		await startServer(new URL(url).port);
+		// Spawn the server CONCURRENTLY with the subscription SDK load instead
+		// of serializing boot behind it: the URL/port are already fixed above,
+		// startServer only needs them, and every subscription op the child can
+		// send (snapshot/lease) awaits `ready` internally, so early requests
+		// queue on the same promise rather than racing uninitialized state.
+		// A ready/start failure kills the just-spawned child before rethrowing,
+		// matching the old never-spawn-on-ready-failure cleanup.
+		const started = startServer(new URL(url).port);
+		try {
+			await Promise.all([subscriptions.ready, started]);
+		} catch (error) {
+			killServer();
+			throw error;
+		}
 		await waitUntilUp(url);
 		log(`server up: ${url}`);
 	} else {

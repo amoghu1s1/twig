@@ -37,11 +37,10 @@ import {
 	useIsCodeFenceIncomplete,
 } from "streamdown";
 import type { ExtraProps } from "streamdown";
-import { MERMAID_FONT_SIZE, renderMermaid } from "@/components/mermaid-render";
 import { useAppearance } from "@/components/settings/appearance";
 import { MermaidError } from "@/components/mermaid-error";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
-import { chartSize, useSessionMermaid } from "@/components/session-overlay";
+import { chartSize, useSessionMermaid } from "@/components/session-mermaid";
 import { CopyCorner, CORNER_BUTTON_TOUCH_CLASS } from "@/components/copy-corner";
 import { InlineSvgFigure } from "@/components/artifacts/inline-svg-figure";
 
@@ -71,6 +70,12 @@ export function codeSource(children: ReactNode): string {
 	}
 	return "";
 }
+
+/** The chart's base font size (px) — duplicated from mermaid-render.ts's
+ *  MERMAID_FONT_SIZE (mermaidConfig's fontSize) so this module doesn't eagerly
+ *  pull @streamdown/mermaid; keep the two in sync. mermaid-render itself is
+ *  dynamic-imported inside MermaidInline, only when a mermaid fence mounts. */
+const MERMAID_FONT_SIZE = 16;
 
 /** Mermaid, in the message flow: the bare chart (the rendered mode's theme, via
  *  the app's own plugin — components/mermaid-render.ts), the hover corner
@@ -108,7 +113,11 @@ function MermaidInline({ chart }: { chart: string }) {
 		let cancelled = false;
 		setSvg(null);
 		setError(null);
-		renderMermaid(chart, resolvedMode)
+		// Lazy: the mermaid renderer (and @streamdown/mermaid) loads only when
+		// a mermaid fence actually mounts; the busy placeholder below renders
+		// until it resolves.
+		import("@/components/mermaid-render")
+			.then((mod) => mod.renderMermaid(chart, resolvedMode))
 			.then((s) => {
 				if (!cancelled) setSvg(s);
 			})
