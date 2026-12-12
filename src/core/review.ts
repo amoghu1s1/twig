@@ -22,6 +22,7 @@
  */
 
 import { createEmptyCard, fsrs, generatorParameters, Rating, type Card, type Grade } from "ts-fsrs";
+import type { ChatSummary } from "./contracts/chat.ts";
 import { getGraph } from "./graph.ts";
 import type { ChatStore, GraphStore } from "./ports.ts";
 import { reviewEventsFromMessages, type ReviewEvent, type ReviewOutcome } from "./review-events.ts";
@@ -220,6 +221,59 @@ export interface ReviewDeps {
 }
 
 /**
+ * Per-practice-chat CACHE of extracted review events (Part 3.2-review):
+ * `reviewEventsFromMessages` walks a whole record every GET /api/review,
+ * so the extracted `ReviewEvent[]` is memoized per chat id under a
+ * STAMP taken from the chat's ChatSummary — invalidation is purely
+ * stamp-based, no write plumbing crosses into core.
+ *
+ * Stamp choice: `updatedAt|messageCount|phase|pendingQuestion|pendingProblem`.
+ * Every message-bearing store write bumps `updatedAt` (saveMessages →
+ * saveMessagesWithUsage and rewindMessages both stamp it in
+ * store/chats.ts; message writes also change `messageCount`, and the
+ * transcript-derived flags ride along free). Writes that do NOT bump
+ * updatedAt (settings, tree, side chats, image snapshots, usage logs)
+ * provably cannot change the extracted events — reviewEventsFromMessages
+ * reads `messages` only. A summary WITHOUT a usable stamp (no updatedAt
+ * / no finite messageCount — e.g. test doubles casting partial objects)
+ * is UNCACHEABLE: always re-read, never served stale.
+ *
+ * On top of that sits a SINGLE-ENTRY fold memo: `foldReviews` output keyed
+ * by (every practice stamp in listing order + the sorted live node ids).
+ * A hit requires every contributing stamp unchanged and the graph's live
+ * set unchanged, so the memo is exactly as fresh as the events cache —
+ * any practice write or node add/remove refolds. Node name/statement are
+ * NOT in the key because they never enter a NodeReview; the item
+ * projection reads them from the per-call graph every time. One entry,
+ * replaced on change: bounded by construction. When any practice summary
+ * is unstamped the memo is bypassed entirely (its events could change
+ * undetectably between calls).
+ */
+interface ReviewEventsCacheEntry {
+	stamp: string;
+	events: ReviewEvent[];
+}
+
+const reviewEventsCache = new Map<string, ReviewEventsCacheEntry>();
+
+/** The single-entry fold memo (see the cache note above). */
+let foldMemo: { key: string; reviews: NodeReview[] } | null = null;
+
+/** The cache stamp for one summary, or null when it carries no usable
+ *  stamp fields (uncacheable — see the cache note above). */
+function reviewStamp(summary: ChatSummary): string | null {
+	if (typeof summary.updatedAt !== "string" || summary.updatedAt.length === 0) return null;
+	if (typeof summary.messageCount !== "number" || !Number.isFinite(summary.messageCount)) return null;
+	return [
+		summary.updatedAt,
+		summary.messageCount,
+		summary.phase ?? "",
+		summary.pendingQuestion ? 1 : 0,
+		summary.pendingProblem ? 1 : 0,
+	].join("|");
+}
+
+/**
  * Seven-day workload forecast by day offset: 0 = due now through the next
  * 24 hours (overdue folds in), 1 = 24–48 hours, … 6 = 144–168 hours.
  * Reviews beyond the horizon are not shown: this is a load signal, not an
@@ -237,19 +291,59 @@ export function reviewForecast(reviews: readonly NodeReview[], now: number): Rev
 
 /**
  * GET /api/review: every practice session's events, folded and split at
- * `now`. A PURE READ — nothing is written or cached. A proposition the
- * graph no longer holds is dropped; sessions that fail to load are
- * skipped (the store returns null for a corrupt file).
+ * `now`. A PURE READ — nothing is written. Extracted per-chat events are
+ * cached by summary stamp and the fold by a stamp+live-ids memo (see
+ * reviewStamp); the graph and the item projection run fresh per call, so
+ * the payload is byte-identical to the uncached derivation. A proposition
+ * the graph no longer holds is dropped; sessions that fail to load are
+ * skipped (the store returns null for a corrupt file), a failed load
+ * caches nothing, and any failed load bypasses the fold memo for that
+ * call (its key cannot see the missing chat's events).
  */
 export function reviewPayload(deps: ReviewDeps, now: number): ReviewPayload {
 	const events: ReviewEvent[] = [];
+	const seenPractice = new Set<string>();
+	const stamps: string[] = [];
+	let memoUsable = true;
 	for (const summary of deps.chatStore.listChats()) {
 		if (summary.kind !== "practice") continue;
+		seenPractice.add(summary.id);
+		const stamp = reviewStamp(summary);
+		if (stamp === null) memoUsable = false;
+		else stamps.push(stamp);
+		const cached = stamp !== null ? reviewEventsCache.get(summary.id) : undefined;
+		if (cached && cached.stamp === stamp) {
+			events.push(...cached.events);
+			continue;
+		}
 		const record = deps.chatStore.getChat(summary.id);
-		if (record) events.push(...reviewEventsFromMessages(record.messages, summary.id));
+		if (!record) {
+			// A stale entry under a different stamp must not survive a failed load.
+			if (stamp !== null) reviewEventsCache.delete(summary.id);
+			memoUsable = false;
+			continue;
+		}
+		const extracted = reviewEventsFromMessages(record.messages, summary.id);
+		if (stamp !== null) reviewEventsCache.set(summary.id, { stamp, events: extracted });
+		events.push(...extracted);
+	}
+	// Prune chats this listing no longer holds as practice (deleted, or
+	// re-kinded): the cache tracks exactly the current practice set and
+	// cannot grow without bound across the process lifetime.
+	for (const id of reviewEventsCache.keys()) {
+		if (!seenPractice.has(id)) reviewEventsCache.delete(id);
 	}
 	const nodes = new Map(getGraph(deps.graphStore).nodes.map((n) => [n.id, n]));
-	const reviews = foldReviews(events, new Set(nodes.keys()));
+	// Fold memo: hit only when every practice stamp (in listing order) and
+	// the live node id set are unchanged since the memoized fold.
+	const memoKey = memoUsable ? `${stamps.join(";")}#${[...nodes.keys()].sort().join(",")}` : null;
+	let reviews: NodeReview[];
+	if (memoKey !== null && foldMemo?.key === memoKey) {
+		reviews = foldMemo.reviews;
+	} else {
+		reviews = foldReviews(events, new Set(nodes.keys()));
+		if (memoKey !== null) foldMemo = { key: memoKey, reviews };
+	}
 	const item = (r: NodeReview): ReviewItem => {
 		const node = nodes.get(r.nodeId)!;
 		return {

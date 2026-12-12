@@ -11,6 +11,7 @@ import {
 	Trash2Icon,
 } from "lucide-react";
 import { SessionStarter } from "@/components/start-session";
+import { getSwrJson } from "@/components/swr-cache";
 import { buildLabSeededRequest, parseLabSummaryInput, type ArtifactPartProps, type GraphSnapshot } from "@/src/core";
 import { useLabBridge } from "./lab-context";
 
@@ -127,11 +128,12 @@ export function LabSummaryCard({ part }: ArtifactPartProps) {
 		try {
 			let allNodes: GraphSnapshot["nodes"] = [];
 			try {
-				const graphRes = await fetch("/api/graph");
-				if (graphRes.ok) {
-					const snap = (await graphRes.json()) as GraphSnapshot;
-					allNodes = snap.nodes ?? [];
-				}
+				// FULL graph: buildLabSeededRequest needs id+name+statement per
+				// target (its graphContext propositions carry the statement),
+				// which the slim names/counts payloads do not cover. Click-time
+				// imperative read → getSwrJson; failure proceeds pickless.
+				const snap = await getSwrJson<GraphSnapshot>("graph", "/api/graph");
+				allNodes = snap.nodes ?? [];
 			} catch {
 				// Proceed pickless if graph snapshot is unavailable.
 			}

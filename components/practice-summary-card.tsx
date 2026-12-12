@@ -10,6 +10,7 @@ import {
 	type PracticeSummaryItem,
 } from "@/src/core";
 import { SessionStarter } from "@/components/start-session";
+import { getSwrJson } from "@/components/swr-cache";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { PracticeSideAnchor } from "@/components/side-chat";
 
@@ -51,11 +52,12 @@ export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 		try {
 			let allNodes: GraphSnapshot["nodes"] = [];
 			try {
-				const res = await fetch("/api/graph");
-				if (res.ok) {
-					const snap = (await res.json()) as GraphSnapshot;
-					allNodes = snap.nodes ?? [];
-				}
+				// FULL graph: buildPracticeSeededRequest needs id+name+statement
+				// per target (its graphContext propositions carry the statement),
+				// which the slim names/counts payloads do not cover. Click-time
+				// imperative read → getSwrJson; failure proceeds pickless.
+				const snap = await getSwrJson<GraphSnapshot>("graph", "/api/graph");
+				allNodes = snap.nodes ?? [];
 			} catch {
 				// Proceed pickless if graph snapshot is unavailable.
 			}

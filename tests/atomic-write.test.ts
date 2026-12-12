@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { after, describe, it, type TestContext } from "node:test";
-import { removeLeftoverTemps, writeFileAtomicSync } from "../src/store/atomic-write.ts";
+import { removeLeftoverTemps, writeFileAtomicAsync, writeFileAtomicSync } from "../src/store/atomic-write.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "lh-atomic-write-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -234,6 +234,124 @@ describe("writeFileAtomicSync", () => {
 		const file = target("secret.json", "old");
 		writeFileAtomicSync(file, "new", { mode: 0o600 });
 		assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+	});
+});
+
+describe("writeFileAtomicAsync", () => {
+	it("replaces the file with exactly the given text and leaves no temp file", async () => {
+		const file = target("record.json", "old");
+		await writeFileAtomicAsync(file, '{\n\t"é": "\u{1F600}"\n}');
+		assert.equal(fs.readFileSync(file, "utf-8"), '{\n\t"é": "\u{1F600}"\n}');
+		assert.deepEqual(temps(file), []);
+	});
+
+	it("creates files that did not exist", async () => {
+		const file = target("new.json");
+		await writeFileAtomicAsync(file, "{}");
+		assert.equal(fs.readFileSync(file, "utf-8"), "{}");
+	});
+
+	it("mode applies to the new file", { skip: process.platform === "win32" && "Windows has no POSIX modes" }, async () => {
+		const file = target("secret.json", "old");
+		await writeFileAtomicAsync(file, "new", { mode: 0o600 });
+		assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+	});
+
+	it("a rename failure rejects, keeps the old file whole and cleans the temp up", async () => {
+		// The target is a directory: the temp beside it writes fine, the
+		// rename over a directory cannot land.
+		const file = target("record.json");
+		fs.mkdirSync(file);
+		await assert.rejects(writeFileAtomicAsync(file, "new"));
+		assert.ok(fs.statSync(file).isDirectory(), "the directory target is untouched");
+		assert.deepEqual(temps(file), []);
+	});
+
+	it("concurrent writes to the same path serialize in invocation order (a delayed first rename cannot be overtaken)", async (t) => {
+		const file = target("record.json", "old");
+		const rename = fs.promises.rename;
+		let firstRename = true;
+		t.mock.method(fs.promises, "rename", async (...args: Parameters<typeof rename>) => {
+			if (firstRename) {
+				firstRename = false;
+				await new Promise((resolve) => setTimeout(resolve, 50)); // hold write #1's rename open
+			}
+			return rename(...args);
+		});
+		const settledOrder: string[] = [];
+		const p1 = writeFileAtomicAsync(file, "first").then(() => settledOrder.push("first"));
+		const p2 = writeFileAtomicAsync(file, "second").then(() => settledOrder.push("second"));
+		await Promise.all([p1, p2]);
+		assert.equal(fs.readFileSync(file, "utf-8"), "second", "the last-invoked write wins, in order");
+		assert.deepEqual(settledOrder, ["first", "second"], "writes settle in invocation order");
+		assert.deepEqual(temps(file), []);
+	});
+
+	it("a failed write does not poison the queue: the queued write behind it still lands", async (t) => {
+		const file = target("record.json", "old");
+		const rename = fs.promises.rename;
+		let failures = 1;
+		t.mock.method(fs.promises, "rename", async (...args: Parameters<typeof rename>) => {
+			if (failures-- > 0) throw fail("EIO");
+			return rename(...args);
+		});
+		const p1 = writeFileAtomicAsync(file, "first");
+		const p2 = writeFileAtomicAsync(file, "second");
+		await assert.rejects(p1, { code: "EIO" });
+		await p2;
+		assert.equal(fs.readFileSync(file, "utf-8"), "second");
+		assert.deepEqual(temps(file), []);
+	});
+
+	it("concurrent writes to different paths are independent", async () => {
+		const a = target("a.json", "old-a");
+		const b = target("b.json", "old-b");
+		await Promise.all([writeFileAtomicAsync(a, "new-a"), writeFileAtomicAsync(b, "new-b")]);
+		assert.equal(fs.readFileSync(a, "utf-8"), "new-a");
+		assert.equal(fs.readFileSync(b, "utf-8"), "new-b");
+	});
+
+	it("modeled Windows: briefly held files are renamed once released", async (t) => {
+		modelWindows(t);
+		const file = target("record.json", "old");
+		const rename = fs.promises.rename;
+		let refusals = 2;
+		t.mock.method(fs.promises, "rename", async (...args: Parameters<typeof rename>) => {
+			if (refusals-- > 0) throw fail("EPERM");
+			return rename(...args);
+		});
+		const warn = t.mock.method(console, "warn", () => {});
+		await writeFileAtomicAsync(file, "new");
+		assert.equal(fs.readFileSync(file, "utf-8"), "new");
+		assert.deepEqual(temps(file), []);
+		assert.equal(warn.mock.callCount(), 0, "the rename landed; no in-place fallback");
+	});
+
+	it("modeled Windows: files held past the retry throw by default and keep the old file", async (t) => {
+		modelWindows(t);
+		const file = target("record.json", "old");
+		const mock = t.mock.method(fs.promises, "rename", async () => {
+			throw fail("EPERM");
+		});
+		await assert.rejects(writeFileAtomicAsync(file, "new"), { code: "EPERM" });
+		assert.ok(mock.mock.callCount() > 1, "sharing violations were retried");
+		assert.equal(fs.readFileSync(file, "utf-8"), "old");
+		assert.deepEqual(temps(file), []);
+	});
+
+	it("modeled Windows: held files land in place only with the fallback opt-in", async (t) => {
+		modelWindows(t);
+		const file = target("record.json", "old");
+		t.mock.method(fs.promises, "rename", async () => {
+			throw fail("EPERM");
+		});
+		const warn = t.mock.method(console, "warn", () => {});
+		const started = Date.now();
+		await writeFileAtomicAsync(file, "new", { allowInPlaceFallback: true });
+		assert.ok(Date.now() - started < 1000, "the retry is short");
+		assert.equal(fs.readFileSync(file, "utf-8"), "new");
+		assert.deepEqual(temps(file), []);
+		assert.match(String(warn.mock.calls[0]?.arguments[0]), /held open/);
 	});
 });
 

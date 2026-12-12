@@ -24,7 +24,12 @@ import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { GraphCostControl } from "@/components/graph-view.tsx";
 import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImport } from "@/components/notes-import.tsx";
 import { Hint } from "@/components/ui/hint";
+import { invalidateSwr, useSwrJson } from "@/components/swr-cache";
 import { storedPropositionNodes, type ChatSummary, type GraphCostSummary, type GraphSnapshot } from "@/src/core";
+
+/** The slim counts payload (`/api/graph?fields=counts`, Wave 3 Part 5):
+ *  exactly what KnowledgeSummary renders — no nodes/chains transfer. */
+type GraphCounts = { propositions: number; chains: number; importedNotes: number; sessions: number };
 
 /** The quiet centered summary — a pure body (props in, markup out) so
  * the render suite can pin it statically. Very quiet by owner ruling:
@@ -94,29 +99,45 @@ export const MinimalHome = memo(function MinimalHome({
 	onPracticeSelectionChange?: (nodes: { id: string; name: string; statement: string }[]) => void;
 	onChainSelectClose?: () => void;
 }) {
-	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
 	const [costs, setCosts] = useState<GraphCostSummary | null>(null);
-	const [chats, setChats] = useState<ChatSummary[]>([]);
 	const [chainsOpen, setChainsOpen] = useState(false);
 
-	const readState = useCallback(() => {
-		fetch("/api/graph")
-			.then((res) => res.json() as Promise<GraphSnapshot>)
-			.then(setSnapshot)
-			.catch(() => {});
+	// Shared SWR reads (Wave 3 Part 5). The summary needs only counts, so
+	// it rides the slim counts key; the full snapshot feeds ONLY the chain
+	// table overlay (nodes/chains/sessions/fileSources), which renders
+	// nothing while closed — so the full graph fetches on open, never on
+	// mount. Before either resolves the counts read 0 / the overlay props
+	// read empty, exactly as the old null-snapshot state did.
+	const { data: counts, refetch: refetchCounts } = useSwrJson<GraphCounts>("graph:counts", "/api/graph?fields=counts");
+	const { data: chatsBody, refetch: refetchChats } = useSwrJson<{ chats: ChatSummary[] }>("chats", "/api/chats");
+	const chats = chatsBody?.chats ?? [];
+	const { data: graphData, refetch: refetchGraph } = useSwrJson<GraphSnapshot>("graph", "/api/graph", { enabled: chainsOpen });
+	const snapshot = graphData ?? null;
+
+	const refreshCosts = useCallback(() => {
 		fetch("/api/graph/costs")
 			.then((res) => res.json() as Promise<GraphCostSummary>)
 			.then(setCosts)
 			.catch(() => {});
-		fetch("/api/chats")
-			.then((res) => res.json() as Promise<{ chats: ChatSummary[] }>)
-			.then((body) => setChats(body.chats))
-			.catch(() => {});
 	}, []);
 	useEffect(() => {
-		readState();
-		window.addEventListener("lh:graph-revision", readState);
-		return () => window.removeEventListener("lh:graph-revision", readState);
+		refreshCosts();
+	}, [refreshCosts]);
+
+	const readState = useCallback(() => {
+		refetchCounts();
+		refetchChats();
+		// While the overlay is open its snapshot must refresh now; while
+		// closed, mark the full key stale so the next open revalidates
+		// instead of serving the pre-revision snapshot.
+		if (chainsOpen) refetchGraph();
+		else invalidateSwr("graph");
+		refreshCosts();
+	}, [chainsOpen, refetchCounts, refetchChats, refetchGraph, refreshCosts]);
+	useEffect(() => {
+		const onRevision = () => readState();
+		window.addEventListener("lh:graph-revision", onRevision);
+		return () => window.removeEventListener("lh:graph-revision", onRevision);
 	}, [readState]);
 
 	// The practice chip opens the table in select mode (GraphView's law):
@@ -137,11 +158,11 @@ export const MinimalHome = memo(function MinimalHome({
 			{/* The quiet summary — centered, biased up off the composer. */}
 			<div className="pointer-events-none flex h-full items-center justify-center pb-40">
 				<KnowledgeSummary
-					propositions={snapshot ? storedPropositionNodes(snapshot.nodes).length : 0}
-					chains={snapshot?.chains.length ?? 0}
+					propositions={counts?.propositions ?? 0}
+					chains={counts?.chains ?? 0}
 					teachSessions={teachSessions}
 					practiceSessions={practiceSessions}
-					importedNotes={Object.keys(snapshot?.fileSources ?? {}).length}
+					importedNotes={counts?.importedNotes ?? 0}
 				/>
 			</div>
 

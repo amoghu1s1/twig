@@ -142,6 +142,24 @@ export function useServerEvent<K extends ServerEventType>(type: K, cb: (payload:
 	}, [hub, type]);
 }
 
+/** Null-safe twin of {@link useServerEvent}: subscribes when a provider is
+ *  mounted and silently does nothing without one. For shared hooks (the
+ *  SWR cache) that are also mounted bare in test fixtures, where the
+ *  throwing variant would force every fixture to wrap a provider. Same
+ *  latest-ref callback and lifetime semantics when a hub is present. */
+export function useServerEventOptional<K extends ServerEventType>(type: K, cb: (payload: ServerEvents[K]) => void): void {
+	const hub = useContext(EventsContext);
+	const cbRef = useRef(cb);
+	cbRef.current = cb;
+	useEffect(() => {
+		if (!hub) return;
+		const off = hub.subscribe(type, (payload) => cbRef.current(payload));
+		return () => {
+			off();
+		};
+	}, [hub, type]);
+}
+
 /** Refetch truth on every (re)connect of the window's channel — the
  *  self-heal seam for EventSource reconnects and dev-server restarts. */
 export function useServerResync(cb: () => void): void {
@@ -150,6 +168,21 @@ export function useServerResync(cb: () => void): void {
 	const cbRef = useRef(cb);
 	cbRef.current = cb;
 	useEffect(() => {
+		const off = hub.onResync(() => cbRef.current());
+		return () => {
+			off();
+		};
+	}, [hub]);
+}
+
+/** Null-safe twin of {@link useServerResync}: registers the resync callback
+ *  when a provider is mounted and silently does nothing without one. */
+export function useServerResyncOptional(cb: () => void): void {
+	const hub = useContext(EventsContext);
+	const cbRef = useRef(cb);
+	cbRef.current = cb;
+	useEffect(() => {
+		if (!hub) return;
 		const off = hub.onResync(() => cbRef.current());
 		return () => {
 			off();

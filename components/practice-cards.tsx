@@ -11,6 +11,7 @@ import { PracticeSideAnchor } from "@/components/side-chat";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { useInteractionLayers } from "@/components/interaction-layers";
+import { getSwrJson } from "@/components/swr-cache";
 import {
 	CODE_LANGUAGE_LABELS,
 	parsePracticeCheckInput,
@@ -33,9 +34,11 @@ import {
 
 let nodeNameMapPromise: Promise<Record<string, string>> | null = null;
 export function nodeNameMap(): Promise<Record<string, string>> {
-	nodeNameMapPromise ??= fetch("/api/graph")
-		.then((r) => (r.ok ? r.json() : { nodes: [] }))
-		.then((g: { nodes?: Array<{ id?: unknown; name?: unknown }> }) =>
+	// Only id→name app/bar labels are read from the payload, so the slim
+	// stored-only names projection covers it (no statement/chains needed).
+	// Failure still resolves {} (non-ok previously mapped to {nodes: []}).
+	nodeNameMapPromise ??= getSwrJson<{ nodes?: Array<{ id?: unknown; name?: unknown }> }>("graph:names", "/api/graph?fields=names")
+		.then((g) =>
 			Object.fromEntries(
 				(g.nodes ?? [])
 					.filter((n) => typeof n.id === "string")

@@ -20,6 +20,7 @@ import { ServerEventsProvider } from "../components/server-events.tsx";
 import { AppearanceProvider } from "../components/settings/appearance.tsx";
 import { GraphCanvasRenderer } from "../components/graph-canvas.ts";
 import { GraphView, computeNodeFocusCamera } from "../components/graph-view.tsx";
+import { invalidateSwr } from "../components/swr-cache.ts";
 import { BUILTIN_THEMES, DEFAULT_THEME, kbdEventForAction, type ChatListItem, type GraphNode, type GraphSnapshot, type ReadingSummary } from "../src/core/index.ts";
 
 (globalThis as Record<string, unknown>).React = React;
@@ -639,6 +640,10 @@ describe("GraphView ?node=<id> deep-link focus", () => {
 		};
 
 		try {
+			// The palette tests above cached their partial {nodes} payload
+			// under the shared "graph" SWR key; a GraphView mount would
+			// serve that warm instead of fetching the full snapshot.
+			invalidateSwr("graph");
 			await f.render(
 				<AppRouterContext.Provider value={router}>
 					<ServerEventsProvider connect={() => ({ close() {}, onOpen() {}, onEvent() {} })}>

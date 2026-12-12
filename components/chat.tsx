@@ -91,7 +91,7 @@ import type { SessionHeadingItem } from "@/components/session-outline";
 import { SessionTurnRail, extractSessionTurns } from "@/components/session-turn-rail";
 import { SentenceReader, type SentenceReaderPassage } from "@/components/sentence-reader";
 import type { PluginProblemDockProps } from "./plugin-problem-dock";
-import { readPluginProblemSubmission, pluginProblemById } from "@/src/core";
+import { readPluginProblemSubmission, pluginProblemForCall } from "@/src/core";
 import { ReadingsTray, useReadingsTray } from "@/components/readings/readings-tray";
 import { SessionReadingsContext } from "@/components/readings/api";
 import { PassageReadDeeper } from "@/components/readings/passage-action";
@@ -2152,6 +2152,169 @@ export function Chat({
 
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
 
+	/* ── Part 6.3 prop stability (TopBar + DockOverlay) ──
+	   ChatTopBar and DockOverlay are not memo-wrapped in their own files
+	   (read-only here), so these stabilizations pay off through element
+	   identity bailouts on the memoized slots below and keep every
+	   callback/object prop referentially stable whenever its real inputs
+	   are unchanged. Deps name the INPUTS of the plain per-render builder
+	   functions (builtinTarget & friends, preparePluginProblem) rather
+	   than the builders themselves, following the sendNext precedent:
+	   when those inputs are unchanged the captured builder closure is
+	   equivalent. The composer slot stays inline on purpose — it reads
+	   textRef.current live (keystrokes land there without a render, so
+	   no dep array can signal them), and the dictation slot's dictation
+	   object is rebuilt every render (chat.tsx spread + the hook's plain
+	   return), so memoizing either could serve stale text. */
+
+	// Hoisted plugin-problem lookup (Part 6.3): ONE pass over nativeMessages
+	// per nativeMessages identity, first snapshot per problemId wins —
+	// exactly pluginProblemById's iteration order and semantics, paid once
+	// instead of per submitted row.
+	const pluginProblemSnapshotsById = useMemo(() => {
+		const byId = new Map<string, PluginProblemSnapshot>();
+		for (const message of nativeMessages) {
+			if (message.role !== "assistant") continue;
+			for (const [contentIndex, call] of message.content.entries()) {
+				if (call.type !== "toolCall") continue;
+				const snapshot = pluginProblemForCall(nativeMessages, { messageId: message.id, contentIndex, toolCallId: call.id, toolName: call.name });
+				if (snapshot && !byId.has(snapshot.problemId)) byId.set(snapshot.problemId, snapshot);
+			}
+		}
+		return byId;
+	}, [nativeMessages]);
+
+	const handleWrapUpPractice = useCallback(() => { void send({ type: "text", text: PRACTICE_WRAP_UP_TEXT }); }, [send]);
+
+	const dockQueuedSteers = useMemo(
+		() => visibleQueuedSteers(steerQueue, nativeMessages),
+		[steerQueue, nativeMessages],
+	);
+
+	const dockViewTargets = useMemo(
+		() => surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined,
+		[surfaceTarget, pending, pendingPlugin, activeProblem, activeProblemOccurrence, chatId, kind, requiresReveal],
+	);
+
+	const handleBuiltinPendingInput = useCallback(
+		(question: QuestionData) => { const target = builtinTarget(question); return !!target && !!pluginManager?.hasPendingSubmissionInput(target); },
+		[surfaceTarget, pending, chatId, kind, requiresReveal, pluginManager],
+	);
+
+	const handlePluginDismiss = useCallback(
+		() => pendingPlugin ? dismissPluginQuestion(pendingPlugin.occurrence, pendingPlugin.questionId) : unreadablePlugin ? dismissPluginQuestion(unreadablePlugin.occurrence, unreadablePlugin.annotation.status === "unreadable" ? unreadablePlugin.annotation.identity?.questionId : undefined) : Promise.resolve(),
+		[pendingPlugin, unreadablePlugin, dismissPluginQuestion],
+	);
+
+	const handleRetrySync = useCallback(() => { void reconcile(); }, [reconcile]);
+
+	const handleSaveQuestionDraft = useCallback(
+		(form: QuestionFormDraft) => { if (pending) saveQuestionDraft(pending.key, { form }); },
+		[pending, saveQuestionDraft],
+	);
+
+	const handleReadingThinking = useCallback(
+		(value: string) => { applyReadingThinking(value); if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = value; },
+		[applyReadingThinking, pendingPlugin, pluginQuestionDraft],
+	);
+
+	const handleSubmitAnswer = useCallback(
+		(output: AnswerData) => {
+			if (!pending) return;
+			// THE ANSWER IS THE QUESTION CALL'S TOOL RESULT (fork 1, owner
+			// 2026-09-26): one input event, one turn — the hook appends
+			// the optimistic graded result (the AnsweredCard shows at
+			// once) and the server's write-ahead persists it before the
+			// turn; the teacher's reaction streams below it. Dismissals
+			// ride the same callback (QuestionAnswerData.dismissed). The
+			// reading-thinking draft rides along (owner 2026-10-03) — the
+			// check answer is its only carrier.
+			saveQuestionDraft(pending.key, { readingThinking: readingThinkingRef.current });
+			const reading = readingThinkingRef.current.trim() || undefined;
+			// The pending-id effect clears this only when the question
+			// actually leaves. An offline preflight keeps the draft visible.
+			// Code exercises carry no reading-thinking channel.
+			submitAnswer(
+				pending.tool,
+				pending.toolCallId,
+				reading && output.kind !== "code-exercise" ? { ...output, readingThinking: reading } : output,
+				pending.key,
+			);
+		},
+		[pending, saveQuestionDraft, submitAnswer],
+	);
+
+	const dockPluginPractice = useMemo(
+		() => activeProblem?.pluginProblem && activeProblemOccurrence ? {
+			snapshot: activeProblem.pluginProblem, occurrence: activeProblemOccurrence, chatId, draft: pluginProblemDraft(activeProblem.pluginProblem),
+			available: pluginProblemAvailability?.problemId === activeProblem.pluginProblem.problemId && pluginProblemAvailability.status === "available",
+			ready: !busy && !compacting && reconciliation === "ready", reconciliation: activeProblemOf(canonicalMessages)?.pluginProblem?.problemId === activeProblem.pluginProblem.problemId ? reconciliation : "syncing",
+			prepareSubmission: preparePluginProblem, send, preparing: submissionRunner.occupied, compactionRunning: compacting, onEscape: dictation.cancel,
+		} : undefined,
+		// preparePluginProblem is a plain per-render const; its inputs are
+		// activeProblem/activeProblemOccurrence/compacting/send/surfaceTarget/
+		// chatId/pluginManager (busyRef + submissionLive are live refs).
+		[activeProblem, activeProblemOccurrence, chatId, pluginProblemDraft, pluginProblemAvailability, busy, compacting, reconciliation, canonicalMessages, submissionRunner.occupied, send, dictation.cancel, surfaceTarget, pluginManager],
+	);
+
+	const preparationStatusSlot = useMemo(
+		() => (<>
+			{preparationError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{preparationError}</p>}
+		</>),
+		[preparationError],
+	);
+
+	const setupCtaSlot = useMemo(
+		() => zeroKeys ? (
+			<ZeroKeysPill onOpen={openSetup} />
+		) : (
+			!configured && (
+				<div className="pointer-events-auto mb-2 flex justify-center">
+					<button
+						type="button"
+						data-testid="setup-cta"
+						onClick={openSetup}
+						className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
+					>
+						Set up your models
+					</button>
+				</div>
+			)
+		),
+		[zeroKeys, configured, openSetup],
+	);
+
+	const composerActionsSlot = useMemo(
+		() => (
+			<ComposerActions
+				picker={
+					<ContextAttachControl
+						chatId={chatId}
+						attachments={sessionAttachments}
+						setAttachments={setSessionAttachments}
+						imageDraft={imageDraft.props}
+						editorRef={composerInputRef}
+						disabled={uploading}
+						onUploadingChange={setUploading}
+						onUploaded={addUploadedAttachments}
+						open={filesOpen}
+						onOpenChange={onFilesOpenChange}
+						highlightId={filesHighlight}
+					/>
+				}
+			/>
+		),
+		// onFilesOpenChange is excluded on purpose: it closes over only the
+		// stable setFilesOpen/setFilesHighlight setters, so the first
+		// render's closure stays correct for the slot's lifetime.
+		[chatId, sessionAttachments, setSessionAttachments, imageDraft.props, uploading, setUploading, addUploadedAttachments, filesOpen, filesHighlight, composerInputRef],
+	);
+
+	const planSlot = useMemo(
+		() => hasPlan ? <PlanMarginalia messages={messages} /> : undefined,
+		[hasPlan, messages],
+	);
+
 	return (
 		<MistakesContext.Provider value={sessionMistakes}>
 		<NotesProvider controller={notes}>
@@ -2187,7 +2350,7 @@ export function Chat({
 					readingsTray={readingsTray}
 					planTree={planTree}
 					planJumpTargets={planJumpTargets}
-					onOpenPlan={() => setPlanOpen(true)}
+					onOpenPlan={openPlan}
 					onJumpMessage={jumpToMessage}
 					onJumpHeading={jumpToHeading}
 					onJumpCard={jumpToCard}
@@ -2198,7 +2361,7 @@ export function Chat({
 					refreshPluginActions={refreshPluginActions}
 					practiceMeta={practiceMeta}
 					onChangePracticeDial={updatePracticeDial}
-					onWrapUpPractice={() => { void send({ type: "text", text: PRACTICE_WRAP_UP_TEXT }); }}
+					onWrapUpPractice={handleWrapUpPractice}
 					wrapUpDisabled={busy || compacting || Boolean(activeProblem) || Boolean(pending)}
 				/>
 				)}
@@ -2244,7 +2407,7 @@ export function Chat({
 										: undefined;
 								const submittedProblem = submissionPart ? readPluginProblemSubmission(submissionPart.data) : null;
 								const pluginProblemSnapshot = submittedProblem
-									? pluginProblemById(nativeMessages, submittedProblem.problemId)
+									? pluginProblemSnapshotsById.get(submittedProblem.problemId) ?? null
 									: undefined;
 								const rowMalformed = malformedByRow?.get(m.id);
 								const rowSideEntries = sideEntries.get(m.id);
@@ -2346,51 +2509,44 @@ export function Chat({
 				) : (
 				<DockOverlay
 					viewReader={inputViewReader}
-					viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
+					viewTargets={dockViewTargets}
 					pending={pending}
 					onPrepareBuiltin={prepareBuiltin}
-					onBuiltinPendingInput={question => { const target = builtinTarget(question); return !!target && !!pluginManager?.hasPendingSubmissionInput(target); }}
+					onBuiltinPendingInput={handleBuiltinPendingInput}
 					onPrepareThinking={prepareThinking}
 					pendingThinkingInput={pendingThinkingInput}
 					onPreparePluginQuestion={preparePluginQuestion}
 					preparing={submissionRunner.occupied}
-					preparationStatus={<>
-						{preparationError && <p role="alert" className="px-4 py-2 text-sm text-destructive">{preparationError}</p>}
-					</>}
+					preparationStatus={preparationStatusSlot}
 					pluginQuestion={pendingPlugin}
 					pluginDraft={pendingPlugin ? pluginQuestionDraft(pendingPlugin) : undefined}
 					pluginAvailable={!!pendingPlugin && pluginQuestionAvailability?.questionId === pendingPlugin.questionId && pluginQuestionAvailability.status === "available"}
 					pluginReady={!busy && !compacting && reconciliation === "ready"}
 					onPluginMicAvailable={setPluginMicAvailable}
 					onPluginSend={send}
-					onPluginDismiss={() => pendingPlugin ? dismissPluginQuestion(pendingPlugin.occurrence, pendingPlugin.questionId) : unreadablePlugin ? dismissPluginQuestion(unreadablePlugin.occurrence, unreadablePlugin.annotation.status === "unreadable" ? unreadablePlugin.annotation.identity?.questionId : undefined) : Promise.resolve()}
+					onPluginDismiss={handlePluginDismiss}
 					unreadablePlugin={!!unreadablePlugin}
 					unavailableOccurrence={unreadablePlugin?.occurrence}
 					reconciliation={reconciliation}
-					onRetrySync={() => { void reconcile(); }}
+					onRetrySync={handleRetrySync}
 					initialQuestionDraft={pending ? questionDraft(pending.key)?.form : undefined}
-					onSaveQuestionDraft={(form) => { if (pending) saveQuestionDraft(pending.key, { form }); }}
+					onSaveQuestionDraft={handleSaveQuestionDraft}
 					workingRef={workingRef}
 					practice={activeProblem}
 					activeProblemToolName={activeProblemOccurrence?.toolName}
-					pluginPractice={activeProblem?.pluginProblem && activeProblemOccurrence ? {
-						snapshot: activeProblem.pluginProblem, occurrence: activeProblemOccurrence, chatId, draft: pluginProblemDraft(activeProblem.pluginProblem),
-						available: pluginProblemAvailability?.problemId === activeProblem.pluginProblem.problemId && pluginProblemAvailability.status === "available",
-						ready: !busy && !compacting && reconciliation === "ready", reconciliation: activeProblemOf(canonicalMessages)?.pluginProblem?.problemId === activeProblem.pluginProblem.problemId ? reconciliation : "syncing",
-						prepareSubmission: preparePluginProblem, send, preparing: submissionRunner.occupied, compactionRunning: compacting, onEscape: dictation.cancel,
-					} : undefined}
+					pluginPractice={dockPluginPractice}
 					compactionRunning={compacting}
 					onSubmitThinking={submitThinking}
 					onSubmitStructured={submitStructured}
 					registerQuoteTarget={registerQuoteTarget}
 					chatId={chatId}
 					onModelChange={recordSelectedModel}
-					plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
-					onOpenPlan={() => setPlanOpen(true)}
+					plan={planSlot}
+					onOpenPlan={openPlan}
 					requiresReveal={requiresReveal}
 					readingThinking={readingThinkingSeed.value}
 					readingThinkingRevision={readingThinkingSeed.revision}
-					onReadingThinking={(value) => { applyReadingThinking(value); if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = value; }}
+					onReadingThinking={handleReadingThinking}
 					phase={phases.at(-1) ?? "probe"}
 					turns={turns}
 					contextTokens={contextTokens}
@@ -2399,45 +2555,10 @@ export function Chat({
 					onReserve={setDockReserve}
 					dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
 					dictationCancel={dictation.cancel}
-					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
+					queuedSteers={dockQueuedSteers}
 					onEditSteer={editSteer}
-					setupCta={
-						zeroKeys ? (
-							<ZeroKeysPill onOpen={() => setSetupOpen(true)} />
-						) : (
-							!configured && (
-								<div className="pointer-events-auto mb-2 flex justify-center">
-									<button
-										type="button"
-										data-testid="setup-cta"
-										onClick={() => setSetupOpen(true)}
-										className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
-									>
-										Set up your models
-									</button>
-								</div>
-							)
-						)
-					}
-					composerActions={
-						<ComposerActions
-							picker={
-								<ContextAttachControl
-									chatId={chatId}
-									attachments={sessionAttachments}
-									setAttachments={setSessionAttachments}
-									imageDraft={imageDraft.props}
-									editorRef={composerInputRef}
-									disabled={uploading}
-									onUploadingChange={setUploading}
-									onUploaded={addUploadedAttachments}
-									open={filesOpen}
-									onOpenChange={onFilesOpenChange}
-									highlightId={filesHighlight}
-								/>
-							}
-						/>
-					}
+					setupCta={setupCtaSlot}
+					composerActions={composerActionsSlot}
 					composer={
 						<ChatSessionComposer
 							// Stop aborts ANY in-flight turn (stream-reattach wave): the
@@ -2465,28 +2586,7 @@ export function Chat({
 							placeholder={nextReady ? "Ask anything, or press Enter for the next one." : undefined}
 						/>
 					}
-					onSubmitAnswer={(output) => {
-						if (!pending) return;
-						// THE ANSWER IS THE QUESTION CALL'S TOOL RESULT (fork 1, owner
-						// 2026-09-26): one input event, one turn — the hook appends
-						// the optimistic graded result (the AnsweredCard shows at
-						// once) and the server's write-ahead persists it before the
-						// turn; the teacher's reaction streams below it. Dismissals
-						// ride the same callback (QuestionAnswerData.dismissed). The
-						// reading-thinking draft rides along (owner 2026-10-03) — the
-						// check answer is its only carrier.
-						saveQuestionDraft(pending.key, { readingThinking: readingThinkingRef.current });
-						const reading = readingThinkingRef.current.trim() || undefined;
-						// The pending-id effect clears this only when the question
-						// actually leaves. An offline preflight keeps the draft visible.
-						// Code exercises carry no reading-thinking channel.
-						submitAnswer(
-							pending.tool,
-							pending.toolCallId,
-							reading && output.kind !== "code-exercise" ? { ...output, readingThinking: reading } : output,
-							pending.key,
-						);
-					}}
+					onSubmitAnswer={handleSubmitAnswer}
 				/>
 				)}
 				</Conversation>

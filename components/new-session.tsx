@@ -10,6 +10,7 @@ import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { SidebarToggle } from "@/components/sidebar";
+import { useSwrJson } from "./swr-cache";
 import { SetupDialog } from "@/components/setup-dialog";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { StatsBar } from "@/components/stats-bar";
@@ -383,21 +384,29 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 		};
 	}, [mode]);
 	const [pickerOpen, setPickerOpen] = useState(false);
-	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
+	// SWR (wave 3): the FULL graph (the overlay below consumes nodes incl.
+	// statement via storedPropositionNodes, plus chains/sessions/fileSources),
+	// fetched on FIRST picker open only — enabled gates it exactly like the
+	// old lazy fetch; an unreachable graph leaves the draft usable, pickless
+	// (no data → the picker simply never opens, no error surface).
+	const [pickerRequested, setPickerRequested] = useState(false);
+	const pickerWantedRef = useRef(false);
+	const { data: graphSnapshot, refetch: refetchGraph } = useSwrJson<GraphSnapshot>("graph", "/api/graph", { enabled: pickerRequested });
+	const snapshot = graphSnapshot ?? null;
+	useEffect(() => {
+		if (snapshot && pickerWantedRef.current) {
+			pickerWantedRef.current = false;
+			setPickerOpen(true);
+		}
+	}, [snapshot]);
 	const openPicker = () => {
 		if (snapshot) {
 			setPickerOpen(true);
 			return;
 		}
-		void fetch("/api/graph")
-			.then((r) => r.json() as Promise<GraphSnapshot>)
-			.then((snap) => {
-				setSnapshot(snap);
-				setPickerOpen(true);
-			})
-			.catch(() => {
-				/* an unreachable graph leaves the draft usable — pickless */
-			});
+		pickerWantedRef.current = true;
+		if (pickerRequested) refetchGraph();
+		else setPickerRequested(true);
 	};
 
 	// First-run gate (model-slots wave, owner 2026-09-20): the send
@@ -538,7 +547,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 						chains={snapshot?.chains ?? []}
 						sessions={snapshot?.sessions ?? {}}
 						fileSources={snapshot?.fileSources ?? {}}
-						onClose={() => setPickerOpen(false)}
+						onClose={() => { pickerWantedRef.current = false; setPickerOpen(false); }}
 						selectMode
 						controlledSelection={new Set(picks.map((p) => p.id))}
 						onSelectionChange={(ids) => {

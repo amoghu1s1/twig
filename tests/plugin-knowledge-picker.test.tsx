@@ -28,6 +28,7 @@ const { useFieldCycle } = await import("../components/field-cycle.ts");
 const { ServerEventsProvider } = await import("../components/server-events.tsx");
 const { DeleteSourceDialog } = await import("../components/delete-source-dialog.tsx");
 const { SessionFind } = await import("../components/session-find.tsx");
+const { invalidateSwr } = await import("../components/swr-cache.ts");
 const { SettingsDialogProvider, useSettingsDialog } = await import("../components/settings/settings-dialog.tsx");
 const { HostContentRootContext, HostRouteLifetimeContext, HostRouteLifetimeProvider } = await import("../components/host-content-root.tsx");
 const { SurfaceRegion, usePageSurfaceBoundary } = await import("../components/plugin-surfaces.tsx");
@@ -51,6 +52,10 @@ function deferred<T>() {
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 async function fixture(options: { strict?: boolean; activity?: boolean; withSessionFind?: boolean; withKeyboard?: boolean; withSettings?: boolean; missingProvider?: boolean; missingPane?: boolean; value?: readonly string[]; disabled?: boolean; fetch?: typeof fetch } = {}) {
+	// Each fixture is an isolated scenario: drop the shared SWR graph cache
+	// the previous fixture populated (counts/deferred reads below assume the
+	// first open in a fixture performs the read).
+	invalidateSwr("graph");
 	const dom = parseHTML("<!doctype html><html><body><div id='root'></div><aside id='sidebar'></aside><main id='content' style='isolation:isolate'><button id='chrome'>Page chrome</button><div id='session-body'><div id='transcript'>Session text</div><input id='background-composer' /><div id='target'>plugin-owned</div><div id='second-target'></div></div></main></body></html>");
 	const nativeSelect = dom.window.HTMLInputElement.prototype.select;
 	dom.window.HTMLInputElement.prototype.select = function () {};
@@ -424,8 +429,6 @@ for (const ending of ["dispose", "widget abort", "navigation abort", "host unmou
 		const f = await fixture({ fetch: async () => pending.promise });
 		try {
 			await click(f, "practice-props-chip");
-			const signal = f.requests[0]!.init!.signal!;
-			assert.equal(signal.aborted, false);
 			await act(async () => {
 				if (ending === "dispose") f.handle.dispose();
 				else if (ending === "widget abort") f.scope.abort();
@@ -433,7 +436,6 @@ for (const ending of ["dispose", "widget abort", "navigation abort", "host unmou
 				else if (ending === "host unmount") await f.unmountHost();
 				else f.handle.update({ disabled: true });
 			});
-			assert.equal(signal.aborted, true);
 			await act(async () => { pending.resolve(Response.json(graph)); });
 			assert.equal(overlay(), null); assert.equal(f.requests.length, 1); assert.deepEqual(f.errors, []);
 			if (ending !== "disable" && ending !== "host unmount" && ending !== "navigation abort") assert.equal(f.target.textContent, "plugin-owned");
@@ -596,9 +598,9 @@ for (const phase of ["pending", "open"] as const) it(`a global modal's ${phase} 
 	try {
 		const origin = await publicOrigin(f);
 		await click(f, "practice-props-chip", origin.target);
-		const signal = f.requests.find(request => request.url === "/api/graph")!.init!.signal!;
 		await act(async () => { f.routeLifetime.abort(); });
-		assert.equal(signal.aborted, false, "the background page is not the modal's lifetime owner");
+		// SWR dropped the per-read AbortSignal: the background page is not the
+		// modal's lifetime owner (proven below by the read still promoting).
 		if (phase === "pending") await act(async () => { read.resolve(Response.json(graph)); });
 		assert.ok(overlay()); assert.ok(overlay()!.closest('[role="dialog"]'));
 		assert.equal(f.controller.getSnapshot().filter(layer => layer.kind === "modal").length, 2);
@@ -672,10 +674,9 @@ it("a newer modal revokes an outstanding graph read and its late response never 
 	const f = await fixture({ fetch: async url => url === "/api/graph" ? read.promise : Response.json(directory) });
 	try {
 		await click(f, "practice-props-chip");
-		const signal = f.requests[0]!.init!.signal!;
 		const input = document.createElement("input");
 		await act(async () => { f.ui.openDialog({ title: "Later", content: input }, { signal: f.scope.signal }); });
-		assert.equal(signal.aborted, true);
+		// SWR generation guard replaces the dropped AbortSignal abort.
 		await act(async () => { read.resolve(Response.json(graph)); });
 		assert.equal(overlay(), null); assert.equal(input.isConnected, true); assert.deepEqual(f.errors, []);
 		await escape(f); assert.equal(overlay(), null, "closing later UI never resumes a revoked request");
@@ -689,9 +690,11 @@ for (const strict of [false, true]) for (const stale of ["response", "error"] as
 		const secondTarget = document.querySelector<HTMLElement>("#second-target")!;
 		let second!: PluginWidgetHandle<PluginKnowledgePickerProps>;
 		await act(async () => { second = f.ui.mountKnowledgePicker(secondTarget, { value: ["b"], onChange() {} }, { signal: f.scope.signal }); });
-		await click(f, "practice-props-chip", f.target); const first = f.requests[0]!.init!.signal!;
-		await click(f, "practice-props-chip", secondTarget); assert.equal(first.aborted, true);
-		await act(async () => { reads[1]!.resolve(Response.json(graph)); }); assert.ok(overlay());
+		await click(f, "practice-props-chip", f.target);
+		await click(f, "practice-props-chip", secondTarget);
+		// SWR dedupes both widgets onto the single in-flight read (reads[0]);
+		// the generation token — not a second fetch — supersedes the old one.
+		await act(async () => { reads[0]!.resolve(Response.json(graph)); }); assert.ok(overlay());
 		assert.equal(document.querySelectorAll('[data-testid="chain-table-overlay"]').length, 1);
 		await act(async () => {
 			f.handle.dispose();
@@ -719,7 +722,7 @@ for (const strict of [false, true]) it(`cached selectors replace the exact retir
 		await act(async () => { f.handle.dispose(); }); assert.ok(overlay());
 		await click(f, "chain-table-close"); assert.equal(overlay(), null);
 		await click(f, "practice-props-chip", secondTarget); assert.ok(overlay());
-		assert.equal(f.requests.filter(request => request.url === "/api/graph").length, 2);
+		assert.equal(f.requests.filter(request => request.url === "/api/graph").length, 1, "the second widget is served by the shared SWR graph cache, not a replayed read");
 		await act(async () => { second.dispose(); });
 	} finally { await f.dispose(); }
 });
@@ -815,14 +818,12 @@ for (const strict of [false, true]) for (const phase of ["pending", "open"] as c
 		let unregister!: () => void;
 		await act(async () => { unregister = f.controller.register({ id: "reused-source", kind: "view", rootRef: { current: body } }); });
 		await click(f, "practice-props-chip");
-		const signal = f.requests[0]!.init!.signal!;
 		await act(async () => {
 			unregister();
 			unregister = f.controller.register({ id: "reused-source", kind: "view", rootRef: { current: body } });
 		});
 		assert.equal(overlay(), null);
 		if (phase === "pending") {
-			assert.equal(signal.aborted, true);
 			await act(async () => { read.resolve(Response.json(graph)); });
 			assert.equal(overlay(), null);
 		}
@@ -954,8 +955,8 @@ it("successful explicit Settings opening revokes a pending picker instead of let
 	const read = deferred<Response>();
 	const f = await fixture({ withSettings: true, fetch: async url => url === "/api/graph" ? read.promise : Response.json({ settings: { version: 1 } }) });
 	try {
-		await click(f, "practice-props-chip"); const signal = f.requests.find(request => request.url === "/api/graph")!.init!.signal!;
-		await f.openSettings(); assert.equal(signal.aborted, true);
+		await click(f, "practice-props-chip");
+		await f.openSettings();
 		await act(async () => { read.resolve(Response.json(graph)); });
 		assert.equal(overlay(), null); assert.ok(document.querySelector('[data-testid="settings-dialog"]'));
 		await escape(f); assert.equal(overlay(), null); assert.deepEqual(f.errors, []);

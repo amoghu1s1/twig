@@ -105,12 +105,19 @@ export interface PiTurnSpec {
 	updateFlushMs?: number;
 }
 
-/** One view onto a running turn: push() replays/streams an event, done()
- *  terminates the view ([DONE] + close). Cheap to be a Set member. */
+/** One view onto a running turn: pushFrame() enqueues ONE pre-serialized
+ *  SSE frame (UTF-8 bytes, `data: …\n\n`), done() terminates the view
+ *  ([DONE] + close). Frames are serialized ONCE per broadcast by the turn
+ *  and the same bytes are shared by every subscriber — never mutated
+ *  after encoding, so sharing the Uint8Array across controllers is safe.
+ *  Internal to this module; replay unicasts serialize per replayed event. */
 export interface PiTurnSubscriber {
-	push(event: TurnWireEvent): void;
+	pushFrame(frame: Uint8Array): void;
 	done(): void;
 }
+
+/** The terminal frame, encoded once: byte-identical for every view. */
+const DONE_FRAME = new TextEncoder().encode("data: [DONE]\n\n");
 
 /** The server-side turn object (background-turn runner wave, 2026-09-25):
  *  runs the agent decoupled from any single HTTP response and owns the
@@ -157,6 +164,22 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 	const pending = new Map<string, TurnWireEvent>();
 	const subscribers = new Set<PiTurnSubscriber>();
 
+	// Pre-serialize once per broadcast (Part 4.5): a `message_update` frame
+	// can carry a whole growing assistant message, and stringifying it per
+	// subscriber multiplied that cost by the view count on the event-loop
+	// thread. Null = the event does not serialize (JSON.stringify threw):
+	// the old per-subscriber path swallowed that inside each view's push;
+	// now the broadcast skips the frame instead — pi events are JSON-safe
+	// by construction, so this is a belt-and-braces path, never the norm.
+	const frameEncoder = new TextEncoder();
+	const encodeFrame = (event: TurnWireEvent): Uint8Array | null => {
+		try {
+			return frameEncoder.encode(`data: ${JSON.stringify(event)}\n\n`);
+		} catch {
+			return null;
+		}
+	};
+
 	const coalesceKey = (event: TurnWireEvent): string | null => {
 		if (event.type === "message_update") return "message";
 		if (event.type === "tool_execution_update") return `tool:${event.toolCallId}`;
@@ -190,7 +213,8 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		// this boundary event on the wire, never after it.
 		flushPending();
 		log.push(event);
-		for (const sub of subscribers) sub.push(event);
+		const frame = encodeFrame(event);
+		if (frame !== null) for (const sub of subscribers) sub.pushFrame(frame);
 	};
 
 	let flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -202,7 +226,9 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		if (pending.size === 0) return;
 		const batch = [...pending.values()];
 		pending.clear();
-		for (const sub of subscribers) for (const event of batch) sub.push(event);
+		// Serialize the whole coalesced batch once, before any fan-out.
+		const frames = batch.map(encodeFrame);
+		for (const sub of subscribers) for (const frame of frames) if (frame !== null) sub.pushFrame(frame);
 	};
 	const armFlush = () => {
 		if (flushTimer !== undefined) return;
@@ -312,13 +338,12 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 			let sub: PiTurnSubscriber | undefined;
 			const stream = new ReadableStream<Uint8Array>({
 				start(controller) {
-					const encoder = new TextEncoder();
 					let closed = false;
 					sub = {
-						push(event) {
+						pushFrame(frame) {
 							if (closed) return;
 							try {
-								controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+								controller.enqueue(frame);
 							} catch {
 								/* reader cancelled — stop emitting, keep running */
 								closed = true;
@@ -328,7 +353,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 							if (closed) return;
 							closed = true;
 							try {
-								controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+								controller.enqueue(DONE_FRAME);
 								controller.close();
 							} catch {
 								/* already cancelled */
@@ -342,7 +367,13 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 					// in-flight message — the full content, once, never the chunk
 					// history (COMPACTION LAW).
 					subscribers.add(sub);
-					for (const event of log) sub.push(event);
+					// Replay is unicast: serialize each retained event once for THIS
+					// view (the bytes may differ from the live broadcast only in
+					// that no other view shares this serialization pass).
+					for (const event of log) {
+						const frame = encodeFrame(event);
+						if (frame !== null) sub.pushFrame(frame);
+					}
 					// A subscriber that attached after settle (the unregister
 					// race) still gets the full history + [DONE].
 					if (settled) sub.done();

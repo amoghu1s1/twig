@@ -23,6 +23,7 @@ import {
 	WaypointsIcon,
 } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
+import { useSwrJson } from "@/components/swr-cache";
 import { useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
 import {
 	loadSessionTags,
@@ -91,6 +92,11 @@ const SECTION_LABELS: Record<PaletteCategory, string> = {
 };
 
 const DEFAULT_RANK_LIMIT = 50;
+
+/** Stable empty lists for the pre-fetch palette state (identity-stable so
+ *  the items memo below does not churn while a read is in flight). */
+const EMPTY_CHATS: ChatListItem[] = [];
+const EMPTY_NODES: GraphNode[] = [];
 
 export function sessionKindLabel(kind: PersistedChatKind | undefined): string {
 	if (kind === "practice") return "Practice";
@@ -429,12 +435,25 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 	const [open, setOpen] = useState(initialOpen);
 	const [query, setQuery] = useState("");
 	const [activeIndex, setActiveIndex] = useState(0);
-	const [chats, setChats] = useState<ChatListItem[]>([]);
 	const [readings, setReadings] = useState<ReadingSummary[]>([]);
-	const [nodes, setNodes] = useState<GraphNode[]>([]);
+	const [readingsLoading, setReadingsLoading] = useState(false);
 	const [tagsMap, setTagsMap] = useState<SessionTagsMap>({});
 	const [shortcuts, setShortcuts] = useState<Record<string, string | null>>({});
-	const [loadingCount, setLoadingCount] = useState(0);
+
+	// Sessions + graph nodes ride the shared SWR cache (Wave 3 Part 5),
+	// gated on the palette being open — the same condition that triggered
+	// the old per-open fetches. The graph key stays FULL (not the slim
+	// names shape): node items render + search by statement and aliases,
+	// which fields=names does not carry. Until a read resolves (or on
+	// failure) the lists read empty, exactly as the old initial state did.
+	const { data: chatsBody, loading: chatsLoading } = useSwrJson<{ chats?: ChatListItem[] }>("chats", "/api/chats", { enabled: open });
+	const chats = Array.isArray(chatsBody?.chats) ? chatsBody.chats : EMPTY_CHATS;
+	const { data: graphBody, loading: graphLoading } = useSwrJson<Partial<GraphSnapshot>>("graph", "/api/graph", { enabled: open });
+	const nodes = useMemo<GraphNode[]>(() => {
+		const list = graphBody && Array.isArray(graphBody.nodes) ? storedPropositionNodes(graphBody.nodes as GraphNode[]) : null;
+		return list ?? EMPTY_NODES;
+	}, [graphBody]);
+	const loadingCount = (chatsLoading ? 1 : 0) + (graphLoading ? 1 : 0) + (readingsLoading ? 1 : 0);
 
 	const inputRef = useRef<HTMLInputElement>(null);
 	const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -473,29 +492,16 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 		};
 	}, [open]);
 
-	// Non-blocking parallel fetches on open (abort stale requests on close).
+	// Readings keep their per-open fetch (not an SWR key): abort stale
+	// requests on close, retain the last list across reopens — the old
+	// behavior verbatim. Chats/graph above ride the shared cache instead.
 	useEffect(() => {
 		if (!open) {
-			setLoadingCount(0);
+			setReadingsLoading(false);
 			return;
 		}
 		const ac = new AbortController();
-		let pending = 3;
-		setLoadingCount(pending);
-		const doneOne = () => {
-			if (!ac.signal.aborted) {
-				pending -= 1;
-				setLoadingCount(Math.max(0, pending));
-			}
-		};
-
-		fetch("/api/chats", { cache: "no-store", signal: ac.signal })
-			.then((res) => (res.ok ? (res.json() as Promise<{ chats?: ChatListItem[] }>) : null))
-			.then((data) => {
-				if (!ac.signal.aborted && Array.isArray(data?.chats)) setChats(data.chats);
-			})
-			.catch(() => {})
-			.finally(doneOne);
+		setReadingsLoading(true);
 
 		fetch("/api/readings", { cache: "no-store", signal: ac.signal })
 			.then((res) => (res.ok ? (res.json() as Promise<{ readings?: ReadingSummary[] }>) : null))
@@ -503,17 +509,9 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 				if (!ac.signal.aborted && Array.isArray(data?.readings)) setReadings(data.readings);
 			})
 			.catch(() => {})
-			.finally(doneOne);
-
-		fetch("/api/graph", { cache: "no-store", signal: ac.signal })
-			.then((res) => (res.ok ? (res.json() as Promise<Partial<GraphSnapshot>>) : null))
-			.then((data) => {
-				if (ac.signal.aborted || !data) return;
-				const list = Array.isArray(data.nodes) ? storedPropositionNodes(data.nodes) : null;
-				if (list) setNodes(list);
-			})
-			.catch(() => {})
-			.finally(doneOne);
+			.finally(() => {
+				if (!ac.signal.aborted) setReadingsLoading(false);
+			});
 
 		return () => ac.abort();
 	}, [open]);

@@ -157,6 +157,7 @@ it("minimal home refreshes its snapshot and summary immediately after source del
 	globalThis.fetch = async (url, init) => {
 		if (init?.method === "DELETE") { current = { ...current, sources: [] }; return Response.json({ ...current, graphRevision: 1 }); }
 		if (url === "/api/graph/sources") return Response.json(current);
+		if (url === "/api/graph?fields=counts") return Response.json({ propositions: 0, chains: 0, importedNotes: current.sources.length ? 1 : 0, sessions: 0 });
 		if (url === "/api/graph") return Response.json({ nodes: [], chains: [], sessions: {}, fileSources: current.sources.length ? { a: "a.md" } : {} });
 		if (url === "/api/chats") return Response.json({ chats: [] });
 		throw new Error("No synthetic cost response");

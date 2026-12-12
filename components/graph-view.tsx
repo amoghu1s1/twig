@@ -73,6 +73,7 @@ import { incrementalLayout, propositionSessionHref, storedPropositionNodes, type
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, fitTransform, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
 import { useAppearance } from "@/components/settings/appearance";
+import { useSwrJson } from "@/components/swr-cache";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { useActivity } from "@/components/activity-dock";
@@ -1023,7 +1024,14 @@ export const GraphView = memo(function GraphView({
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const cardRef = useRef<HTMLDivElement | null>(null);
 	const { resolvedMode, colors } = useAppearance();
-	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
+	// The derived graph, shared via the SWR cache (Wave 3 Part 5): a fetch
+	// failure keeps the last good snapshot (null until the first success —
+	// the empty-graph placeholder, exactly as the old fetch+setState read).
+	const { data: graphData, error: graphError, refetch: refetchGraph } = useSwrJson<GraphSnapshot>("graph", "/api/graph");
+	const snapshot = graphData ?? null;
+	useEffect(() => {
+		if (graphError) console.error("[graph] fetch failed:", graphError);
+	}, [graphError]);
 	const [selected, setSelected] = useState<Selection | null>(null);
 	// The latest snapshot for the renderer's click callbacks (they are
 	// constructed once, so they read through this ref, never a closure).
@@ -1117,9 +1125,9 @@ export const GraphView = memo(function GraphView({
 		return set;
 	}, [snapshot, query]);
 
-	// Fetch the derived graph. Re-runs when a background pipeline run
-	// finishes (refreshTick) — its merges just landed in the ledger.
-	const [refreshTick, setRefreshTick] = useState(0);
+	// The derived graph refetches (via the SWR cache above) when a
+	// background pipeline run finishes — its merges just landed in the
+	// ledger.
 	// The chain table overlay (chains-overlay plan, 2026-09-29) —
 	// component-local: a browsing surface, not graph state.
 	const [chainsOpen, setChainsOpen] = useState(false);
@@ -1159,19 +1167,6 @@ export const GraphView = memo(function GraphView({
 			window.removeEventListener("lh:graph-focus-node", onFocusEvent);
 		};
 	}, []);
-	useEffect(() => {
-		let cancelled = false;
-		fetch("/api/graph")
-			.then((res) => res.json() as Promise<GraphSnapshot>)
-			.then((data) => {
-				if (!cancelled) setSnapshot(data);
-			})
-			.catch((err) => console.error("[graph] fetch failed:", err));
-		return () => {
-			cancelled = true;
-		};
-	}, [refreshTick]);
-
 	// Notes import (the format-agnostic front door): file picker → POST
 	// /api/graph/import; the runs surface in the status chips below, and the
 	// graph refetches when they finish (the runs-empty transition).
@@ -1269,11 +1264,11 @@ export const GraphView = memo(function GraphView({
 		const ids = new Set(pipelineRuns.map((r) => r.id));
 		const gone = [...prevRunIds.current].some((id) => !ids.has(id));
 		if (gone && prevRunIds.current.size > 0) {
-			setRefreshTick((t) => t + 1);
+			refetchGraph();
 			refreshCosts();
 		}
 		prevRunIds.current = ids;
-	}, [pipelineRuns, refreshCosts]);
+	}, [pipelineRuns, refreshCosts, refetchGraph]);
 
 	/* Deletion refresh (wave 6 chunk A): the DELETE /api/chats/:id response
 	   carries the new graphRevision, and the sidebar (which owns the delete
@@ -1284,12 +1279,12 @@ export const GraphView = memo(function GraphView({
 	   is free. */
 	useEffect(() => {
 		const onRevision = () => {
-			setRefreshTick((t) => t + 1);
+			refetchGraph();
 			refreshCosts();
 		};
 		window.addEventListener("lh:graph-revision", onRevision);
 		return () => window.removeEventListener("lh:graph-revision", onRevision);
-	}, [refreshCosts]);
+	}, [refreshCosts, refetchGraph]);
 
 	/* Live rename labels (rename-shuffle fix, 2026-09-23): a session
 	   rename anywhere (sidebar inline row, chat header) announces itself

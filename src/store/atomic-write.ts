@@ -11,10 +11,20 @@
  *   writeFileAtomicSync(AUTH_FILE, text, { mode: 0o600 }); // secrets
  *   removeLeftoverTemps(file); // after deleting `file`
  *
+ * writeFileAtomicAsync(file, text) is the same law off the event loop
+ * (fs.promises: temp write → handle.sync() → rename, same temp naming,
+ * retry and in-place-fallback semantics), plus a per-path promise queue:
+ * concurrent async writes to the SAME path string run one at a time in
+ * invocation order, so they cannot race or reorder. The queue serializes
+ * async-vs-async only — a sync write to the same file can still interleave
+ * with an in-flight async write, so one path must not mix the two styles
+ * concurrently (callers pass one canonical spelling per file).
+ *
  * Limits:
  *  - The rename path protects against process interruption during writes.
  *    The folder is not fsynced: this is not a power-loss durability guarantee.
  *  - No locking: two writers of one file still race, and the last one wins.
+ *    (Async-vs-async writes to one path are the exception: they queue.)
  *  - Windows refuses to rename over files another process holds open
  *    (antivirus, the Search indexer, backup tools). The rename is retried for
  *    about 100 ms, blocking the thread. If still held, only callers with
@@ -29,6 +39,7 @@
  */
 
 import fs from "node:fs"; // default import on purpose: tests patch fs.renameSync on this object, namespace imports would not see it
+import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -64,6 +75,64 @@ export function writeFileAtomicSync(file: string, text: string, options?: { mode
 	}
 	console.warn(`[store] ${file} is held open by another program; saved it in place`);
 	removeTemp(tmp);
+}
+
+/** Per-path async write queues (see the header): path string → the tail
+ *  promise of that path's queue. Tails never reject (a failed write must
+ *  not poison the writes queued behind it), and a path's entry is dropped
+ *  when its tail settles and nothing newer has queued behind it. */
+const asyncWriteQueues = new Map<string, Promise<void>>();
+
+/** Async twin of writeFileAtomicSync: same temp naming, fsync-before-rename
+ *  and error semantics (old file untouched on failure, except the in-place
+ *  fallback's kept temp), without blocking the event loop. Concurrent
+ *  calls for the SAME path serialize in invocation order via the per-path
+ *  queue — the returned promise resolves only when THIS write has landed
+ *  (or rejects with its own failure; queued writes behind it still run).
+ *  Deliberately NOT glued to the sync version: a sync write to the same
+ *  file does not queue behind this, so mixing both styles on one path
+ *  concurrently can still lose updates. */
+export function writeFileAtomicAsync(file: string, text: string, options?: { mode?: number; allowInPlaceFallback?: boolean }): Promise<void> {
+	// Enqueue synchronously, before any await, so invocation order IS the
+	// queue order (single-threaded callers cannot slip between get/set).
+	const previous = asyncWriteQueues.get(file) ?? Promise.resolve();
+	const run = previous.then(() => writeFileAtomicAsyncUnqueued(file, text, options));
+	const tail: Promise<void> = run.then(
+		() => undefined,
+		() => undefined,
+	);
+	asyncWriteQueues.set(file, tail);
+	void tail.then(() => {
+		if (asyncWriteQueues.get(file) === tail) asyncWriteQueues.delete(file);
+	});
+	return run;
+}
+
+async function writeFileAtomicAsyncUnqueued(file: string, text: string, options?: { mode?: number; allowInPlaceFallback?: boolean }): Promise<void> {
+	const tmp = `${file}${TEMP_MARKER}${randomUUID()}`;
+	let target: FileHandle;
+	try {
+		const handle = await fs.promises.open(tmp, "wx", options?.mode ?? 0o666);
+		try {
+			if (options?.mode !== undefined) await handle.chmod(options.mode); // umask may have cleared bits of the create mode
+			await handle.writeFile(text, "utf-8");
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+		if (await renameRetryingAsync(tmp, file, options?.allowInPlaceFallback ?? false)) return;
+		target = await fs.promises.open(file, "w"); // held past the retry: save in place, as before #403
+	} catch (error) {
+		await removeTempAsync(tmp); // the target was not touched
+		throw error;
+	}
+	try {
+		await target.writeFile(text, "utf-8"); // if this fails, the temp is kept: it is the only complete copy
+	} finally {
+		await target.close();
+	}
+	console.warn(`[store] ${file} is held open by another program; saved it in place`);
+	await removeTempAsync(tmp);
 }
 
 /** Delete temp files that crashes left beside `file`. Call it after deleting `file`,
@@ -125,4 +194,57 @@ function removeTemp(tmp: string): void {
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`[store] could not remove temp file ${tmp}:`, error); // harmless: listings skip it
 	}
+}
+
+async function removeTempAsync(tmp: string): Promise<void> {
+	try {
+		await fs.promises.unlink(tmp);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`[store] could not remove temp file ${tmp}:`, error); // harmless: listings skip it
+	}
+}
+
+/** Async twin of renameRetryingSync: same ~100 ms budget and backoff shape,
+ *  but the waits are timers, not Atomics.wait — the event loop stays live. */
+async function renameRetryingAsync(tmp: string, file: string, allowInPlaceFallback: boolean): Promise<boolean> {
+	const deadline = Date.now() + RENAME_RETRY_MS;
+	for (let delay = 5; ; delay = Math.min(delay * 2, 40)) {
+		try {
+			await fs.promises.rename(tmp, file);
+			return true;
+		} catch (error) {
+			if (!(await isSharingViolationAsync(error, file))) throw error;
+			if (Date.now() >= deadline) {
+				// Opening a symlink with "w" would truncate its referent instead of
+				// replacing the named path. Retrying may succeed; fallback must not.
+				if (allowInPlaceFallback && !(await isSymlinkAsync(file))) return false;
+				throw error;
+			}
+			await new Promise((resolve) => setTimeout(resolve, delay));
+		}
+	}
+}
+
+async function isSymlinkAsync(file: string): Promise<boolean> {
+	try {
+		return (await fs.promises.lstat(file)).isSymbolicLink();
+	} catch {
+		return false; // no target (or unreadable): not a symlink — the sync twin's throwIfNoEntry:false reading
+	}
+}
+
+/** Async twin of isSharingViolation (same platform/code/stat rules). */
+async function isSharingViolationAsync(error: unknown, file: string): Promise<boolean> {
+	const code = (error as NodeJS.ErrnoException).code;
+	if (process.platform !== "win32" || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) return false;
+	let stat: import("node:fs").Stats;
+	try {
+		stat = await fs.promises.stat(file);
+	} catch (statError) {
+		// No target yet (the sync twin's throwIfNoEntry:false reading): the
+		// handle is on the temp file. Any other failure: report the rename
+		// error itself rather than guessing.
+		return (statError as NodeJS.ErrnoException).code === "ENOENT";
+	}
+	return stat.isFile() && (stat.mode & 0o200) !== 0;
 }

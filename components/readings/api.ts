@@ -59,6 +59,9 @@ export async function startPractice(title: string, picks: ReadingProposition[]):
 	if (picks.length === 0) return null;
 	const prompt = `Practice what “${title}” covers.`;
 	try {
+		// Intentionally NOT getSwrJson("chats", …): this POST creates the
+		// practice session and reads its new id; the cached "chats" GET is
+		// the list payload ({chats}), which would never create anything.
 		const res = await fetch("/api/chats", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },

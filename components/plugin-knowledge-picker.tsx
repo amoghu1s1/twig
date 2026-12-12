@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, 
 import { createPortal } from "react-dom";
 import { storedPropositionNodes, type GraphSnapshot, type PluginKnowledgePickerProps } from "@/src/core";
 import { ChainTableOverlay } from "@/components/chain-table";
+import { getSwrJson } from "@/components/swr-cache";
 import { NodePickerControl } from "@/components/composer-actions";
 import { HostDialog } from "@/components/host-dialog";
 import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, useOptionalInteractionLayers, type InteractionLayer, type OpeningLease } from "@/components/interaction-layers";
@@ -75,13 +76,16 @@ export function PluginKnowledgePicker({ value, onChange, disabled, signal, onErr
 	const waitingForRetirement = useRef(false);
 	const graphCache = useRef<GraphSnapshot | null>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
-	const pending = useRef<AbortController | null>(null);
+	// SWR has no AbortSignal: the pending slot is a generation token — clearing
+	// or replacing it revokes the load exactly where the old AbortController
+	// did (close/revoke/dispose), and every completion re-checks identity.
+	const pending = useRef<object | null>(null);
 	const alive = useRef(false);
 	const latest = useRef({ onChange, disabled, onError });
 	latest.current = { onChange, disabled, onError };
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
 	const [open, setOpen] = useState(false);
-	const cancelLoad = () => { pending.current?.abort(); pending.current = null; };
+	const cancelLoad = () => { pending.current = null; };
 	const close = useCallback(() => {
 		cancelLoad();
 		detachOriginAbort.current?.(); detachOriginAbort.current = null;
@@ -161,17 +165,20 @@ export function PluginKnowledgePicker({ value, onChange, disabled, signal, onErr
 		detachOriginAbort.current = () => source.route?.signal.removeEventListener("abort", abortOrigin);
 		lease.current = owner;
 		if (graphCache.current) { promote(); return; }
-		const request = new AbortController();
+		const request: object = {};
 		pending.current = request;
 		void (async () => {
 			try {
-				const response = await fetch("/api/graph", { signal: request.signal });
-				if (!response.ok) throw new Error("Could not read knowledge graph.");
-				const graph = await response.json() as GraphSnapshot;
-				if (!alive.current || signal.aborted || request.signal.aborted || pending.current !== request || latest.current.disabled || !owner.owns()) return;
+				// FULL graph: ChainTableOverlay consumes storedPropositionNodes
+				// (statement/aliases/provenance) + chains/sessions/fileSources —
+				// neither slim projection covers it. The generation token above
+				// replaces the dropped AbortSignal: a revoked load's late
+				// response/error is ignored identically (never promotes).
+				const graph = await getSwrJson<GraphSnapshot>("graph", "/api/graph");
+				if (!alive.current || signal.aborted || pending.current !== request || latest.current.disabled || !owner.owns()) return;
 				graphCache.current = graph; setSnapshot(graph); promote();
 			} catch (error) {
-				if (alive.current && !signal.aborted && !request.signal.aborted && pending.current === request && owner.owns()) {
+				if (alive.current && !signal.aborted && pending.current === request && owner.owns()) {
 					close(); latest.current.onError(error);
 				}
 			} finally { if (pending.current === request) pending.current = null; }

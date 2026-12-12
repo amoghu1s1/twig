@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import { LEDGER_FILES, POSITIONS_FILE } from "../../config.ts";
-import type { GraphSnapshot } from "../core/contracts.ts";
+import { storedPropositionNodes, type GraphSnapshot } from "../core/contracts.ts";
 import type { GraphCostSummary } from "../core/cost-summary.ts";
 import { graphCostSummary } from "../core/cost-summary.ts";
 import { graphSnapshot } from "../core/graph.ts";
@@ -38,6 +38,10 @@ interface GraphViewCacheEntry {
 	revision: number;
 	view: GraphSnapshot;
 	body: string | null;
+	counts: GraphCounts | null;
+	countsBody: string | null;
+	names: GraphNodeName[] | null;
+	namesBody: string | null;
 }
 
 let viewCache: GraphViewCacheEntry | null = null;
@@ -81,7 +85,7 @@ function currentGraphView(): GraphViewCacheEntry {
 	if (viewCache !== null && viewCache.revision === revision) return viewCache;
 	const organization = stores.sourceOrganizationStore.read();
 	const names = Object.fromEntries(Object.entries(organization.placements).flatMap(([id, p]) => p.name === undefined ? [] : [[id, p.name]]));
-	viewCache = { revision, view: graphSnapshot(stores, names), body: null };
+	viewCache = { revision, view: graphSnapshot(stores, names), body: null, counts: null, countsBody: null, names: null, namesBody: null };
 	return viewCache;
 }
 
@@ -103,6 +107,59 @@ export function graphView(): GraphSnapshot {
 export function graphViewBody(): string {
 	const cache = currentGraphView();
 	return (cache.body ??= JSON.stringify(cache.view));
+}
+
+/** The slim count surface (GET /api/graph?fields=counts): the home summary's
+ *  numbers without the snapshot. Derivations match MinimalHome's exactly —
+ *  propositions are the STORED propositions (not the canvas image with its
+ *  derived implication nodes), chains are the stored chains, sessions are
+ *  the chats that touched the graph, and importedNotes are the imported
+ *  notes files that touched it (`fileSources`, the snapshot field
+ *  MinimalHome counts). Computed once per revision from the memoized view
+ *  and shared read-only, like the view itself. */
+export interface GraphCounts {
+	propositions: number;
+	chains: number;
+	importedNotes: number;
+	sessions: number;
+}
+
+export function graphCounts(): GraphCounts {
+	const cache = currentGraphView();
+	return (cache.counts ??= {
+		propositions: storedPropositionNodes(cache.view.nodes).length,
+		chains: cache.view.chains.length,
+		importedNotes: Object.keys(cache.view.fileSources).length,
+		sessions: Object.keys(cache.view.sessions).length,
+	});
+}
+
+/** The counts pre-serialized — the `?fields=counts` wire body. */
+export function graphCountsBody(): string {
+	const cache = currentGraphView();
+	return (cache.countsBody ??= JSON.stringify(graphCounts()));
+}
+
+/** One slim name row (GET /api/graph?fields=names). */
+export interface GraphNodeName {
+	id: string;
+	name: string;
+}
+
+/** The slim names surface: id+name for STORED propositions only — the same
+ *  stored-only semantics the former `propositions` field and the
+ *  nodeNameMap/palette consumers always had (derived implication nodes are
+ *  canvas geometry, never names a picker shows). Memoized per revision on
+ *  the view cache entry and shared read-only. */
+export function graphNodeNames(): GraphNodeName[] {
+	const cache = currentGraphView();
+	return (cache.names ??= storedPropositionNodes(cache.view.nodes).map((node) => ({ id: node.id, name: node.name })));
+}
+
+/** The names pre-serialized — the `?fields=names` wire body. */
+export function graphNodeNamesBody(): string {
+	const cache = currentGraphView();
+	return (cache.namesBody ??= JSON.stringify({ nodes: graphNodeNames() }));
 }
 
 /** The graph view's cost surface (GET /api/graph/costs — the 2026-09 cost

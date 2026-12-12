@@ -514,3 +514,190 @@ describe("reviewPayload (GET /api/review)", () => {
 		assert.deepEqual(payload.due.map((i) => [i.id, i.verifying, i.lapses]), [["n_a", true, 0]]);
 	});
 });
+
+describe("reviewPayload per-chat events cache (Part 3.2-review)", () => {
+	const node = (id: string, name: string): GraphNode => ({
+		id,
+		name,
+		statement: `statement of ${name}`,
+		aliases: [],
+		createdAt: "2026-01-01T00:00:00.000Z",
+		provenance: [],
+	});
+
+	const solvedAt = (id: string, target: string, at: number): LhMessage[] => [
+		...pose(`p_${id}`, [target], at),
+		...conclude(`c_${id}`, { outcome: "solved", rung: null }, at + 10),
+	];
+
+	interface StampedSession {
+		id: string;
+		messages: LhMessage[];
+		updatedAt: string;
+		messageCount: number;
+	}
+
+	/** Counting fake deps: `getChat` calls are tallied per id; summaries carry
+	 *  the real stamp fields (updatedAt/messageCount) the cache keys on. The
+	 *  session list is read live from the closure so a test can mutate it
+	 *  (new messages, bumped stamps, removals) between payload calls. */
+	function stampedDeps(sessions: StampedSession[], nodes: GraphNode[]) {
+		const getChatCalls = new Map<string, number>();
+		const deps: ReviewDeps = {
+			chatStore: {
+				listChats: () =>
+					sessions.map(
+						(s) =>
+							({
+								id: s.id,
+								kind: "practice",
+								updatedAt: s.updatedAt,
+								messageCount: s.messageCount,
+								phase: "teach",
+								pendingQuestion: false,
+								pendingProblem: false,
+							}) as ChatSummary,
+					),
+				getChat: (id) => {
+					getChatCalls.set(id, (getChatCalls.get(id) ?? 0) + 1);
+					const s = sessions.find((x) => x.id === id);
+					return s ? ({ id, messages: s.messages, kind: "practice" } as ChatRecord) : null;
+				},
+			},
+			graphStore: { readNodes: () => nodes, readChains: () => [] },
+		};
+		return { deps, callsFor: (id: string) => getChatCalls.get(id) ?? 0 };
+	}
+
+	const NOW = T0 + 90 * DAY;
+
+	it("a warm call serves the cache: getChat is not called again and the payload is deep-equal", () => {
+		const session: StampedSession = {
+			id: "cache-warm-1",
+			messages: [...solvedAt("a", "n_a", T0), ...solvedAt("b", "n_b", T0 + 30 * DAY)],
+			updatedAt: "2026-01-02T00:00:00.000Z",
+			messageCount: 4,
+		};
+		const { deps, callsFor } = stampedDeps([session], [node("n_a", "Alpha"), node("n_b", "Beta")]);
+
+		const cold = reviewPayload(deps, NOW);
+		assert.equal(callsFor("cache-warm-1"), 1, "cold call reads the record once");
+		const warm = reviewPayload(deps, NOW);
+		assert.equal(callsFor("cache-warm-1"), 1, "warm call makes NO getChat call — events served from cache");
+		assert.deepEqual(warm, cold);
+	});
+
+	it("the cached payload is byte-identical to the uncached derivation over the same data", () => {
+		const session: StampedSession = {
+			id: "cache-bytes-1",
+			messages: [...solvedAt("a", "n_a", T0), ...solvedAt("b", "n_a", T0 + 3 * DAY)],
+			updatedAt: "2026-01-02T00:00:00.000Z",
+			messageCount: 4,
+		};
+		const nodes = [node("n_a", "Alpha")];
+		const { deps } = stampedDeps([session], nodes);
+		reviewPayload(deps, NOW); // warm the cache
+		const cached = reviewPayload(deps, NOW);
+
+		// The pre-cache derivation: summaries without stamp fields are
+		// uncacheable, so this fake always runs the extract-per-call path.
+		const uncachedDeps: ReviewDeps = {
+			chatStore: {
+				listChats: () => [{ id: "cache-bytes-1", kind: "practice" } as ChatSummary],
+				getChat: () => ({ id: "cache-bytes-1", messages: session.messages, kind: "practice" } as ChatRecord),
+			},
+			graphStore: { readNodes: () => nodes, readChains: () => [] },
+		};
+		assert.deepEqual(cached, reviewPayload(uncachedDeps, NOW));
+		assert.equal(cached.due[0]!.reps, 2, "both sessions' events folded together");
+	});
+
+	it("a stamp change (updatedAt + messageCount) refetches and the new events land", () => {
+		const session: StampedSession = {
+			id: "cache-stamp-1",
+			messages: solvedAt("a", "n_a", T0),
+			updatedAt: "2026-01-02T00:00:00.000Z",
+			messageCount: 2,
+		};
+		const { deps, callsFor } = stampedDeps([session], [node("n_a", "Alpha")]);
+		const first = reviewPayload(deps, NOW);
+		assert.equal(first.due[0]!.reps, 1);
+
+		// A new practice turn lands: more messages, bumped updatedAt (the
+		// saveMessages stamp), same cache id.
+		session.messages = [...session.messages, ...solvedAt("b", "n_a", T0 + 3 * DAY)];
+		session.updatedAt = "2026-01-05T00:00:00.000Z";
+		session.messageCount = session.messages.length;
+		const second = reviewPayload(deps, NOW);
+		assert.equal(callsFor("cache-stamp-1"), 2, "changed stamp re-reads the record");
+		assert.equal(second.due[0]!.reps, 2, "the new event is folded in");
+
+		// messageCount alone changing (same updatedAt) also invalidates.
+		session.messageCount = 99;
+		reviewPayload(deps, NOW);
+		assert.equal(callsFor("cache-stamp-1"), 3, "messageCount-only stamp change re-reads");
+	});
+
+	it("summaries without stamp fields are never cached (getChat on every call)", () => {
+		let calls = 0;
+		const deps: ReviewDeps = {
+			chatStore: {
+				listChats: () => [{ id: "cache-nostamp-1", kind: "practice" } as ChatSummary],
+				getChat: (id) => {
+					calls++;
+					return { id, messages: solvedAt("a", "n_a", T0), kind: "practice" } as ChatRecord;
+				},
+			},
+			graphStore: { readNodes: () => [node("n_a", "Alpha")], readChains: () => [] },
+		};
+		reviewPayload(deps, NOW);
+		reviewPayload(deps, NOW);
+		assert.equal(calls, 2, "no stamp ⇒ no cache ⇒ record read per call, never stale");
+	});
+
+	it("the fold memo stays fresh: a renamed node shows fresh per call, a removed node refolds out", () => {
+		const session: StampedSession = {
+			id: "cache-foldmemo-1",
+			messages: [...solvedAt("a", "n_a", T0), ...solvedAt("b", "n_b", T0)],
+			updatedAt: "2026-01-02T00:00:00.000Z",
+			messageCount: 4,
+		};
+		const nodes = [node("n_a", "Alpha"), node("n_b", "Beta")];
+		const { deps, callsFor } = stampedDeps([session], nodes);
+		const first = reviewPayload(deps, NOW);
+		assert.deepEqual(first.due.map((i) => i.name).sort(), ["Alpha", "Beta"]);
+
+		// Same stamps, same live ids — but the projection must read the
+		// CURRENT graph (a memo hit may serve the fold, never the names).
+		nodes[0] = node("n_a", "Alpha Prime");
+		const renamed = reviewPayload(deps, NOW);
+		assert.equal(callsFor("cache-foldmemo-1"), 1, "events still served from cache");
+		assert.ok(renamed.due.some((i) => i.name === "Alpha Prime"), "node rename is visible immediately");
+
+		// Removing a node changes the live set ⇒ the fold must re-run
+		// without it, even though every practice stamp is unchanged.
+		nodes.splice(1, 1);
+		const shrunk = reviewPayload(deps, NOW);
+		assert.deepEqual(shrunk.due.map((i) => i.id), ["n_a"], "deleted proposition drops out of the fold");
+		assert.deepEqual(shrunk.upcoming, []);
+	});
+
+	it("a chat that leaves the practice listing is pruned (re-adding it refetches)", () => {
+		const session: StampedSession = {
+			id: "cache-prune-1",
+			messages: solvedAt("a", "n_a", T0),
+			updatedAt: "2026-01-02T00:00:00.000Z",
+			messageCount: 2,
+		};
+		const sessions = [session];
+		const { deps, callsFor } = stampedDeps(sessions, [node("n_a", "Alpha")]);
+		reviewPayload(deps, NOW);
+		assert.equal(callsFor("cache-prune-1"), 1);
+
+		sessions.length = 0; // chat deleted / no longer practice
+		assert.deepEqual(reviewPayload(deps, NOW).due, []);
+		sessions.push(session); // same id, same stamp — but pruned above
+		reviewPayload(deps, NOW);
+		assert.equal(callsFor("cache-prune-1"), 2, "pruned entries are re-extracted, not resurrected");
+	});
+});

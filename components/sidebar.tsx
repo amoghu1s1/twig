@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useId, createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
@@ -35,6 +35,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { fuzzyScore } from "@/src/core";
 import { useServerEvent, useServerResync } from "@/components/server-events";
+import { getSwrJson, invalidateSwr } from "@/components/swr-cache";
 import type { ChatListItem } from "@/src/core";
 import { kbdEventForAction } from "@/src/core";
 import { notifySettingsSaved } from "@/components/settings-signal";
@@ -326,7 +327,7 @@ function sessionMeta(chat: ChatListItem): string {
  * state-aware meta. Exported for render tests — pure function of the
  * list item.
  */
-export function SessionRow({
+export const SessionRow = memo(function SessionRow({
 	chat,
 	active,
 	pinned = false,
@@ -339,18 +340,18 @@ export function SessionRow({
 	active: boolean;
 	pinned?: boolean;
 	tags?: readonly string[];
-	onOpen: () => void;
+	onOpen: (id: string) => void;
 	/** Keyboard-cycle highlight (shortcut wave A: Alt+↑/↓ + Alt+Enter) —
 	 *  visually distinct from the active session, which stays filled. */
 	kbdSelected?: boolean;
 	/** Right-click opens the context menu (wave 6: Rename / Delete). */
-	onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+	onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>, chat: ChatListItem) => void;
 }) {
 	return (
 		<button
 			type="button"
-			onClick={onOpen}
-			onContextMenu={onContextMenu}
+			onClick={() => onOpen(chat.id)}
+			onContextMenu={onContextMenu ? (e) => onContextMenu(e, chat) : undefined}
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
 			className={cn(
 				"relative mb-0.5 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-accent",
@@ -413,7 +414,7 @@ export function SessionRow({
 			)}
 		</button>
 	);
-}
+});
 
 /** The inline-rename row (wave 6): same geometry as SessionRow, but the
  *  title line becomes a text input — select-all on entry (the click means
@@ -649,6 +650,12 @@ export function SessionsSidebar() {
 	const interactions = useInteractionLayers();
 	const { open, toggle } = useSidebar();
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
+	/* Lowercased-title haystack per chat id, built once per fetch in
+	   refresh() (and patched on lh:chat-renamed) so per-keystroke scoring
+	   never re-lowercases 522 titles. fuzzyScore lowercases its fields
+	   internally anyway, so scoring against the pre-lowered title is
+	   identical — it just skips the repeated allocation. */
+	const [titleHaystackById, setTitleHaystackById] = useState<Map<string, string>>(() => new Map());
 	const [query, setQuery] = useState("");
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
 	const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -745,9 +752,12 @@ export function SessionsSidebar() {
 
 	/* FUZZY (owner round 8, 2026-10-05): subsequence match ranked by
 	 * fuzzyScore — prefix beats word-boundary beats scattered. Empty query
-	 * keeps pinned sessions first, then natural recency order. */
+	 * keeps pinned sessions first, then natural recency order. The query
+	 * is DEFERRED (Part 6.1): typing echoes urgently while the 522-row
+	 * scoring/filtering lands in the deferred render. */
+	const deferredQuery = useDeferredValue(query);
 	const shown = useMemo(() => {
-		const q = query.trim();
+		const q = deferredQuery.trim();
 		let list = kindFilteredChats;
 		if (list && selectedTag !== null) {
 			const targetLower = selectedTag.toLowerCase();
@@ -765,11 +775,11 @@ export function SessionsSidebar() {
 			return pinned.length > 0 ? [...pinned, ...unpinned] : list;
 		}
 		return list
-			.map((c) => ({ c, score: fuzzyScore(q, c.title, ...(sessionTags[c.id] ?? [])) }))
+			.map((c) => ({ c, score: fuzzyScore(q, titleHaystackById.get(c.id) ?? c.title, ...(sessionTags[c.id] ?? [])) }))
 			.filter((r): r is { c: (typeof list)[number]; score: number } => r.score !== null)
 			.sort((a, b) => b.score - a.score)
 			.map((r) => r.c);
-	}, [kindFilteredChats, query, selectedTag, pinnedIds, sessionTags]);
+	}, [kindFilteredChats, deferredQuery, selectedTag, pinnedIds, sessionTags, titleHaystackById]);
 
 	const refreshInFlightRef = useRef(false);
 	const refresh = useCallback(async () => {
@@ -779,9 +789,18 @@ export function SessionsSidebar() {
 		if (refreshInFlightRef.current) return;
 		refreshInFlightRef.current = true;
 		try {
-			const res = await fetch("/api/chats", { cache: "no-store" });
-			const d = (await res.json()) as { chats: ChatListItem[] };
+			// SWR (Part 5/6.1): refresh keeps its always-fresh meaning, so it
+			// invalidates the shared "chats" entry first (fencing any stale
+			// cache/in-flight; mounted hook readers refetch once and join),
+			// then reads through getSwrJson, which dedupes onto that fetch
+			// and re-caches for hook consumers. getSwrJson alone would serve
+			// the cache without fetching and strand this list stale whenever
+			// the sidebar is the only consumer. Tags/pins are NOT part of
+			// this fetch — they merge at render from their own state.
+			invalidateSwr("chats");
+			const d = await getSwrJson<{ chats: ChatListItem[] }>("chats", "/api/chats");
 			setChats(d.chats);
+			setTitleHaystackById(new Map(d.chats.map((c) => [c.id, c.title.toLowerCase()])));
 		} catch {
 			// a transient failure keeps the last snapshot
 			setChats((prev) => prev ?? []);
@@ -797,6 +816,14 @@ export function SessionsSidebar() {
 		const onRenamed = (e: Event) => {
 			const { id, title } = (e as CustomEvent<{ id: string; title: string }>).detail;
 			setChats((prev) => (prev ? prev.map((c) => (c.id === id ? { ...c, title } : c)) : prev));
+			// Keep the search haystack in step with the patched title.
+			const lower = title.toLowerCase();
+			setTitleHaystackById((prev) => {
+				if (prev.get(id) === lower) return prev;
+				const next = new Map(prev);
+				next.set(id, lower);
+				return next;
+			});
 		};
 		window.addEventListener("lh:chat-renamed", onRenamed);
 		return () => window.removeEventListener("lh:chat-renamed", onRenamed);
@@ -891,11 +918,19 @@ export function SessionsSidebar() {
 	const [taggingChat, setTaggingChat] = useState<ChatListItem | null>(null);
 	const [deleting, setDeleting] = useState<ChatListItem | null>(null);
 
-	const openContext = (e: React.MouseEvent<HTMLButtonElement>, chat: ChatListItem) => {
+	/* Stable row handlers (Part 6.1): SessionRow is memo'd, so its
+	   callbacks must not be recreated per row/render. Both take the
+	   identity explicitly — (id) / (e, chat) — and read only setters/refs. */
+	const openSession = useCallback((id: string) => {
+		setKbdIndex(null);
+		router.push(`/chat/${id}`);
+	}, [router]);
+
+	const openContext = useCallback((e: React.MouseEvent<HTMLButtonElement>, chat: ChatListItem) => {
 		e.preventDefault(); // suppress the native menu
 		ctxAnchorRef.current = e.currentTarget;
 		setCtxChatId(chat.id);
-	};
+	}, []);
 
 	// The menu contract (agent-section's): any pointerdown outside the menu
 	// or its row closes it; Esc is CLAIMED so it never also aborts a turn
@@ -971,11 +1006,13 @@ export function SessionsSidebar() {
 	}, [open, toggle, interactions]);
 
 	// Keep the kbd-selected row in view (the rows are the container's only
-	// buttons, so the index matches).
+	// buttons, so the index matches). `open` rides the deps because the
+	// list body only mounts while open (Part 6.1 mount gate) — reopening
+	// re-runs this so a preserved walk selection scrolls back into view.
 	useEffect(() => {
-		if (kbdIndex === null) return;
+		if (!open || kbdIndex === null) return;
 		listRef.current?.querySelectorAll("button")[kbdIndex]?.scrollIntoView({ block: "nearest" });
-	}, [kbdIndex]);
+	}, [kbdIndex, open]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -1234,17 +1271,25 @@ export function SessionsSidebar() {
 					</div>
 				)}
 
+				{/* Mount gate (Part 6.1): the session list body — potentially
+				    hundreds of rows — mounts ONLY while open; closed, the
+				    aside is a w-0 box and rows cost nothing. Header, search,
+				    filters, activity and settings stay mounted as before,
+				    and the dialogs/menu below stay outside the gate so an
+				    open dialog survives a close. Reopening re-renders from
+				    the retained snapshot and the open effect refetches. */}
+				{open && (
 				<div ref={listRef} className="flex-1 overflow-y-auto p-2">
 					{shown === null ? (
 						<div className="px-2 py-4 text-xs text-muted-foreground">Loading…</div>
 					) : shown.length === 0 ? (
 						<div className="px-2 py-4 text-xs text-muted-foreground">
-							{query.trim() || selectedTag ? "No sessions match." : "No sessions yet."}
+							{deferredQuery.trim() || selectedTag ? "No sessions match." : "No sessions yet."}
 						</div>
 					) : (
 						shown.map((c, i) => {
 							const isPinned = pinnedIds.has(c.id);
-							const searching = query.trim() !== "";
+							const searching = deferredQuery.trim() !== "";
 							const showPinnedHeading = !searching && i === 0 && isPinned;
 							const prevPinned = i > 0 && pinnedIds.has(shown[i - 1]!.id);
 							const showRecentHeading = !searching && !isPinned && i > 0 && prevPinned;
@@ -1273,11 +1318,8 @@ export function SessionsSidebar() {
 											pinned={isPinned}
 											tags={sessionTags[c.id]}
 											kbdSelected={i === kbdIndex}
-											onOpen={() => {
-												setKbdIndex(null);
-												router.push(`/chat/${c.id}`);
-											}}
-											onContextMenu={(e) => openContext(e, c)}
+											onOpen={openSession}
+											onContextMenu={openContext}
 										/>
 									)}
 								</div>
@@ -1285,6 +1327,7 @@ export function SessionsSidebar() {
 						})
 					)}
 				</div>
+				)}
 
 					{/* Background agents (owner, sidebar round): the section is
 					    ALWAYS here — empty means empty (the header sits alone); it
