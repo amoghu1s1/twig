@@ -194,26 +194,35 @@ export type ReasoningContentProps = ComponentProps<
   typeof CollapsibleContent
 > & {
   children: string;
+  isStreaming?: boolean;
 };
 
 // Shares message.tsx's Streamdown config (math delimiters, dark mermaid,
 // remark-breaks) — reasoning renders the same contract as message text.
 
 export const ReasoningContent = memo(
-  ({ className, children, ...props }: ReasoningContentProps) => (
-    <CollapsibleContent
-      className={cn(
-        "mt-4 text-sm",
-        "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-muted-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in",
-        className
-      )}
-      {...props}
-    >
-      <Streamdown components={mdComponents} plugins={streamdownPlugins} rehypePlugins={streamdownRehypePlugins} remend={streamdownRemend}>
-        {transformMathDelimiters(children)}
-      </Streamdown>
-    </CollapsibleContent>
-  )
+  ({ className, children, isStreaming: isStreamingProp, ...props }: ReasoningContentProps) => {
+    const reasoningContext = useContext(ReasoningContext);
+    const isStreaming = isStreamingProp ?? reasoningContext?.isStreaming ?? false;
+    return (
+      <CollapsibleContent
+        className={cn(
+          "mt-4 text-sm",
+          "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-muted-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in",
+          className
+        )}
+        {...props}
+      >
+        {isStreaming ? (
+          <div className="whitespace-pre-wrap">{children}</div>
+        ) : (
+          <Streamdown components={mdComponents} plugins={streamdownPlugins} rehypePlugins={streamdownRehypePlugins} remend={streamdownRemend}>
+            {transformMathDelimiters(children)}
+          </Streamdown>
+        )}
+      </CollapsibleContent>
+    );
+  }
 );
 
 Reasoning.displayName = "Reasoning";

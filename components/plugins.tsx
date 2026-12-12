@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { SERVER_EVENT_TYPES, type PluginFrontendModule, type ServerEvent } from "@/src/core";
 import { useNotifyHub } from "@/components/server-events";
@@ -107,7 +107,8 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
 		return () => { for (const off of offs) off(); };
 	}, [hub, manager]);
 	const snapshot = useSyncExternalStore(manager?.subscribe ?? emptySubscribe, manager?.getSnapshot ?? emptySnapshot, emptySnapshot);
-	return <PluginsContext.Provider value={{ manager, snapshot, uiStore }}>{children}</PluginsContext.Provider>;
+	const value = useMemo(() => ({ manager, snapshot, uiStore }), [manager, snapshot, uiStore]);
+	return <PluginsContext.Provider value={value}>{children}</PluginsContext.Provider>;
 }
 
 /** Missing-provider fallback is intentional: existing sidebar render tests and

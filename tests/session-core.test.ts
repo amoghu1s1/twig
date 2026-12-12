@@ -2257,3 +2257,83 @@ describe("SessionModel.steer: the 409 settle-race fallback honours an edit made 
 		assert.deepEqual(plainSends().map((c) => (c.body as { input: { text: string } }).input.text), ["original words"]);
 	});
 });
+
+// ─── frame-coalesced notifications (Part 1.2: the streaming render path) ────
+
+describe("frame-coalesced model notifications", () => {
+	/** Node has no requestAnimationFrame: the fallback frame is one microtask. */
+	const nextFrame = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+
+	it("N rapid message_updates produce at most ONE notification per frame", async () => {
+		const m = model();
+		let notifications = 0;
+		m.onChange = () => { notifications++; };
+		m.applyWireEvent({ type: "message_start", message: { role: "assistant", content: [] } });
+		assert.equal(notifications, 1, "message_start is urgent — the card exists before its updates");
+		for (const text of ["Hel", "Hello", "Hello wor", "Hello world"]) {
+			m.applyWireEvent(partial([{ type: "text", text }]));
+		}
+		assert.equal(notifications, 1, "updates queue one frame instead of notifying per chunk");
+		assert.equal(
+			m.getState().messages.at(-1)!.parts.at(-1)!.text,
+			"Hello world",
+			"state applies synchronously even though the notification waits",
+		);
+		await nextFrame();
+		assert.equal(notifications, 2, "the whole burst coalesces into one notification");
+	});
+
+	it("message_end flushes urgently and cancels the queued frame", async () => {
+		const m = model();
+		let notifications = 0;
+		m.onChange = () => { notifications++; };
+		m.applyWireEvent({ type: "message_start", message: { role: "assistant", content: [] } });
+		m.applyWireEvent(partial([{ type: "text", text: "hi" }]));
+		assert.equal(notifications, 1);
+		m.applyWireEvent({
+			type: "message_end",
+			message: { role: "assistant", content: [{ type: "text", text: "hi" }], stopReason: "stop" },
+		});
+		assert.equal(notifications, 2, "message_end delivers synchronously (the settle never waits a frame)");
+		await nextFrame();
+		assert.equal(notifications, 2, "the superseded frame never notifies twice");
+	});
+
+	it("tool_execution_end and turn_end flush urgently too", () => {
+		const m = model();
+		let notifications = 0;
+		m.onChange = () => { notifications++; };
+		m.applyWireEvent({
+			type: "tool_execution_end",
+			toolCallId: "c1",
+			toolName: "quiz",
+			isError: false,
+			result: { content: [{ type: "text", text: "ok" }], details: null },
+		});
+		assert.equal(notifications, 1);
+		m.applyWireEvent({ type: "turn_end", message: { role: "assistant", content: [] }, toolResults: [] });
+		assert.equal(notifications, 2);
+	});
+
+	it("does not re-copy or re-walk the canonical base across tail-only updates", () => {
+		const m = model({ initialMessages: [userText("u1", "topic"), assistantMsg("a1", "settled")] });
+		const canonical = m.getState().canonicalMessages;
+		m.applyWireEvent({ type: "message_start", message: { role: "assistant", content: [] } });
+		for (const text of ["a", "ab", "abc"]) m.applyWireEvent(partial([{ type: "text", text }]));
+		const state = m.getState();
+		assert.equal(state.canonicalMessages, canonical, "base identity survives every tail-only mutation");
+		assert.equal(state.nativeMessages[0], canonical[0], "settled messages keep their identity");
+	});
+
+	it("stop() cancels the queued frame: teardown never notifies late", async () => {
+		const m = model();
+		let notifications = 0;
+		m.onChange = () => { notifications++; };
+		m.applyWireEvent(partial([{ type: "text", text: "partial" }]));
+		assert.equal(notifications, 0);
+		m.stop(); // the ready flip is immediate and flushes the pending change once
+		assert.equal(notifications, 1);
+		await nextFrame();
+		assert.equal(notifications, 1, "no stale frame after teardown");
+	});
+});

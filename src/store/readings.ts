@@ -25,22 +25,48 @@ function readingsDir(): string {
 	return path.join(PATHS.data, "readings");
 }
 
+const MAX_READING_RECORD_LRU = 16;
+
+interface ReadingCacheEntry {
+	mtimeMs: number;
+	size: number;
+	record: ReadingRecord;
+}
+
+type LhReadingCacheGlobal = {
+	__lhReadingCacheByDir?: Map<string, Map<string, ReadingCacheEntry>>;
+};
+
+function readingCacheFor(dir: string): Map<string, ReadingCacheEntry> {
+	const g = globalThis as typeof globalThis & LhReadingCacheGlobal;
+	const byDir = (g.__lhReadingCacheByDir ??= new Map());
+	let map = byDir.get(dir);
+	if (!map) {
+		map = new Map();
+		byDir.set(dir, map);
+	}
+	return map;
+}
+
+function setLruEntry(lru: Map<string, ReadingCacheEntry>, id: string, entry: ReadingCacheEntry): void {
+	if (lru.has(id)) {
+		lru.delete(id);
+	} else if (lru.size >= MAX_READING_RECORD_LRU) {
+		const oldest = lru.keys().next().value;
+		if (oldest !== undefined) lru.delete(oldest);
+	}
+	lru.set(id, entry);
+}
+
 function readingFile(id: string): string {
 	if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid reading id: ${id}`);
 	return path.join(readingsDir(), `${id}.json`);
 }
 
-function write(record: ReadingRecord): void {
-	fs.mkdirSync(readingsDir(), { recursive: true });
-	writeFileAtomicSync(readingFile(record.id), JSON.stringify({ ...record, version: CURRENT_READING_VERSION }, null, "\t"), {
-		allowInPlaceFallback: true,
-	});
-}
-
-function getReading(id: string): ReadingRecord | null {
+function readReadingFromDisk(id: string, file: string): ReadingRecord | null {
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(fs.readFileSync(readingFile(id), "utf-8"));
+		parsed = JSON.parse(fs.readFileSync(file, "utf-8"));
 	} catch {
 		return null;
 	}
@@ -53,6 +79,57 @@ function getReading(id: string): ReadingRecord | null {
 	const r = parsed as ReadingRecord;
 	if (typeof r.id !== "string" || typeof r.kind !== "string" || typeof r.status !== "string" || !r.anchor || !r.snapshot) return null;
 	return r;
+}
+
+function write(record: ReadingRecord): void {
+	const dir = readingsDir();
+	fs.mkdirSync(dir, { recursive: true });
+	const file = readingFile(record.id);
+	const saved = { ...record, version: CURRENT_READING_VERSION };
+	writeFileAtomicSync(file, JSON.stringify(saved, null, "\t"), {
+		allowInPlaceFallback: true,
+	});
+	const lru = readingCacheFor(dir);
+	try {
+		const stat = fs.statSync(file);
+		// Clone before caching: the caller keeps (and may mutate) `record` and
+		// its nested values; the cache must hold exactly the disk bytes' shape.
+		setLruEntry(lru, record.id, { mtimeMs: stat.mtimeMs, size: stat.size, record: structuredClone(saved) });
+	} catch {
+		lru.delete(record.id);
+	}
+}
+
+function getReading(id: string): ReadingRecord | null {
+	let file: string;
+	try {
+		file = readingFile(id);
+	} catch {
+		return null; // invalid id reads as absent, never throws (route params)
+	}
+	const dir = readingsDir();
+	const lru = readingCacheFor(dir);
+	let stat: fs.Stats;
+	try {
+		stat = fs.statSync(file);
+	} catch {
+		lru.delete(id);
+		return null;
+	}
+	const cached = lru.get(id);
+	if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+		// Promote to most-recently-used without mutating the cached record.
+		lru.delete(id);
+		lru.set(id, cached);
+		return structuredClone(cached.record);
+	}
+	const parsed = readReadingFromDisk(id, file);
+	if (!parsed) {
+		lru.delete(id);
+		return null;
+	}
+	setLruEntry(lru, id, { mtimeMs: stat.mtimeMs, size: stat.size, record: parsed });
+	return structuredClone(parsed);
 }
 
 function createReading(record: ReadingRecord): void {
@@ -89,12 +166,15 @@ function listReadings(): ReadingRecord[] {
 function deleteReading(id: string): boolean {
 	const record = getReading(id);
 	const file = readingFile(id);
+	const lru = readingCacheFor(readingsDir());
 	try {
 		fs.unlinkSync(file);
 	} catch {
+		lru.delete(id); // a racing/absent file must never serve a cached copy
 		return false;
 	}
 	removeLeftoverTemps(file);
+	lru.delete(id);
 	emit("readings-changed", record?.anchor.chatId ? { chatId: record.anchor.chatId } : {});
 	return true;
 }

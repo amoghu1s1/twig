@@ -416,11 +416,11 @@ MessageResponse.displayName = "MessageResponse";
  * (#111), which KaTeX renders as a row break plus a bare "frac". The
  * heal is parse-guarded and display-only; the saved text stays as written. */
 export function AssistantTextResponse({ children, ...props }: MessageResponseProps) {
-  return (
-    <MessageResponse {...props}>
-      {typeof children === "string" ? healOverescapedCommands(children) : children}
-    </MessageResponse>
+  const healed = useMemo(
+    () => (typeof children === "string" ? healOverescapedCommands(children) : children),
+    [children]
   );
+  return <MessageResponse {...props}>{healed}</MessageResponse>;
 }
 
 /** Recovery is a tool-text presentation concern, not a shape/answer-data
@@ -431,9 +431,13 @@ export function AssistantTextResponse({ children, ...props }: MessageResponsePro
  * repair. Under the default streaming mode a lone "[" in "(-∞, -2) ∪ [3, ∞)"
  * is completed into a link and shown as "3, ∞) [blocked]". */
 export function ToolContentResponse({ children, ...props }: MessageResponseProps) {
+  const repaired = useMemo(
+    () => (typeof children === "string" ? repairMathForDisplay(children) : children),
+    [children]
+  );
   return (
     <MessageResponse mode="static" {...props}>
-      {typeof children === "string" ? repairMathForDisplay(children) : children}
+      {repaired}
     </MessageResponse>
   );
 }

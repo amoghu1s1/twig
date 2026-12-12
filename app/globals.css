@@ -701,3 +701,4 @@ body {
 	outline: 1px solid var(--border);
 	border-radius: 0.25rem;
 }
+[data-turn-anchor] { content-visibility: auto; contain-intrinsic-size: auto 120px; }

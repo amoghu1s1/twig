@@ -317,6 +317,25 @@ describe("the mistakes service and routes", () => {
 		assert.equal((await stored()).find((r) => r.id === blocked.id)!.status, "ready");
 		server.analysisEngineOverride.current = undefined;
 	});
+
+	it("the store stat-caches reads: returned arrays are copies, external writes land", async () => {
+		const { readMistakes } = await import("../src/store/mistakes.ts");
+		const before = readMistakes();
+		assert.ok(before.length > 0, "earlier tests recorded mistakes");
+
+		// Callers sort/drop from the returned array (the list route sorts it):
+		// emptying the copy must not empty the cache.
+		const count = before.length;
+		before.length = 0;
+		assert.equal(readMistakes().length, count, "the returned array is a copy, not the cached one");
+
+		// An external write is detected via the mtime/size stamp.
+		const file = path.join(TMP_DATA, "mistakes.json");
+		const raw = JSON.parse(fs.readFileSync(file, "utf-8")) as { version: number; mistakes: MistakeRecord[] };
+		raw.mistakes.push({ ...raw.mistakes[0]!, id: "m_external", chatId: "c_external" });
+		fs.writeFileSync(file, JSON.stringify(raw, null, "\t"), "utf-8");
+		assert.ok(readMistakes().some((r) => r.id === "m_external"), "the external record appears");
+	});
 });
 
 describe("findMistakes predictions & graded code-exercises", () => {

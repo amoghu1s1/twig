@@ -13,6 +13,7 @@ import { QuestionDock } from "../components/question-dock.tsx";
 import { LatexGlyph } from "../components/latex-glyph.tsx";
 import { ProblemCard, ConcludeCard } from "../components/practice-cards.tsx";
 import { AssistantTextResponse, MessageResponse, ToolContentResponse } from "../components/ai-elements/message.tsx";
+import { transformMathDelimiters } from "../src/core/math-delims.ts";
 import {
 	repairMathForDisplay, healOverescapedCommands, restoreMathEscapes,
 	parseQuizInput, parseAskInput, parseExplainInput, activeProblemOf, projectView,
@@ -76,6 +77,43 @@ describe("repairMathForDisplay — the existing composition, unchanged", () => {
 		assert.equal(repairMathForDisplay(quadrupled), clean);
 		assert.equal(repairMathForDisplay(debris), `$${repairedDebris}$`);
 		assert.equal(repairMathForDisplay(matrix), `$$\n${repairedMatrix}\n$$`);
+	});
+});
+
+describe("Part 1.1 fast paths — identity for non-math text", () => {
+	it("pins identity for dollar-only prose, single- and multi-line", () => {
+		for (const value of [
+			"It costs $5 and $10 more at the market every weekday.",
+			"It costs $5 and $10 more at the market.\n\nThe $3 notebook stays near the register, and the total is $18.",
+			"It costs $5 and $10 more.\nThe $3 notebook stays here.\n",
+		]) {
+			assert.equal(transformMathDelimiters(value), value);
+			assert.equal(restoreMathEscapes(value), value);
+			assert.equal(repairMathForDisplay(value), value);
+		}
+	});
+
+	it("pins identity for non-math multi-line tool text", () => {
+		for (const value of [
+			"tool output line one\n\tindented detail\twith tabs\nline three with a C:\\\\path\\\\name and `inline code`\nlast line\n",
+			"First line of plain prose.\nSecond line follows here.\n\nA new paragraph with no symbols at all.\n",
+		]) {
+			assert.equal(transformMathDelimiters(value), value);
+			assert.equal(restoreMathEscapes(value), value);
+			assert.equal(repairMathForDisplay(value), value);
+		}
+	});
+
+	it("pins identity for code-fence content; fenced legacy delimiters are not transformed", () => {
+		for (const value of [
+			"```text\n\\(x^2\\) and \\[y\\]\n$x = \\$5$\n```",
+			"```text\n\\(x\nabla\\)\n\\n\\n\n```\n`" + String.raw`\n\n $60\% \(x\)` + "`",
+			"```tex\n" + doubled + "\n```",
+		]) {
+			assert.equal(transformMathDelimiters(value), value);
+			assert.equal(restoreMathEscapes(value), value);
+			assert.equal(repairMathForDisplay(value), value);
+		}
 	});
 });
 

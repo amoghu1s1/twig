@@ -285,10 +285,10 @@ function TranscriptMessageRowImpl({
 												   window. Live (c_) messages are not in the
 												   record yet — no asks. */
 												<SidePassage messageId={sourceId} partId={part.id} enabled={!sourceId.startsWith("c_")}>
-													<AssistantTextResponse BlockComponent={SideAskBlock}>{part.text}</AssistantTextResponse>
+													<AssistantTextResponse BlockComponent={SideAskBlock} isAnimating={isStreamingLastPart}>{part.text}</AssistantTextResponse>
 												</SidePassage>
 											) : (
-												<AssistantTextResponse>{part.text}</AssistantTextResponse>
+												<AssistantTextResponse isAnimating={isStreamingLastPart}>{part.text}</AssistantTextResponse>
 											)}
 										</div>
 									);

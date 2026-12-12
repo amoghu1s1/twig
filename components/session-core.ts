@@ -276,7 +276,9 @@ export interface SessionModelOptions extends SessionModelDeps {
 	initialMessages: LhMessage[];
 	/** Retained, memory-only server failure when reopening a session. */
 	initialError?: string;
-	/** Fires on every state change (the hook re-renders). */
+	/** Fires on state changes (the hook re-renders). Streaming
+	 *  message_update bursts coalesce to one call per frame; status/settle
+	 *  flips fire immediately. */
 	onChange?: () => void;
 	/** The reattach settled terminal (turn-settled): no turn running, the
 	 *  record is current — the caller refetches it. */
@@ -353,6 +355,11 @@ export class SessionModel {
 
 	private history?: { base: LhMessage[]; tail: LhMessage[]; messages: LhMessage[] };
 	private viewProjector = createIncrementalViewProjector();
+	/** Frame-coalesced notification: streaming message updates share one
+	 *  onChange per animation frame; transitions and settles flush at once. */
+	private notifyScheduled = false;
+	private notifyTicket = 0;
+	private notifyFrame: number | null = null;
 
 	constructor(opts: SessionModelOptions) {
 		this.chatId = opts.chatId;
@@ -381,7 +388,9 @@ export class SessionModel {
 	 * identities let all historical question readers share the same analysis. */
 	private nativeHistory(): LhMessage[] {
 		if (this.history?.base === this.base && this.history.tail === this.tail) return this.history.messages;
-		const messages = copyImmutableData([...this.base, ...this.tail]);
+		// An empty live tail IS the canonical record: share it instead of
+		// allocating/freezing a copy on every status-only frame.
+		const messages = this.tail.length === 0 ? this.base : copyImmutableData([...this.base, ...this.tail]);
 		this.history = { base: this.base, tail: this.tail, messages };
 		return messages;
 	}
@@ -421,13 +430,60 @@ export class SessionModel {
 		return this.statusValue;
 	}
 
-	/** Mutate model state + notify (the hook re-renders). */
-	private mutate(fn: () => void): void {
+	/** Mutate model state + notify the hook. Streaming `message_update`s are
+	 *  COALESCED (at most one onChange per frame); transitions and settles pass
+	 *  `urgent` so a card never lands a frame late relative to its successor. */
+	private mutate(fn: () => void, { urgent = false }: { urgent?: boolean } = {}): void {
+		const base = this.base;
+		const tail = this.tail;
 		fn();
 		// Streaming SDK partials and POST inputs remain caller-owned. Detach only
-		// new data, retaining already immutable settled messages and contracts.
-		this.base = copyImmutableData(this.base);
-		this.tail = copyImmutableData(this.tail);
+		// arrays this mutation actually replaced: an untouched base is already
+		// immutable, so re-walking it on every streaming chunk is pure cost.
+		if (this.base !== base) this.base = copyImmutableData(this.base);
+		if (this.tail !== tail) this.tail = copyImmutableData(this.tail);
+		if (urgent) this.flushNotify();
+		else this.scheduleNotify();
+	}
+
+	/** Queue at most one onChange for the current frame (rAF; microtask where
+	 *  the frame clock does not exist, e.g. tests/node). */
+	private scheduleNotify(): void {
+		if (this.notifyScheduled) return;
+		this.notifyScheduled = true;
+		const ticket = ++this.notifyTicket;
+		if (typeof globalThis.requestAnimationFrame === "function") {
+			this.notifyFrame = globalThis.requestAnimationFrame(() => this.runScheduledNotify(ticket));
+		} else {
+			queueMicrotask(() => this.runScheduledNotify(ticket));
+		}
+	}
+
+	private runScheduledNotify(ticket: number): void {
+		if (!this.notifyScheduled || this.notifyTicket !== ticket) return;
+		this.notifyScheduled = false;
+		this.notifyTicket++;
+		this.notifyFrame = null;
+		this.emitChange();
+	}
+
+	/** Deliver the pending change NOW (status/settle flips never wait a frame),
+	 *  cancelling the queued frame so one change never notifies twice. */
+	private flushNotify(): void {
+		this.cancelScheduledNotify();
+		this.emitChange();
+	}
+
+	private cancelScheduledNotify(): void {
+		this.notifyScheduled = false;
+		this.notifyTicket++;
+		if (this.notifyFrame !== null) {
+			if (typeof globalThis.cancelAnimationFrame === "function") globalThis.cancelAnimationFrame(this.notifyFrame);
+			this.notifyFrame = null;
+		}
+	}
+
+	private emitChange(): void {
 		this.onChange?.();
 	}
 
@@ -435,13 +491,13 @@ export class SessionModel {
 		if (status === "submitted") { this.liveFailureId = null; this.invalidateCanonicalReads(); }
 		this.statusValue = status;
 		this.readyRef = status === "ready" && this.reconciliationValue === "ready";
-		this.onChange?.();
+		this.flushNotify();
 	}
 
 	private setError(message: string | null): void {
 		this.errorValue = message === null ? null : { message };
 		if (message !== null) this.automaticContinuationBlocked = true;
-		this.onChange?.();
+		this.flushNotify();
 	}
 
 	private invalidateCanonicalReads(): void { this.canonicalEpoch++; }
@@ -506,7 +562,7 @@ export class SessionModel {
 		if (this.reconciliationTask && this.reconciliationOwner === this.consumeAbort && this.reconciliationConnectionGeneration === this.connectionGeneration) return this.reconciliationTask;
 		this.reconciliationValue = "syncing";
 		this.readyRef = false;
-		this.onChange?.();
+		this.flushNotify();
 		const owner = this.consumeAbort;
 		const connection = this.connectionGeneration;
 		const isCurrent = () => this.consumeAbort === owner && this.connectionGeneration === connection;
@@ -538,7 +594,7 @@ export class SessionModel {
 				return false;
 			} finally {
 				if (this.reconciliationTask === task) this.reconciliationTask = null;
-				if (isCurrent()) this.onChange?.();
+				if (isCurrent()) this.flushNotify();
 			}
 		})();
 		this.reconciliationTask = task;
@@ -654,7 +710,7 @@ export class SessionModel {
 						const idx = this.tail.findIndex((m) => m.id === mid);
 						this.tail =
 							idx === -1 ? [...this.tail, message as LhMessage] : this.tail.with(idx, message as LhMessage);
-					});
+					}, { urgent: true });
 					return true;
 				}
 				// pi streams AssistantMessages with NO id — the id exists only
@@ -685,12 +741,12 @@ export class SessionModel {
 					this.streamingIds.add(id);
 					this.mutate(() => {
 						this.tail = [...this.tail, withId];
-					});
+					}, { urgent: true });
 				} else {
 					this.mutate(() => {
 						const idx = this.tail.findIndex((m) => m.id === id);
 						this.tail = idx === -1 ? [...this.tail, withId] : this.tail.with(idx, withId);
-					});
+					}, { urgent: agent.type === "message_end" });
 				}
 				if (agent.type === "message_end") {
 					this.streamingMessageId = null; // slot done — next start mints fresh
@@ -711,7 +767,7 @@ export class SessionModel {
 						errorText: text,
 						...(result ? { result: { content: result.content, details: result.details, isError: agent.isError } } : {}),
 					});
-				});
+				}, { urgent: true });
 				return true; // the execution layer updated the tool part's card
 			}
 			case "turn_end": {
@@ -724,7 +780,7 @@ export class SessionModel {
 							(r) => ({ ...r, id: localId() }) as unknown as LhMessage,
 						),
 					];
-				});
+				}, { urgent: true });
 				return true;
 			}
 			default:
@@ -1112,7 +1168,7 @@ export class SessionModel {
 		this.invalidateCanonicalReads();
 		const id = `steer_${localId()}`;
 		this.steerQueueValue = [...this.steerQueueValue, { id, text: t }];
-		this.onChange?.();
+		this.flushNotify();
 		// The line is editable the moment it shows, but the server only knows
 		// the steer after this POST: editSteer waits on this ack so its PUT can
 		// never overtake the POST (issue #321). Settled true once accepted.
@@ -1120,7 +1176,7 @@ export class SessionModel {
 		this.steerAcks.set(id, new Promise<boolean>((resolve) => { acked = resolve; }));
 		const dropSteer = () => {
 			this.steerQueueValue = this.steerQueueValue.filter((s) => s.id !== id);
-			this.onChange?.();
+			this.flushNotify();
 			acked(false);
 		};
 		try {
@@ -1172,12 +1228,12 @@ export class SessionModel {
 				const at = Math.min(before.indexOf(current), now.length);
 				this.steerQueueValue = [...now.slice(0, at), current, ...now.slice(at)];
 			}
-			this.onChange?.();
+			this.flushNotify();
 		};
 		this.steerQueueValue = t
 			? before.map((s) => (s.id === id ? { id, text: t } : s))
 			: before.filter((s) => s.id !== id);
-		this.onChange?.();
+		this.flushNotify();
 		// Never overtake the steer's own POST: until the server has it there is
 		// nothing to edit. If that POST failed, its line is already gone — send
 		// nothing and do not resurrect it.
@@ -1276,7 +1332,7 @@ export class SessionModel {
 	private acceptRewind(text: string): string {
 		this.steerQueueValue = [];
 		this.automaticContinuationBlocked = true;
-		this.onChange?.();
+		this.flushNotify();
 		return text;
 	}
 

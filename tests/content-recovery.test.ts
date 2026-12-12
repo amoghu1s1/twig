@@ -119,6 +119,12 @@ test("escaped fenced code blocks recover with physical newlines and language tag
 	assert.equal(repairMathForDisplay(isolatedFence), expectedPython);
 	assert.equal(repairMathForDisplay(expectedPython), expectedPython);
 });
+test("literal document escapes in prose with no math starter still recover", () => {
+	// Part 1.1: the recoverDocumentLayout guard is absence of a literal
+	// \n escape, NOT absence of math starters — prose escapes recover too.
+	const source = math`First.\n\nSecond paragraph without any math at all.`;
+	assert.equal(repairMathForDisplay(source), "First.\n\nSecond paragraph without any math at all.");
+});
 test("recovery converges after one pass, including multiple debris characters", () => {
 	for (const source of ["$\forall x,\theta+\to$", math`First.\n\n$$\nJ=\\frac{1}{2}+60\\%\n$$`,
 		math`$\begin{pmatrix}a&b\\c&d\end{pmatrix}$`, "```text\n\\(\nabla\\)\n```", "$\nabla f$",

@@ -134,18 +134,26 @@ export function useDockHeight({
 		// Ignore already-queued deliveries after variant replacement or Activity
 		// cleanup: old observers must never retarget a newer height animation.
 		let active = true;
+		let frame: number | null = null;
 		const observedMeasure = () => { if (active) measure(); };
+		// Coalesce resize bursts into one measurement per frame; the frame
+		// callback re-reads geometry, so the final event is still measured.
+		const scheduleMeasure = () => {
+			if (frame !== null) return;
+			frame = requestAnimationFrame(() => { frame = null; observedMeasure(); });
+		};
 		const observer = new ResizeObserver(observedMeasure);
 		for (const el of [scrollRef.current, blockRef.current, viewportRef.current, bodyRef.current, contentRef.current]) {
 			if (el) observer.observe(el);
 		}
 		const question = expanded ? contentRef.current?.querySelector("[data-dock-scroll-area]") : null;
 		if (question) observer.observe(question);
-		window.addEventListener("resize", observedMeasure);
+		window.addEventListener("resize", scheduleMeasure);
 		return () => {
 			active = false;
 			observer.disconnect();
-			window.removeEventListener("resize", observedMeasure);
+			window.removeEventListener("resize", scheduleMeasure);
+			if (frame !== null) cancelAnimationFrame(frame);
 		};
 	}, [measure, mode, expanded, scrollRef, blockRef, viewportRef, bodyRef, contentRef]);
 }

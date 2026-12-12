@@ -495,4 +495,29 @@ describe("the reading store", () => {
 		assert.equal(readingStore.getReading(r.id), null);
 		assert.equal(readingStore.deleteReading(r.id), false);
 	});
+
+	it("stat-caches reads: mutation isolation, external edits, and delete invalidation", () => {
+		const record = queued();
+		readingStore.createReading(record);
+
+		// The returned record is caller-owned: mutating it must not poison the
+		// cache a later read serves.
+		const fetched = readingStore.getReading(record.id)!;
+		fetched.title = "MUTATED";
+		fetched.sections = [];
+		assert.equal(readingStore.getReading(record.id)!.title, record.title);
+		assert.deepEqual(readingStore.getReading(record.id)!.sections, record.sections);
+
+		// An external write (different mtime/size) is detected per id.
+		const file = path.join(TMP_DATA, "readings", `${record.id}.json`);
+		const raw = JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>;
+		fs.writeFileSync(file, JSON.stringify({ ...raw, title: "Edited outside the store" }), "utf-8");
+		assert.equal(readingStore.getReading(record.id)!.title, "Edited outside the store");
+		assert.equal(readingStore.listReadings().find((r) => r.id === record.id)!.title, "Edited outside the store");
+
+		// Deleting evicts the cached copy; a later read cannot resurrect it.
+		assert.equal(readingStore.deleteReading(record.id), true);
+		assert.equal(readingStore.getReading(record.id), null);
+		assert.equal(readingStore.listReadings().some((r) => r.id === record.id), false);
+	});
 });

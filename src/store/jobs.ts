@@ -27,8 +27,22 @@ interface JobCacheEntry {
 	job: JobRecord;
 }
 
+/** Read index over data/jobs: which chat owns which job, and which jobs are
+ *  running. Built lazily from ONE readAllJobs() pass and kept in step by the
+ *  write path, so listJobs(chatId) / listRunningJobs() never scan the
+ *  directory or re-stat every file. `dirMtimeMs` is the generation stamp: a
+ *  directory changed behind our back (another process, a test's direct fs
+ *  write) is noticed on the next read and rebuilt. */
+interface JobIndex {
+	dirMtimeMs: number;
+	byChat: Map<string, Set<string>>;
+	runningIds: Set<string>;
+	jobs: Map<string, JobRecord>;
+}
+
 type LhJobCacheGlobal = {
 	__lhJobCacheByDir?: Map<string, Map<string, JobCacheEntry>>;
+	__lhJobIndexByDir?: Map<string, JobIndex>;
 };
 
 function jobCacheFor(dir: string): Map<string, JobCacheEntry> {
@@ -42,6 +56,83 @@ function jobCacheFor(dir: string): Map<string, JobCacheEntry> {
 	return map;
 }
 
+function jobIndexMap(): Map<string, JobIndex> {
+	const g = globalThis as typeof globalThis & LhJobCacheGlobal;
+	return (g.__lhJobIndexByDir ??= new Map());
+}
+
+/** The jobs directory's mtime is the index generation. Atomic writes rename a
+ *  temp over the target, so every store write (and every external
+ *  create/delete/rename) changes it. 0 means the directory is unreadable. */
+function jobsDirMtime(): number {
+	try {
+		return fs.statSync(/* turbopackIgnore: true */ JOBS_DIR).mtimeMs;
+	} catch {
+		return 0;
+	}
+}
+
+function indexJob(index: JobIndex, job: JobRecord): void {
+	const previous = index.jobs.get(job.id);
+	if (previous && previous.chatId !== job.chatId) unindexJob(index, job.id);
+	index.jobs.set(job.id, job);
+	let ids = index.byChat.get(job.chatId);
+	if (!ids) {
+		ids = new Set();
+		index.byChat.set(job.chatId, ids);
+	}
+	ids.add(job.id);
+	if (job.status === "running") index.runningIds.add(job.id);
+	else index.runningIds.delete(job.id);
+}
+
+function unindexJob(index: JobIndex, id: string): void {
+	const previous = index.jobs.get(id);
+	if (!previous) return;
+	index.jobs.delete(id);
+	const ids = index.byChat.get(previous.chatId);
+	if (ids) {
+		ids.delete(id);
+		if (ids.size === 0) index.byChat.delete(previous.chatId);
+	}
+	index.runningIds.delete(id);
+}
+
+/** Keep a built index in step with a write/delete that just landed. An index
+ *  that was already stale (the directory changed since it was built) is
+ *  dropped, not patched: the next read rebuilds from disk. */
+function syncIndexAfterMutation(preDirMtime: number, mutate: (index: JobIndex) => void): void {
+	const byDir = jobIndexMap();
+	const index = byDir.get(JOBS_DIR);
+	if (!index) return;
+	if (index.dirMtimeMs !== preDirMtime) {
+		byDir.delete(JOBS_DIR);
+		return;
+	}
+	mutate(index);
+	index.dirMtimeMs = jobsDirMtime();
+}
+
+function ensureJobIndex(): JobIndex {
+	fs.mkdirSync(JOBS_DIR, { recursive: true });
+	const byDir = jobIndexMap();
+	const existing = byDir.get(JOBS_DIR);
+	const mtime = jobsDirMtime();
+	if (existing && existing.dirMtimeMs === mtime) return existing;
+	const index: JobIndex = { dirMtimeMs: mtime, byChat: new Map(), runningIds: new Set(), jobs: new Map() };
+	for (const job of readAllJobs()) indexJob(index, job);
+	// readAllJobs only stats files; re-stat so we remember the generation we
+	// actually observed (a rebuild must not record a stale stamp).
+	index.dirMtimeMs = jobsDirMtime();
+	byDir.set(JOBS_DIR, index);
+	return index;
+}
+
+/** A job's canonical newest-activity-first order (updatedAt descending). */
+function newestFirst(a: JobRecord, b: JobRecord): number {
+	return b.updatedAt.localeCompare(a.updatedAt);
+}
+
 function jobFile(id: string): string {
 	if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid job id: ${id}`);
 	return path.join(/* turbopackIgnore: true */ JOBS_DIR, `${id}.json`);
@@ -53,7 +144,13 @@ function jobFile(id: string): string {
  * cannot grant plugin-kind jobs permission to fall back in place. */
 function writeJob(record: JobRecord): void {
 	const file = jobFile(record.id);
-	const json = JSON.stringify(record, null, "\t");
+	const preDirMtime = jobsDirMtime();
+	// Snapshot BEFORE serializing: the cache (and the read index) must hold
+	// exactly what a disk read would produce, and createJob hands the caller
+	// the very record it wrote — a later mutation there must not reach later
+	// reads. One clone replaces the old stringify-then-parse round trip.
+	const saved = structuredClone(record);
+	const json = JSON.stringify(saved, null, "\t");
 	const strict = record.kind === "plugin" || record.plugin !== undefined;
 	writeFileAtomicSync(file, json, {
 		allowInPlaceFallback: !strict,
@@ -66,10 +163,11 @@ function writeJob(record: JobRecord): void {
 	const cache = jobCacheFor(JOBS_DIR);
 	try {
 		const stat = fs.statSync(/* turbopackIgnore: true */ file);
-		cache.set(record.id, { mtimeMs: stat.mtimeMs, size: stat.size, job: JSON.parse(json) as JobRecord });
+		cache.set(record.id, { mtimeMs: stat.mtimeMs, size: stat.size, job: saved });
 	} catch {
 		cache.delete(record.id);
 	}
+	syncIndexAfterMutation(preDirMtime, (index) => indexJob(index, saved));
 }
 
 /** Writes announce on the events channel AFTER the write lands (the
@@ -153,23 +251,38 @@ function readAllJobs(): JobRecord[] {
 	return jobs;
 }
 
-/** All jobs for a chat, newest activity first. */
+/** All jobs for a chat, newest activity first. Index lookup: no directory
+ *  scan, no per-file stat once the lazy index is warm. */
 function listJobs(chatId: string): JobRecord[] {
 	try {
-		return readAllJobs()
-			.filter((j) => j.chatId === chatId)
-			.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+		const index = ensureJobIndex();
+		const ids = index.byChat.get(chatId);
+		if (!ids || ids.size === 0) return [];
+		const jobs: JobRecord[] = [];
+		for (const id of ids) {
+			const job = index.jobs.get(id);
+			if (job) jobs.push(job);
+		}
+		// Stable sort: ties keep index (readdir) order, as the scan did.
+		jobs.sort(newestFirst);
+		return jobs.map((job) => structuredClone(job));
 	} catch {
 		return [];
 	}
 }
 
-/** All currently running jobs across all chats, scanned in a single pass. */
+/** All currently running jobs across all chats — one index lookup over the
+ *  same pass listJobs() builds (GET /api/activity's hot path). */
 export function listRunningJobs(): JobRecord[] {
 	try {
-		return readAllJobs()
-			.filter((j) => j.status === "running")
-			.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+		const index = ensureJobIndex();
+		const jobs: JobRecord[] = [];
+		for (const id of index.runningIds) {
+			const job = index.jobs.get(id);
+			if (job) jobs.push(job);
+		}
+		jobs.sort(newestFirst);
+		return jobs.map((job) => structuredClone(job));
 	} catch {
 		return [];
 	}
@@ -187,18 +300,25 @@ function findJobByToolCallId(chatId: string, toolCallId: string): JobRecord | nu
 function deleteJobsForChat(chatId: string): number {
 	let removed = 0;
 	const cache = jobCacheFor(JOBS_DIR);
-	for (const job of listJobs(chatId)) {
+	const jobs = listJobs(chatId); // validates/rebuilds the index first
+	const preDirMtime = jobsDirMtime();
+	const removedIds: string[] = [];
+	for (const job of jobs) {
 		const file = jobFile(job.id);
 		try {
 			fs.unlinkSync(file);
 			removeLeftoverTemps(file);
 			cache.delete(job.id);
+			removedIds.push(job.id);
 			removed++;
 		} catch {
 			cache.delete(job.id);
 			/* already gone — the count is best-effort truth */
 		}
 	}
+	syncIndexAfterMutation(preDirMtime, (index) => {
+		for (const id of removedIds) unindexJob(index, id);
+	});
 	// Only when something actually died — a zero-file delete wrote nothing
 	// (the endTurn present-entry law).
 	if (removed > 0) emit("jobs-changed", { chatId });
@@ -210,17 +330,20 @@ function deleteJobsForChat(chatId: string): number {
 function deleteJob(id: string): boolean {
 	const job = getJob(id);
 	if (!job) return false;
+	const preDirMtime = jobsDirMtime();
 	const cache = jobCacheFor(JOBS_DIR);
 	try {
 		fs.unlinkSync(jobFile(id));
 	} catch (err) {
 		if ((err as NodeJS.ErrnoException).code === "ENOENT") {
 			cache.delete(id);
+			syncIndexAfterMutation(preDirMtime, (index) => unindexJob(index, id));
 			return false; // already gone
 		}
 		throw err;
 	}
 	cache.delete(id);
+	syncIndexAfterMutation(preDirMtime, (index) => unindexJob(index, id));
 	emit("jobs-changed", { chatId: job.chatId });
 	return true;
 }

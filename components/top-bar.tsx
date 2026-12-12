@@ -67,15 +67,23 @@ export function TopBar({
 			element.style.setProperty("--lh-header-left", `${left}px`);
 		};
 		measure();
+		// Coalesce resize/scroll bursts into one measurement per frame; the
+		// frame callback re-reads geometry, so the final event is measured.
+		let frame: number | null = null;
+		const scheduleMeasure = () => {
+			if (frame !== null) return;
+			frame = requestAnimationFrame(() => { frame = null; measure(); });
+		};
 		const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
 		observer?.observe(element);
-		window.addEventListener("resize", measure);
-		window.addEventListener("scroll", measure, true);
+		window.addEventListener("resize", scheduleMeasure);
+		window.addEventListener("scroll", scheduleMeasure, true);
 		const offZoom = window.lh?.onZoom?.(measure);
 		return () => {
 			observer?.disconnect(); offZoom?.();
-			window.removeEventListener("resize", measure);
-			window.removeEventListener("scroll", measure, true);
+			window.removeEventListener("resize", scheduleMeasure);
+			window.removeEventListener("scroll", scheduleMeasure, true);
+			if (frame !== null) cancelAnimationFrame(frame);
 		};
 	}, [sidebarToggle]);
 	return (

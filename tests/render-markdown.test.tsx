@@ -58,6 +58,21 @@ describe("math delimiter transform (pure unit)", () => {
 		assert.equal(transformMathDelimiters(md), md);
 	});
 
+	it("fast path: leaves dollar-only multi-line prose byte-identical", () => {
+		const md = "It costs $5 and $10 more.\n\nThe $3 notebook stays near the register.\n";
+		assert.equal(transformMathDelimiters(md), md);
+	});
+
+	it("fast path: leaves non-math multi-line text byte-identical", () => {
+		const md = "tool output line one\n\tindented detail\nlast line with `code`\n";
+		assert.equal(transformMathDelimiters(md), md);
+	});
+
+	it("fast path: fenced legacy delimiters and escaped dollars stay literal", () => {
+		const md = "```text\n\\(x^2\\) and \\[y\\]\n$x = \\$5$\n```";
+		assert.equal(transformMathDelimiters(md), md);
+	});
+
 	it("leaves escaped delimiters untouched (\\\\( is a literal backslash)", () => {
 		assert.equal(
 			transformMathDelimiters("escaped \\\\( and \\\\[ stay"),

@@ -63,7 +63,8 @@ async function fixture(options: { strict?: boolean; activity?: boolean; withSess
 		Element: dom.window.Element, Node: dom.window.Node, HTMLInputElement: dom.window.HTMLInputElement,
 		HTMLTextAreaElement: dom.window.HTMLTextAreaElement, CustomEvent: dom.window.CustomEvent,
 		IS_REACT_ACT_ENVIRONMENT: true, innerWidth: 1024, innerHeight: 800,
-		requestAnimationFrame: () => 0, cancelAnimationFrame: () => {},
+		requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0) as unknown as number,
+		cancelAnimationFrame: (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>),
 		fetch: (async (url, init) => {
 			requests.push({ url: String(url), init });
 			if (options.fetch) return options.fetch(url, init);
@@ -915,9 +916,11 @@ it("picker-only native clearance tracks real pane position through resize, scrol
 		header.style.setProperty("--lh-header-left", "sentinel");
 		resize(); resize(); assert.equal(header.style.getPropertyValue("--lh-header-left"), "sentinel", "unchanged observer notifications never write another style");
 		left = 144; window.dispatchEvent(new f.dom.window.Event("resize"));
+		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(header.style.getPropertyValue("--lh-header-left"), "144px");
 		left = 72; zoom(); assert.equal(header.style.getPropertyValue("--lh-header-left"), "72px");
 		left = 0; window.dispatchEvent(new f.dom.window.Event("scroll"));
+		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(header.style.getPropertyValue("--lh-header-left"), "0px");
 		assert.equal(header.querySelector('[aria-label="Open sidebar"]'), null);
 		const css = fs.readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");

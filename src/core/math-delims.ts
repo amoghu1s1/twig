@@ -37,6 +37,8 @@ function replaceEscapedDollars(content: string): string {
 /** Read old \(...\)/\[...\] syntax without touching literal content or
  * reparsing native math as Markdown. Dollar authoring remains native. */
 export function transformMathDelimiters(markdown: string): string {
+	// No legacy opener and no escaped dollar => every span maps to itself.
+	if (!markdown.includes("\\(") && !markdown.includes("\\[") && !markdown.includes("\\$")) return markdown;
 	let offset = 0;
 	return readContentSpans(markdown).map(span => {
 		const start = offset; offset += span.raw.length;
@@ -65,7 +67,19 @@ const DEBRIS: Record<string, string> = {
  * model-authoring policy this includes newline+u→nu in inline math only;
  * already-correct commands are never decoded into whitespace. */
 export function restoreMathEscapes(text: string): string {
+	// No math starter => no math spans => mapMathContent would be identity.
+	if (!text.includes("$") && !text.includes("\\(") && !text.includes("\\[")) return text;
 	if (!/[\b\t\n\v\f\r]/.test(text)) return text;
+	// Bodies are substrings and closers are non-letters, so if no debris
+	// char exists and no LF is followed by a known n-command, the body
+	// transforms below are the identity too.
+	if (!/[\b\t\v\f\r]/.test(text)) {
+		let knownLf = false;
+		for (const match of text.matchAll(/\n([A-Za-z]+)/g)) {
+			if (knownTexCommand("n" + match[1]!)) { knownLf = true; break; }
+		}
+		if (!knownLf) return text;
+	}
 	return mapMathContent(text, (body, display) => outsideTexComments(body, part => {
 		const restored = part.replace(/[\b\t\v\f\r]/g, (char, offset: number) => {
 			if (char === "\r" && part[offset + 1] === "\n") return char;
@@ -117,5 +131,9 @@ export function healOverescapedCommands(text: string): string {
 /** Presentation-only, language-independent recovery. Shape parsing, saved
  * identities, grading and model history must use the unprojected source. */
 export function repairMathForDisplay(text: string): string {
-	return healOverescapedCommands(restoreMathEscapes(recoverDocumentLayout(text)));
+	// recoverDocumentLayout is the identity without a literal \n escape:
+	// its structural gate needs a \n token, and escaped-fence recovery
+	// itself requires \n. Prose \n escapes therefore still run it.
+	const recovered = text.includes("\\n") ? recoverDocumentLayout(text) : text;
+	return healOverescapedCommands(restoreMathEscapes(recovered));
 }

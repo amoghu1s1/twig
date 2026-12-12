@@ -1,6 +1,6 @@
 import { findMistakes, mergeMistakes, type MistakeRecord } from "../core/mistakes.ts";
 import type { PiEngine } from "../agent/models.ts";
-import { readMistakes, updateMistakes } from "../store/mistakes.ts";
+import { readMistakes, updateMistakes, writeMistakes } from "../store/mistakes.ts";
 import { effectiveSettings, stores } from "./stores.ts";
 import { analyzeMistake } from "./mistake-analysis.ts";
 
@@ -74,13 +74,17 @@ export function countNewMistakes(chatId: string): number {
 	return findMistakes(chatId, record.messages).filter((d) => !known.has(d.id)).length;
 }
 
-/** Record a session's new misses; returns their ids (analysis NOT started). */
-export function recordChatMistakes(chatId: string): string[] {
+/** Merge one session's fresh misses into `existing`; null when there is
+ *  nothing new and nothing stale to refresh (no read, no write, no event).
+ *  Pure apart from reading the session: the backfill can fold every session
+ *  into one in-memory list and persist once. */
+function mergeChatMistakes(
+	chatId: string,
+	existing: readonly MistakeRecord[],
+): { records: MistakeRecord[]; added: MistakeRecord[] } | null {
 	const record = stores.chatStore.getChat(chatId);
-	if (!record) return [];
+	if (!record) return null;
 	const drafts = findMistakes(chatId, record.messages);
-	let added: MistakeRecord[] = [];
-	const existing = readMistakes();
 	// Nothing new and nothing to refresh → no write, no event.
 	const known = new Set(existing.map((r) => r.id));
 	// The current shell has no per-session source folder (the fork's lesson
@@ -91,19 +95,33 @@ export function recordChatMistakes(chatId: string): string[] {
 	const stale = existing.some(
 		(r) => r.chatId === chatId && (r.sessionTitle !== record.title || r.sessionKind !== kind || r.sources.join("\n") !== sources.join("\n")),
 	);
-	if (!stale && drafts.every((d) => known.has(d.id))) return [];
-	updateMistakes((records) => {
-		const merged = mergeMistakes(records, drafts, { chatId, title: record.title, kind, sources, now: new Date().toISOString() });
-		added = merged.added;
-		return merged.records;
-	});
-	return added.map((r) => r.id);
+	if (!stale && drafts.every((d) => known.has(d.id))) return null;
+	return mergeMistakes(existing, drafts, { chatId, title: record.title, kind, sources, now: new Date().toISOString() });
 }
 
-/** Record every session's misses (the backfill); returns the new ids. */
+/** Record a session's new misses; returns their ids (analysis NOT started). */
+export function recordChatMistakes(chatId: string): string[] {
+	const merged = mergeChatMistakes(chatId, readMistakes());
+	if (!merged) return [];
+	writeMistakes(merged.records);
+	return merged.added.map((r) => r.id);
+}
+
+/** Record every session's misses (the backfill); returns the new ids. The
+ *  file is loaded once and folded in memory, then persisted with a single
+ *  atomic write instead of a read-modify-write per session. */
 export function recordAllMistakes(): string[] {
 	const ids: string[] = [];
-	for (const chat of stores.chatStore.listChats()) ids.push(...recordChatMistakes(chat.id));
+	let records = readMistakes();
+	let changed = false;
+	for (const chat of stores.chatStore.listChats()) {
+		const merged = mergeChatMistakes(chat.id, records);
+		if (!merged) continue;
+		records = merged.records;
+		changed = true;
+		ids.push(...merged.added.map((r) => r.id));
+	}
+	if (changed) writeMistakes(records);
 	return ids;
 }
 

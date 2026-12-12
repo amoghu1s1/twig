@@ -242,7 +242,7 @@ describe("JobStore statSync cache, listRunningJobs(), and activityFeed()", () =>
 		assert.equal(jobStore.getJob(job.id), null);
 	});
 
-	it("listRunningJobs() and activityFeed() scan JOBS_DIR once without calling listJobs per chat", (t) => {
+	it("listRunningJobs() and activityFeed() serve the shared jobs index without scanning per chat", (t) => {
 		const c1 = chatStore.createChat("Chat One");
 		const c2 = chatStore.createChat("Chat Two");
 		const c3 = chatStore.createChat("Chat Three");
@@ -263,13 +263,13 @@ describe("JobStore statSync cache, listRunningJobs(), and activityFeed()", () =>
 		const counter = countReadsIn(t, JOBS_DIR);
 
 		const running = listRunningJobs();
-		assert.equal(jobDirScans, 1);
+		assert.equal(jobDirScans, 1, "the first listing builds the index with one directory scan");
 		assert.equal(counter.count(), 0, "cached jobs need zero disk reads");
 		assert.deepEqual(running.map((j) => j.id).sort(), [j1.id, j2.id].sort());
 
 		jobDirScans = 0;
 		const feed = activityFeed();
-		assert.equal(jobDirScans, 1, "activityFeed scans JOBS_DIR only once across all chats");
+		assert.equal(jobDirScans, 0, "activityFeed reuses the warm index — no directory scan");
 		assert.equal(listJobsMock.mock.callCount(), 0, "activityFeed does not call listJobs per chat");
 		assert.equal(counter.count(), 0);
 		assert.deepEqual(feed.jobs.map((j) => j.id), [j1.id, j2.id]);
