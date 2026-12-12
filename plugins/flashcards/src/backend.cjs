@@ -19,6 +19,13 @@ const fingerprint = (input) => createHash('sha256').update(JSON.stringify(input)
 const activeBatch = (s) => s.batches.findLast(b => ['running', 'cancelling'].includes(b.status));
 const memberships = (s, id) => s.decks.filter(d => d.propositionIds.includes(id)).map(d => d.id);
 const isLocal = p => p.origin === 'file' || p.origin === 'manual';
+// The graph projection's `nodes` is the canvas image: STORED propositions
+// ("n_" ids) plus DERIVED implication nodes — the junction of a live
+// multi-premise chain, whose id is the chain's own "arg_" id (core/graph.ts
+// newGraphNodeId / newGraphChainId; the namespaces are collision-free by
+// construction). Flashcards reason over propositions: an implication node is
+// geometry, never a target, a library entry or a card.
+const propositionNodes = graph => graph.nodes.filter(n => !n.id.startsWith('arg_'));
 const reviewConfiguration = s => fingerprint({ retention: s.retention, learningSteps: s.learningSteps, relearningSteps: s.relearningSteps, dayStart: s.dayStart, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 const fail = (message) => { throw new Error(message); };
 function requiredText(value, label) { if (typeof value !== 'string' || !value.trim()) fail(`${label} must not be blank.`); return value; }
@@ -55,7 +62,7 @@ function validateResult(result, context) {
   if (remaining.size) fail(`Missing targets: ${[...remaining].join(', ')}`);
 }
 function pack(graph, ids, state) {
-  const nodes = new Map(graph.propositions.map(n => [n.id, n]));
+  const nodes = new Map(propositionNodes(graph).map(n => [n.id, n]));
   const targets = [...new Set(ids)];
   if (!targets.length) fail('Select at least one proposition.');
   for (const id of targets) if (!nodes.has(id)) fail(`Selected proposition is no longer in the graph: ${id}`);
@@ -118,11 +125,11 @@ function activate(ctx) {
     }
   }
   try { finishSourceCleanup(); } catch { /* expose pending cleanup in the view; retry on deletion or next activation */ }
-  function graphNow() { const g = ctx.learning.graph(); if (!Array.isArray(g.propositions) || !Array.isArray(g.chains)) fail('Could not read the knowledge graph.'); return g; }
+  function graphNow() { const g = ctx.learning.graph(); if (!Array.isArray(g.nodes) || !Array.isArray(g.chains)) fail('Could not read the knowledge graph.'); return g; }
   const prop = (s, id) => Object.hasOwn(s.propositions, id) ? s.propositions[id] : fail('Proposition not found.');
   const deck = (s, id) => s.decks.find(d => d.id === id) ?? fail('Deck not found.');
   const fileSource = (s, id) => Object.hasOwn(s.fileSources ?? {}, id) ? s.fileSources[id] : fail('File source not found.');
-  function liveIds(s) { return new Set([...graphNow().propositions.map(p => p.id), ...Object.values(s.propositions).filter(isLocal).map(p => p.id)]); }
+  function liveIds(s) { return new Set([...propositionNodes(graphNow()).map(p => p.id), ...Object.values(s.propositions).filter(isLocal).map(p => p.id)]); }
   function counts(s, now) {
     const { start, end } = scheduler.dayBounds(now, s.settings.dayStart);
     const result = Object.fromEntries(s.decks.map(d => [d.id, 0]));
@@ -259,7 +266,7 @@ function activate(ctx) {
         s.propositions[p.id] = p; d.propositionIds.push(p.id);
       } else {
         p = prop(s, destination.propositionId);
-        if (!isLocal(p) && !graphNow().propositions.some(node => node.id === p.id)) fail('The target is no longer in the graph.');
+        if (!isLocal(p) && !propositionNodes(graphNow()).some(node => node.id === p.id)) fail('The target is no longer in the graph.');
       }
       const cue = { id: randomUUID(), question, answer, latestRating: null };
       p.cues.push(cue); p.version++;
@@ -431,7 +438,7 @@ function activate(ctx) {
       if (checked.fingerprint !== plan.file.fingerprint) fail('The file changed. Run preflight again.');
       if (plan.retryOf) fileSource(store.get(), plan.sourceId);
     } else {
-      const live = new Set(graphNow().propositions.map(n => n.id));
+      const live = new Set(propositionNodes(graphNow()).map(n => n.id));
       if (plan.plans.some(p => p.input.targets.some(id => !live.has(id)))) fail('Selected knowledge changed. Run preflight again.');
     }
     const batchId = randomUUID();
@@ -503,7 +510,7 @@ function activate(ctx) {
     const t = tickets.get(id) ?? fail('This review expired. Load the next card.');
     const s = store.get(), p = prop(s, t.propositionId);
     if (p.version !== t.version || reviewConfiguration(s.settings) !== t.settingsHash || scheduler.studyDay(now, s.settings.dayStart) !== t.day) fail('This review changed elsewhere. Load the next card.');
-    if (!isLocal(p) && !graphNow().propositions.some(n => n.id === p.id)) fail('The proposition is no longer in the graph.');
+    if (!isLocal(p) && !propositionNodes(graphNow()).some(n => n.id === p.id)) fail('The proposition is no longer in the graph.');
     const { ids } = scopeIds(s, t.scope);
     if (!ids.includes(p.id)) fail('The review selection changed. Load the next card.');
     const c = reviewCues(p, t.scope).find(c => c.id === t.cueId) ?? fail('This card is no longer available in the review selection.');

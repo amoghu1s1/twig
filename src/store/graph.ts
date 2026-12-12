@@ -121,6 +121,7 @@ function writeThroughCache<T>(file: string, buildValue: () => T): void {
 }
 
 function readCachedJson<T>(file: string, parse: (parsed: unknown) => T, clone: (v: T) => T, empty: () => T): T {
+	purgeLegacyLedgersOnce();
 	const cache = getGraphStoreCache();
 	const stat = safeStat(file);
 	if (!stat) {
@@ -151,6 +152,7 @@ function readCachedJson<T>(file: string, parse: (parsed: unknown) => T, clone: (
 // ─── JSONL primitives ────────────────────────────────────────────────────────
 
 function appendLine<T>(file: string, record: T, clone: (v: T) => T): void {
+	purgeLegacyLedgersOnce();
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	ensureGraphFormat(); // the lazy format stamp (graph-format.ts)
 	const cache = getGraphStoreCache();
@@ -206,6 +208,7 @@ const isString = (v: unknown): v is string => typeof v === "string";
 
 /** Strict shape guards — anything not matching a W4 ledger shape is skipped. */
 function readValid<T>(file: string, isValid: (v: unknown) => v is T, clone: (v: T) => T): T[] {
+	purgeLegacyLedgersOnce();
 	assertGraphFormat(); // honest refusal on a newer-stamped data dir
 	const cache = getGraphStoreCache();
 	const stat = safeStat(file);
@@ -353,6 +356,7 @@ export const graphStore: GraphStore = {
 		coverage?: CoverageEntry[];
 		checkpoints?: SessionCheckpoint[];
 	}): void {
+		purgeLegacyLedgersOnce();
 		const files = {
 			nodes: LEDGER_FILES.nodes,
 			chains: LEDGER_FILES.chains,
@@ -395,6 +399,7 @@ function readPositionMap(): Record<string, Position> {
 }
 
 function writePositionMap(positions: Record<string, Position>): void {
+	purgeLegacyLedgersOnce();
 	fs.mkdirSync(path.dirname(POSITIONS_FILE), { recursive: true });
 	writeFileAtomicSync(POSITIONS_FILE, JSON.stringify({ positions, updatedAt: new Date().toISOString() }, null, "\t"));
 	writeThroughCache(POSITIONS_FILE, () => sanitizePositions(positions));
@@ -424,16 +429,23 @@ function readSourceMap(): Record<string, NotesSource> {
 }
 
 function writeSourceMap(map: Record<string, NotesSource>): void {
+	purgeLegacyLedgersOnce();
 	fs.mkdirSync(path.dirname(SOURCES_FILE), { recursive: true });
 	ensureGraphFormat(); // the lazy format stamp (graph-format.ts)
 	writeFileAtomicSync(SOURCES_FILE, JSON.stringify(map, null, "\t"), { allowInPlaceFallback: true });
 	writeThroughCache(SOURCES_FILE, () => cloneSourceMap(map));
 }
 
-// ─── one-way purges at adapter load: dead ledgers are exactly the confusion
-// the cleanup removes (owner doctrine — nothing reads them, nothing writes
-// them, a stale file lying around is a lie). ────────────────────────────────
-{
+// ─── one-way purges: dead ledgers are exactly the confusion the cleanup
+// removes (owner doctrine — nothing reads them, nothing writes them, a stale
+// file lying around is a lie). Runs ONCE, lazily on the first store
+// operation (performance wave 2): module load must not stat/existsSync — a
+// route that merely imports this store should pay no boot I/O.
+let legacyLedgersPurged = false;
+
+function purgeLegacyLedgersOnce(): void {
+	if (legacyLedgersPurged) return;
+	legacyLedgersPurged = true;
 	const graphDir = path.dirname(LEDGER_FILES.nodes);
 	for (const legacy of ["edges.jsonl", "events.jsonl"]) {
 		// Runtime user records are not assets for instrumentation's build trace.

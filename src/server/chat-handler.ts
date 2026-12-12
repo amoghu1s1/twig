@@ -1073,21 +1073,23 @@ export async function handleChatInput(
 				// Unadmitted reference entries cannot become delivery watermarks
 				// merely because a local/provider refusal settled the running turn.
 				const admittedMessages = turnMessages.filter((message) => !tentativeSideIds.has((message as LhMessage).id) || admittedSideIds.has((message as LhMessage).id));
-				const stamped = persistTurn(stores.chatStore, chatId, persistBaseCount, admittedMessages, isAborted);
-				noteSteersDurable(chatId, stores.chatStore.getChat(chatId)?.messages ?? stamped);
-				// usage log append (idempotent per turn id) — the stats bar
-				// refolds this on the client after the turn settles. The
-				// provenance message is the turn's FIRST new assistant message.
-				const response = stamped.find((m) => (m as { role?: string }).role === "assistant");
-				if (response && steps.length > 0) {
-					stores.chatStore.appendTurnUsage(chatId, {
-						id: turnUsageId,
-						messageId: response.id,
-						at: new Date().toISOString(),
-						model: modelId,
-						steps,
-					});
-				}
+				// ONE write for messages + usage (Part 2.1): the usage entry
+				// rides persistTurn's saveMessagesWithUsage; the resolver
+				// builds it from the STAMPED messages because the provenance
+				// message id only exists after persistTurn's stamping. The
+				// provenance message is the turn's FIRST new assistant
+				// message; the stats bar refolds the log after settle.
+				const stamped = persistTurn(stores.chatStore, chatId, persistBaseCount, admittedMessages, isAborted, (settled) => {
+					const response = settled.find((m) => (m as { role?: string }).role === "assistant");
+					return response && steps.length > 0
+						? { id: turnUsageId, messageId: response.id, at: new Date().toISOString(), model: modelId, steps }
+						: undefined;
+				});
+				// The persist return is this turn's durable slice — every
+				// steer it must acknowledge was either written ahead before
+				// the run (noted durable then, at the write-ahead) or
+				// injected during it (in stamped). No re-read needed.
+				noteSteersDurable(chatId, stamped);
 				// GRAPH GATE (settings-storage wave, 2026-09-19): the write channel —
 				// extraction, its auditor — dies with the master switch.
 				// MISTAKES (mistakes fork): every settled turn records the

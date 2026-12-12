@@ -66,7 +66,7 @@ exports.activate = async ctx => {
   ctx.handle('native', () => ({ filename: __filename, directory: __dirname, identity, activations, pluginId: ctx.manifest.id }));
   ctx.handle('learning', () => ({
     sessions: ctx.learning.listSessions(), session: ctx.learning.getSession('learning_fixture'),
-    graphFormat: ctx.learning.readGraphFile('format.json'), propositionCount: ctx.learning.graph().propositions.length
+    graphFormat: ctx.learning.readGraphFile('format.json'), propositionCount: ctx.learning.graph().nodes.length
   }));
   ctx.handle('create', () => { const snapshot = ctx.agents.create('integration-agent'); observe(snapshot.id); return snapshot; });
   ctx.handle('get', input => ctx.agents.get(input.id));

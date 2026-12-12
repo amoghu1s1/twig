@@ -542,21 +542,23 @@ describe("the merger (mergeFindings)", () => {
 		assert.equal(mine!.label, "cluster notes", "a notes file label is its exact filename minus extension");
 
 		// Chains-primary split (owner, 2026-09-30): `nodes` is the canvas
-		// image, `propositions` the stored truth alone (the chain table's
-		// input). The store is shared across this suite, so assert the
+		// image — the stored truth plus derived imp nodes for MULTI-premise
+		// chains. The store is shared across this suite, so assert the
 		// INVARIANT, not counts — and since the rendering arc
 		// (2026-09-30), only MULTI-premise live chains mint imp nodes
 		// (this fixture's two single-premise chains collapse to direct
 		// arrows — zero imp nodes here).
-		const stored = graphStore.readChains();
-		const live = new Set(snap.propositions.map((n) => n.id));
-		const impChains = stored.filter(
+		assert.equal("propositions" in snap, false, "the duplicated stored-truth field is gone (Part 3.3)");
+		const storedChains = graphStore.readChains();
+		const storedPropositions = graphStore.readNodes();
+		const live = new Set(storedPropositions.map((n) => n.id));
+		const impChains = storedChains.filter(
 			(c) => c.premises.length >= 2 && live.has(c.conclusion) && c.premises.every((p) => live.has(p)),
 		);
-		assert.ok(snap.propositions.every((n) => !n.id.startsWith("arg_")), "the stored-truth list never carries imp nodes");
-		assert.equal(snap.nodes.length, snap.propositions.length + impChains.length, "image = truth + one imp node per MULTI-premise live chain");
+		assert.ok(storedPropositions.every((n) => !n.id.startsWith("arg_")), "the stored-truth list never carries imp nodes");
+		assert.equal(snap.nodes.length, live.size + impChains.length, "image = truth + one imp node per MULTI-premise live chain (stored truth counts merged ids — raw ledger lines carry link-append duplicates)");
 		const imp = snap.nodes.filter((n) => n.id.startsWith("arg_"));
-		assert.ok(imp.length === impChains.length && imp.every((n) => snap.propositions.every((p) => p.id !== n.id)), "the extra nodes are exactly the derived implication nodes");
+		assert.ok(imp.length === impChains.length && imp.every((n) => storedPropositions.every((p) => p.id !== n.id)), "the extra nodes are exactly the derived implication nodes");
 		assert.equal(imp.length, 0, "this fixture's chains are single-premise — all collapsed to direct arrows");
 	});
 
@@ -1220,7 +1222,7 @@ describe("session coverage read (extraction-UX redesign, 2026-09-24)", () => {
 			teacher("cov_t2", "and about per-session blocks"),
 			teacher("cov_t3", "a third distinct message"),
 		].flat());
-		const empty = sessionCoverage(chat.id)!;
+		const empty = sessionCoverage(chatStore.getChat(chat.id)!);
 		assert.ok(empty);
 		assert.equal(empty.totalMessages, 3);
 		assert.equal(empty.coveredCount, 0);
@@ -1238,7 +1240,7 @@ describe("session coverage read (extraction-UX redesign, 2026-09-24)", () => {
 		// Another session's row must not leak into this read.
 		graphStore.appendCoverage({ chatId: "chat_other", fp: slots[2]!.fp, tokens: slots[2]!.tokens, foldedAt: "2026-09-24T23:00:00.000Z" });
 
-		const cov = sessionCoverage(chat.id)!;
+		const cov = sessionCoverage(chatStore.getChat(chat.id)!);
 		assert.equal(cov.totalMessages, 3);
 		assert.equal(cov.coveredCount, 2);
 		assert.equal(cov.uncoveredCount, 1);
@@ -1261,7 +1263,7 @@ describe("session coverage read (extraction-UX redesign, 2026-09-24)", () => {
 				inFlight: new Set(),
 				lastStartedAt: 0,
 			};
-			assert.equal(sessionCoverage(chat.id)!.running, false, "no chat-kind run for this id");
+			assert.equal(sessionCoverage(chatStore.getChat(chat.id)!).running, false, "no chat-kind run for this id");
 			g.__lhExtractionRuns = {
 				running: new Map([
 					[chat.id, { chatId: chat.id, kind: "chat", phase: "extracting", startedAt: 3, usage: {}, controller: new AbortController() }],
@@ -1269,14 +1271,16 @@ describe("session coverage read (extraction-UX redesign, 2026-09-24)", () => {
 				inFlight: new Set(),
 				lastStartedAt: 0,
 			};
-			assert.equal(sessionCoverage(chat.id)!.running, true);
+			assert.equal(sessionCoverage(chatStore.getChat(chat.id)!).running, true);
 		} finally {
 			g.__lhExtractionRuns = realRuns;
 		}
 	});
 
-	it("unknown chat → null (the caller owns the 404)", () => {
-		assert.equal(sessionCoverage("chat_never_was"), null);
+	it("unknown chat → no record (the caller owns the 404)", () => {
+		// sessionCoverage now takes the loaded record (Part 2.2: one getChat
+		// per request); an unknown id has no record to pass — the route 404s.
+		assert.equal(chatStore.getChat("chat_never_was"), null);
 	});
 });
 

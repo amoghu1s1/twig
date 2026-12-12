@@ -125,12 +125,12 @@ export function LabSummaryCard({ part }: ArtifactPartProps) {
 		setBusyKind(targetKind);
 		setError(null);
 		try {
-			let allNodes: GraphSnapshot["propositions"] = [];
+			let allNodes: GraphSnapshot["nodes"] = [];
 			try {
 				const graphRes = await fetch("/api/graph");
 				if (graphRes.ok) {
 					const snap = (await graphRes.json()) as GraphSnapshot;
-					allNodes = snap.propositions ?? [];
+					allNodes = snap.nodes ?? [];
 				}
 			} catch {
 				// Proceed pickless if graph snapshot is unavailable.

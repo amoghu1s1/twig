@@ -44,12 +44,12 @@ function countReadsIn(t: TestContext, dirOrFile: string): { count: () => number;
 	};
 }
 
-describe("ChatStore summary & 16-entry LRU cache", () => {
+describe("ChatStore summary & 96-entry LRU cache", () => {
 	beforeEach(() => {
 		clearDir(PATHS.chats);
 	});
 
-	it("listChats() populates/reuses summary cache and detects external write/add/unlink", (t) => {
+	it("listChats() populates/reuses summary cache and detects external write/add/unlink", async (t) => {
 		const c1 = chatStore.createChat("Alpha");
 		const c2 = chatStore.createChat("Beta");
 		const counter = countReadsIn(t, PATHS.chats);
@@ -64,13 +64,24 @@ describe("ChatStore summary & 16-entry LRU cache", () => {
 		assert.equal(counter.count(), 0);
 		assert.deepEqual(second.map((s) => s.id), first.map((s) => s.id));
 
-		// External modification of c1 only re-reads c1.
+		// External modification of c1 only re-reads c1. The Part 4.4 list
+		// cache keys on (store version, chats-dir mtime): an external writer
+		// replacing the file atomically (temp + rename, as writeChat itself
+		// does) moves the directory mtime and is picked up here; a purely
+		// in-place truncate edit is the accepted blind spot of that key
+		// (all in-process writes bump the version instead). The sleeps step
+		// over the directory timestamp tick (~1ms coarse timestamps): a
+		// mutation landing in the SAME tick as the last scan's captured
+		// dir-mtime is indistinguishable from no mutation by that key.
+		const stepOverTick = () => new Promise((resolve) => setTimeout(resolve, 5));
+		await stepOverTick();
 		const c1File = path.join(PATHS.chats, `${c1.id}.json`);
 		const rawC1 = JSON.parse(fs.readFileSync(c1File, "utf-8")) as Record<string, unknown>;
 		counter.reset();
 		const later = new Date(Date.now() + 5_000).toISOString();
+		const c1Tmp = path.join(PATHS.chats, `${c1.id}.json.external-tmp`);
 		fs.writeFileSync(
-			c1File,
+			c1Tmp,
 			JSON.stringify({
 				...rawC1,
 				title: "Alpha Updated Externally",
@@ -79,6 +90,7 @@ describe("ChatStore summary & 16-entry LRU cache", () => {
 			}),
 			"utf-8",
 		);
+		fs.renameSync(c1Tmp, c1File);
 		const third = chatStore.listChats();
 		assert.equal(counter.count(), 1, "only modified chat file is re-parsed");
 		assert.equal(third[0]?.id, c1.id, "sort order reflects updated updatedAt");
@@ -87,6 +99,7 @@ describe("ChatStore summary & 16-entry LRU cache", () => {
 		assert.equal(third[1]?.id, c2.id);
 
 		// External addition of a new chat file only parses the new file.
+		await stepOverTick();
 		counter.reset();
 		const extId = "chat_external_add";
 		fs.writeFileSync(
@@ -105,6 +118,7 @@ describe("ChatStore summary & 16-entry LRU cache", () => {
 		assert.ok(fourth.some((s) => s.id === extId));
 
 		// External deletion evicts from summary cache with zero reads.
+		await stepOverTick();
 		counter.reset();
 		fs.unlinkSync(path.join(PATHS.chats, `${c2.id}.json`));
 		const fifth = chatStore.listChats();
@@ -113,15 +127,15 @@ describe("ChatStore summary & 16-entry LRU cache", () => {
 		assert.equal(chatStore.getChat(c2.id), null);
 	});
 
-	it("getChat() enforces 16-entry LRU eviction, write-through, external updates, and mutation isolation", (t) => {
-		const chats = Array.from({ length: 17 }, (_, i) => chatStore.createChat(`Chat ${i}`));
+	it("getChat() enforces 96-entry LRU eviction, write-through, external updates, and mutation isolation", (t) => {
+		const chats = Array.from({ length: 97 }, (_, i) => chatStore.createChat(`Chat ${i}`));
 		const counter = countReadsIn(t, PATHS.chats);
 
-		// chats[1..16] should be in the 16-entry LRU; chats[0] was evicted when chats[16] was written.
-		for (let i = 1; i <= 16; i++) {
+		// chats[1..96] should be in the 96-entry LRU; chats[0] was evicted when chats[96] was written.
+		for (let i = 1; i <= 96; i++) {
 			assert.equal(chatStore.getChat(chats[i]!.id)?.title, `Chat ${i}`);
 		}
-		assert.equal(counter.count(), 0, "all 16 MRU entries served from cache");
+		assert.equal(counter.count(), 0, "all 96 MRU entries served from cache");
 
 		// Reading chats[1] promotes it, so reading chats[0] evicts chats[2] (not chats[1]).
 		assert.equal(chatStore.getChat(chats[1]!.id)?.title, "Chat 1");
@@ -136,12 +150,18 @@ describe("ChatStore summary & 16-entry LRU cache", () => {
 		assert.equal(chatStore.getChat(chats[2]!.id)?.title, "Chat 2");
 		assert.equal(counter.count(), 1, "LRU entry chats[2] was evicted");
 
-		// In-process write-through keeps cache warm and strips undefined fields like JSON on disk.
+		// In-process write-through keeps cache warm. The cached record is a
+		// structuredClone of the written record (Part 2.1), so an
+		// undefined-valued field is RETAINED in cache (reads treat it
+		// identically) while disk still strips it at stringify time.
 		counter.reset();
 		chatStore.saveSettings(chats[2]!.id, { model: { provider: "openai", id: "gpt-5" }, thinkingLevel: undefined });
 		const withSettings = chatStore.getChat(chats[2]!.id)!;
 		assert.equal(counter.count(), 0);
-		assert.equal("thinkingLevel" in (withSettings.settings ?? {}), false);
+		assert.equal(withSettings.settings?.thinkingLevel, undefined);
+		const diskSettings = (JSON.parse(fs.readFileSync(path.join(PATHS.chats, `${chats[2]!.id}.json`), "utf-8")) as { settings?: Record<string, unknown> }).settings ?? {};
+		assert.equal("thinkingLevel" in diskSettings, false, "disk bytes strip undefined fields, as before");
+		counter.reset();
 		chatStore.saveSettings(chats[2]!.id, {});
 		// Clear settings back to undefined via external write or verify further:
 		const callerMsgs = [{ role: "user", content: "first", timestamp: 1 }] as never[];

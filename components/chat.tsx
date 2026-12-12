@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { useChatSession } from "@/components/session";
@@ -1512,16 +1512,22 @@ export function Chat({
 	planOpenRef.current = planOpen;
 	const setupOpenRef = useRef(setupOpen);
 	setupOpenRef.current = setupOpen;
+	// Non-urgent derivations (Part 1.3): the plan tree/jump targets, the
+	// session-turn index and the latest answered card read the DEFERRED copy
+	// so a streaming chunk doesn't pay their full-transcript scans in the
+	// urgent render. Transcript rows, pending, activeProblem and the dock
+	// gates keep reading the live `messages`/`nativeMessages`.
+	const deferredMessages = useDeferredValue(messages);
 	// The session's live plan (drives the top-bar chip; the marginalia
 	// derives its own from the same transcript).
-	const planTree = useMemo(() => latestTree(messages), [messages]);
-	const planJumpTargets = useMemo(() => (planTree ? planNodeJumpTargets(planTree, messages) : new Map<string, string>()), [planTree, messages]);
+	const planTree = useMemo(() => latestTree(deferredMessages), [deferredMessages]);
+	const planJumpTargets = useMemo(() => (planTree ? planNodeJumpTargets(planTree, deferredMessages) : new Map<string, string>()), [planTree, deferredMessages]);
 	const jumpablePlanNodes = useMemo(() => new Set(planJumpTargets.keys()), [planJumpTargets]);
-	const sessionTurns = useMemo(() => extractSessionTurns(messages), [messages]);
+	const sessionTurns = useMemo(() => extractSessionTurns(deferredMessages), [deferredMessages]);
 
 	const latestAnsweredCardId = useMemo(() => {
-		for (let mi = messages.length - 1; mi >= 0; mi--) {
-			const parts = messages[mi]!.parts;
+		for (let mi = deferredMessages.length - 1; mi >= 0; mi--) {
+			const parts = deferredMessages[mi]!.parts;
 			for (let pi = parts.length - 1; pi >= 0; pi--) {
 				const part = parts[pi]!;
 				if (part.state !== "output-available" || !part.toolCallId) continue;
@@ -1538,7 +1544,7 @@ export function Chat({
 			}
 		}
 		return null;
-	}, [messages]);
+	}, [deferredMessages]);
 	cardCollapseStore.setLatestCardId(latestAnsweredCardId);
 
 	const jumpFlashRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
@@ -1688,16 +1694,26 @@ export function Chat({
 	// guess so the static paint has a sane tail. The first layout effect
 	// replaces it with the measured truth before paint.
 	const [dockReserve, setDockReserve] = useState(208);
+	// Slim-turns contract (Part 2.3) — server `?fields=turns` must return:
+	//   turns:   TurnUsage[]                       (the full record's `turns` log, verbatim)
+	//   pricing: SessionPricing | undefined        (the full record's `pricing` projection)
+	// (turnInFlight/turnError/compacting ride along server-side but this
+	// sync consumes neither — exactly as the readRecord path ignored them.)
+	// A slow older read must never overwrite a newer one (cf. syncSeq).
+	const syncTurnsSeq = useRef(0);
 	const syncTurns = useCallback(async () => {
+		const mine = ++syncTurnsSeq.current;
 		try {
-			const record = await readRecord({ adoption: "none" });
-			if (!record) return;
+			const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}?fields=turns`);
+			if (!res.ok) return;
+			const record = (await res.json()) as { turns?: TurnUsage[]; pricing?: SessionPricing };
+			if (mine !== syncTurnsSeq.current) return;
 			if (Array.isArray(record.turns)) setTurns(record.turns);
 			setPricing(record.pricing);
 		} catch {
 			// transient blip: stats stay on the last known figures
 		}
-	}, [readRecord]);
+	}, [chatId]);
 	useEffect(() => {
 		void syncTurns();
 	}, [syncTurns]);

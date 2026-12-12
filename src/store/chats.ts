@@ -33,12 +33,19 @@ import { activeProblemOf, danglingQuestionOf } from "../core/native-messages.ts"
 import { phaseAt3Lh } from "../core/phases.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 
-const MAX_CHAT_RECORD_LRU = 16;
+const MAX_CHAT_RECORD_LRU = 96;
 
 interface ChatSummaryCacheEntry {
 	mtimeMs: number;
 	size: number;
 	summary: ChatSummary;
+	/** Server-only retained projection (Part 3.1-costs): the record's
+	 *  extraction-usage log, captured at projection time for
+	 *  listChatCostInputs. Always the array from the CLONED cached record
+	 *  (writeChat's diskRecord / listChats' LRU-or-disk record) — never
+	 *  mutated in place (appends replace it on a fresh getChat clone), so
+	 *  holding the reference is safe. Never serialized into summaries. */
+	extractions?: ExtractionRunUsage[];
 }
 
 interface ChatRecordCacheEntry {
@@ -87,6 +94,28 @@ function setLruEntry(lru: Map<string, ChatRecordCacheEntry>, id: string, entry: 
 function invalidateChatCache(dir: string, id: string): void {
 	summaryCacheFor(dir).delete(id);
 	recordLruFor(dir).delete(id);
+}
+
+// ─── Chat-list version cache (Part 4.4) ─────────────────────────────────────
+// listChats() is called by many read surfaces per request burst; its cold
+// path (readdir + one stat per chat file) is pure overhead when nothing
+// changed. Every in-process write bumps `chatListVersion` (writeChat /
+// deleteChat below), and the chats DIRECTORY's mtime moves on any file
+// add/remove/rename — so a matching (version, dir, dirMtimeMs) triple
+// proves the cached sorted list is still exact and can be served without
+// touching a single chat file. Accepted trade (by design): an external
+// IN-PLACE truncate edit of an existing record moves neither signal and is
+// only picked up at the next in-process write or directory change; every
+// store write path (the only writers in the app) bumps the version.
+let chatListVersion = 0;
+let cachedChatList: { version: number; dir: string; dirMtimeMs: number; sorted: ChatSummary[] } | null = null;
+
+function chatsDirMtimeMs(dir: string): number | null {
+	try {
+		return fs.statSync(/* turbopackIgnore: true */ dir).mtimeMs;
+	} catch {
+		return null;
+	}
 }
 
 function chatFile(id: string): string {
@@ -150,7 +179,8 @@ function projectChatSummary(record: ChatRecord): ChatSummary | null {
 /** THE SILENCE LAW (push S6, 2026-10-02): chats-changed announces ONLY
  *  list-SHAPE mutations — createChat, renameChat, deleteChat (below,
  *  each emits post-write). The content writers (saveMessages,
- *  appendTurnUsage, appendExtractionUsage, saveSettings, saveTree) are
+ *  saveMessagesWithUsage, appendTurnUsage, appendExtractionUsage,
+ *  saveSettings, saveTree) are
  *  DELIBERATELY SILENT: saveMessages fires per turn-persist and would
  *  spam the bus, and every list-visible change it causes (title, order,
  *  phase, busy, pendingQuestion) is already announced by turn-started /
@@ -184,20 +214,54 @@ function createChat(
  *  record persist goes through here and carries the CURRENT version stamp —
  *  lazy migration means existing files only get stamped on their next write.
  *  A future-version guard lives on the read side (getChat). */
-function writeChat(record: ChatRecord): void {
+function writeChat(record: ChatRecord, opts?: { resummarize?: boolean }): void {
+	const resummarize = opts?.resummarize ?? true;
 	const file = chatFile(record.id);
-	const json = JSON.stringify({ ...record, version: CURRENT_CHAT_VERSION }, null, "\t");
-	writeFileAtomicSync(file, json, { allowInPlaceFallback: true });
 	const dir = PATHS.chats;
+	// Clone BEFORE stringify (Part 2.1): the cache holds this clone and disk
+	// gets the stringified versioned record — identical bytes to the old
+	// stringify-then-JSON.parse(json) round-trip, without re-parsing what
+	// we just serialized. One semantic difference, deliberately accepted:
+	// undefined-valued properties are RETAINED in the cached clone (disk
+	// still strips them at stringify); every read treats them identically.
+	const versioned: ChatRecord = { ...record, version: CURRENT_CHAT_VERSION };
+	const diskRecord = structuredClone(versioned);
+	const json = JSON.stringify(versioned, null, "\t");
+	// resummarize:false is ONLY for writes that touch turns/extractions
+	// exclusively (appendTurnUsage / appendExtractionUsage): those fields
+	// are stripped by the summary projection and updatedAt is untouched,
+	// so the summary provably cannot change. Capture the pre-write stat:
+	// a summary entry fresh against the pre-write file may be re-blessed
+	// with the new stat (and refreshed retained extractions) instead of
+	// re-projected; a stale or absent entry is dropped and rebuilt lazily
+	// by listChats from the LRU clone below.
+	let preWriteStat: { mtimeMs: number; size: number } | null = null;
+	if (!resummarize) {
+		try {
+			const s = fs.statSync(/* turbopackIgnore: true */ file);
+			preWriteStat = { mtimeMs: s.mtimeMs, size: s.size };
+		} catch {
+			preWriteStat = null;
+		}
+	}
+	writeFileAtomicSync(file, json, { allowInPlaceFallback: true });
+	chatListVersion++;
 	try {
 		const stat = fs.statSync(/* turbopackIgnore: true */ file);
-		// Parse the exact serialized JSON so cached records match disk reads (e.g. undefined properties stripped).
-		const diskRecord = JSON.parse(json) as ChatRecord;
 		setLruEntry(recordLruFor(dir), record.id, { mtimeMs: stat.mtimeMs, size: stat.size, record: diskRecord });
-		const summary = projectChatSummary(diskRecord);
 		const summaries = summaryCacheFor(dir);
-		if (summary) summaries.set(record.id, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
-		else summaries.delete(record.id);
+		if (resummarize) {
+			const summary = projectChatSummary(diskRecord);
+			if (summary) summaries.set(record.id, { mtimeMs: stat.mtimeMs, size: stat.size, summary, extractions: diskRecord.extractions });
+			else summaries.delete(record.id);
+		} else {
+			const existing = summaries.get(record.id);
+			if (existing && preWriteStat && existing.mtimeMs === preWriteStat.mtimeMs && existing.size === preWriteStat.size) {
+				summaries.set(record.id, { mtimeMs: stat.mtimeMs, size: stat.size, summary: existing.summary, extractions: diskRecord.extractions });
+			} else {
+				summaries.delete(record.id);
+			}
+		}
 	} catch {
 		invalidateChatCache(dir, record.id);
 	}
@@ -234,6 +298,19 @@ function listChats(): ChatSummary[] {
 	try {
 		const dir = PATHS.chats;
 		fs.mkdirSync(dir, { recursive: true });
+		// Part 4.4 fast path: version + directory mtime unchanged ⇒ the
+		// cached sorted list is still exact. Serve a shallow COPY of the
+		// array (callers may sort/push their result — the old code handed
+		// out a fresh array per call too; the summary OBJECTS inside were
+		// already shared with the cache then, and no caller mutates them:
+		// the chats route spreads, the rest read fields).
+		const dirMtimeMs = chatsDirMtimeMs(dir);
+		if (
+			cachedChatList && cachedChatList.version === chatListVersion && cachedChatList.dir === dir &&
+			dirMtimeMs !== null && cachedChatList.dirMtimeMs === dirMtimeMs
+		) {
+			return [...cachedChatList.sorted];
+		}
 		const files = fs.readdirSync(/* turbopackIgnore: true */ dir).filter((f) => f.endsWith(".json"));
 		const summaries = summaryCacheFor(dir);
 		const lru = recordLruFor(dir);
@@ -271,7 +348,7 @@ function listChats(): ChatSummary[] {
 				summaries.delete(id);
 				continue;
 			}
-			summaries.set(id, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+			summaries.set(id, { mtimeMs: stat.mtimeMs, size: stat.size, summary, extractions: record.extractions });
 			out.push(summary);
 		}
 
@@ -282,22 +359,55 @@ function listChats(): ChatSummary[] {
 			if (!present.has(id)) lru.delete(id);
 		}
 
-		return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+		const sorted = out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+		cachedChatList = { version: chatListVersion, dir, dirMtimeMs: chatsDirMtimeMs(dir) ?? -1, sorted };
+		return [...sorted];
 	} catch {
 		return [];
 	}
+}
+
+/** Part 3.1-costs (store half): the chat-front-door inputs of the graph
+ *  cost fold — title + extraction-usage log per chat that has any — read
+ *  from the summary cache's retained server-only `extractions` instead of
+ *  one full-record read per chat. Byte-identical in effect to the old
+ *  server/graph.ts graphCosts() chats fold: title ?? id, chats with empty
+ *  or absent extractions skipped. Cold cache builds its entries by
+ *  scanning the directory exactly as listChats does (the listChats() call
+ *  below; on a warm version/dir-mtime hit those entries already exist). */
+export function listChatCostInputs(): { title: string; extractions: ExtractionRunUsage[] }[] {
+	listChats();
+	const summaries = summaryCacheFor(PATHS.chats);
+	const out: { title: string; extractions: ExtractionRunUsage[] }[] = [];
+	for (const [id, entry] of summaries) {
+		if (entry.extractions?.length) {
+			out.push({ title: entry.summary.title ?? id, extractions: entry.extractions });
+		}
+	}
+	return out;
 }
 
 /** Persist the full native message list (the record IS the agent state —
  *  Wave B: replay is state.messages = record.messages). SILENT by the
  *  events law — see the SILENCE LAW comment at createChat. */
 function saveMessages(id: string, messages: LhMessage[]): void {
+	saveMessagesWithUsage(id, messages);
+}
+
+/** Persist the message list AND (when given) one turn-usage entry in ONE
+ *  read-modify-write (Part 2.1 — the turn-settle path used to pay two
+ *  full-record writes: saveMessages here, appendTurnUsage after). The
+ *  usage append reuses appendTurnUsage's idempotence rule verbatim (see
+ *  appendTurnUsageToRecord); updatedAt bumps like saveMessages, so the
+ *  summary IS re-projected (messages feed messageCount/phase/pending). */
+function saveMessagesWithUsage(id: string, messages: LhMessage[], usage?: TurnUsage): void {
 	const record = getChat(id);
 	if (!record) throw new Error(`Chat not found: ${id}`);
 	// Side-delivery watermarks are part of the appended native entries,
 	// so input + updates commit together without mutating thread history.
 	record.messages = messages;
 	record.updatedAt = new Date().toISOString();
+	if (usage) appendTurnUsageToRecord(record, usage);
 	writeChat(record);
 }
 
@@ -315,29 +425,41 @@ function saveImageSnapshot(id: string, snapshotId: string, image: ImageSnapshot)
 	writeChat(record);
 }
 
-/** Append one usage entry to the record's turn log — idempotent per
- * turn id: each REQUEST carries its own id, so a replay of the same turn's
- * persist appends once, while continuation turns (which share a response
- *  message id) each keep their usage. */
-function appendTurnUsage(id: string, entry: TurnUsage): void {
-	const record = getChat(id);
-	if (!record) throw new Error(`Chat not found: ${id}`);
+/** The turn-log append shared by appendTurnUsage and
+ *  saveMessagesWithUsage — idempotent per turn id: each REQUEST carries
+ *  its own id, so a replay of the same turn's persist appends once, while
+ *  continuation turns (which share a response message id) each keep
+ *  their usage. Mutates the caller's freshly-cloned record only. */
+function appendTurnUsageToRecord(record: ChatRecord, entry: TurnUsage): void {
 	record.turns = record.turns?.some((t) => t.id === entry.id)
 		? record.turns
 		: [...(record.turns ?? []), entry];
-	writeChat(record);
+}
+
+/** Append one usage entry to the record's turn log — see
+ *  appendTurnUsageToRecord for the idempotence rule. Turns are excluded
+ *  from the summary projection and updatedAt is untouched, so the write
+ *  skips re-projection (resummarize: false — summary provably unchanged). */
+function appendTurnUsage(id: string, entry: TurnUsage): void {
+	const record = getChat(id);
+	if (!record) throw new Error(`Chat not found: ${id}`);
+	appendTurnUsageToRecord(record, entry);
+	writeChat(record, { resummarize: false });
 }
 
 /** Append one extraction-run usage entry to the record's extractions
  * log — idempotent per startedAt: a retry that reaches the append twice
- * (abort replays) does not double-count spend. */
+ * (abort replays) does not double-count spend. Extractions are excluded
+ * from the summary projection and updatedAt is untouched, so the write
+ * skips re-projection (resummarize: false); the retained cost entry is
+ * refreshed from the new record inside writeChat. */
 function appendExtractionUsage(id: string, entry: ExtractionRunUsage): void {
 	const record = getChat(id);
 	if (!record) throw new Error(`Chat not found: ${id}`);
 	record.extractions = record.extractions?.some((r) => r.startedAt === entry.startedAt)
 		? record.extractions
 		: [...(record.extractions ?? []), entry];
-	writeChat(record);
+	writeChat(record, { resummarize: false });
 }
 
 /** Persist the per-chat model/thinking settings — replace-whole (the
@@ -392,6 +514,7 @@ function deleteChat(id: string): boolean {
 	try {
 		fs.unlinkSync(file);
 		removeLeftoverTemps(file);
+		chatListVersion++;
 		invalidateChatCache(PATHS.chats, id);
 		emit("chats-changed", {}); // only a real removal — the present-entry law
 		return true;
@@ -519,6 +642,7 @@ export const chatStore: ChatStore = {
 	getChat,
 	listChats,
 	saveMessages,
+	saveMessagesWithUsage,
 	saveImageSnapshot,
 	saveTree,
 	rewindMessages,

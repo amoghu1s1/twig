@@ -69,7 +69,7 @@ import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider } from "@/components/settings/controls";
 import Link from "next/link";
 import { FileTextIcon, ListTreeIcon, Loader2Icon, RotateCcwIcon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
-import { incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
+import { incrementalLayout, propositionSessionHref, storedPropositionNodes, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, fitTransform, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
 import { useAppearance } from "@/components/settings/appearance";
@@ -1831,7 +1831,7 @@ export const GraphView = memo(function GraphView({
 			    here.) */}
 			<ChainTableOverlay
 				open={chainsOpen}
-				nodes={snapshot?.propositions ?? []}
+				nodes={snapshot ? storedPropositionNodes(snapshot.nodes) : []}
 				chains={snapshot?.chains ?? []}
 				sessions={snapshot?.sessions ?? {}}
 				fileSources={snapshot?.fileSources ?? {}}
@@ -1844,7 +1844,7 @@ export const GraphView = memo(function GraphView({
 				onSelectionChange={(ids) => {
 					// Resolve ids → nodes against the live snapshot; the
 					// caller holds the pick set (count + seed).
-					const props = snapshot?.propositions ?? [];
+					const props = snapshot?.nodes ?? [];
 					const picked: { id: string; name: string; statement: string }[] = [];
 					for (const id of ids) {
 						const n = props.find((node) => node.id === id);

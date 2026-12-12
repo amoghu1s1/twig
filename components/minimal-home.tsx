@@ -24,7 +24,7 @@ import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { GraphCostControl } from "@/components/graph-view.tsx";
 import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImport } from "@/components/notes-import.tsx";
 import { Hint } from "@/components/ui/hint";
-import type { ChatSummary, GraphCostSummary, GraphSnapshot } from "@/src/core";
+import { storedPropositionNodes, type ChatSummary, type GraphCostSummary, type GraphSnapshot } from "@/src/core";
 
 /** The quiet centered summary — a pure body (props in, markup out) so
  * the render suite can pin it statically. Very quiet by owner ruling:
@@ -137,7 +137,7 @@ export const MinimalHome = memo(function MinimalHome({
 			{/* The quiet summary — centered, biased up off the composer. */}
 			<div className="pointer-events-none flex h-full items-center justify-center pb-40">
 				<KnowledgeSummary
-					propositions={snapshot?.propositions.length ?? 0}
+					propositions={snapshot ? storedPropositionNodes(snapshot.nodes).length : 0}
 					chains={snapshot?.chains.length ?? 0}
 					teachSessions={teachSessions}
 					practiceSessions={practiceSessions}
@@ -183,7 +183,7 @@ export const MinimalHome = memo(function MinimalHome({
 			    paint after everything it covers. */}
 			<ChainTableOverlay
 				open={chainsOpen}
-				nodes={snapshot?.propositions ?? []}
+				nodes={snapshot ? storedPropositionNodes(snapshot.nodes) : []}
 				chains={snapshot?.chains ?? []}
 				sessions={snapshot?.sessions ?? {}}
 				fileSources={snapshot?.fileSources ?? {}}
@@ -196,7 +196,7 @@ export const MinimalHome = memo(function MinimalHome({
 				onSelectionChange={(ids) => {
 					// Resolve ids → nodes against the live snapshot; the
 					// caller holds the pick set (count + seed).
-					const props = snapshot?.propositions ?? [];
+					const props = snapshot?.nodes ?? [];
 					const picked: { id: string; name: string; statement: string }[] = [];
 					for (const id of ids) {
 						const n = props.find((node) => node.id === id);

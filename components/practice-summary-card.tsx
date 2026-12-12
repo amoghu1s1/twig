@@ -49,12 +49,12 @@ export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 		setBusyKind(targetKind);
 		setError(null);
 		try {
-			let allNodes: GraphSnapshot["propositions"] = [];
+			let allNodes: GraphSnapshot["nodes"] = [];
 			try {
 				const res = await fetch("/api/graph");
 				if (res.ok) {
 					const snap = (await res.json()) as GraphSnapshot;
-					allNodes = snap.propositions ?? [];
+					allNodes = snap.nodes ?? [];
 				}
 			} catch {
 				// Proceed pickless if graph snapshot is unavailable.

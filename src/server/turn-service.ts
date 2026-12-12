@@ -24,6 +24,7 @@ import { planBlocksFor } from "../core/plan-blocks.ts";
 import { coverageOf } from "../core/coverage.ts";
 import { foldWarrantLedger } from "../core/warrant.ts";
 import type { ChatStore, GraphStore } from "../core/ports.ts";
+import type { TurnUsage } from "../core/contracts.ts";
 import type { ExtractionPipeline } from "../agent/subagents/extraction.ts";
 import { ModelsNotConfiguredError, ProviderKeyMissingError } from "../core/settings.ts";
 
@@ -54,6 +55,14 @@ export class TurnPersistenceError extends Error {
  * - Plan blocks: one frozen snapshot per successful plan_init call,
  *   idempotent (persist replays are safe).
  *
+ * `usage` (Part 2.1): the turn's money-channel entry rides the SAME
+ * single write as the messages (saveMessagesWithUsage) instead of a
+ * second full-record rewrite at settle. It may be a ready-made entry, or
+ * a resolver receiving the stamped messages — id stamping happens HERE,
+ * so a usage entry whose messageId is "the first new assistant message"
+ * (the provenance rule) can only be built once stamping has run. The
+ * resolver returning undefined means "no usage for this settle".
+ *
  * Returns the stamped new messages (usage provenance reads them). Throws
  * TurnPersistenceError on failure so the runner can report it before DONE.
  */
@@ -63,6 +72,7 @@ export function persistTurn(
 	baseCount: number,
 	turnMessages: readonly AgentMessage[],
 	isAborted: boolean,
+	usage?: TurnUsage | ((stamped: LhMessage[]) => TurnUsage | undefined),
 ): LhMessage[] {
 	try {
 		const record = chatStore.getChat(chatId);
@@ -85,7 +95,18 @@ export function persistTurn(
 			...record.messages,
 			...stamped,
 		]);
-		chatStore.saveMessages(chatId, [...record.messages, ...stamped, ...blocks]);
+		const resolvedUsage = typeof usage === "function" ? usage(stamped) : usage;
+		const allMessages = [...record.messages, ...stamped, ...blocks];
+		if (typeof chatStore.saveMessagesWithUsage === "function") {
+			chatStore.saveMessagesWithUsage(chatId, allMessages, resolvedUsage);
+		} else if (resolvedUsage) {
+			// A store double predating the single-write seam: keep the turn
+			// durable with the old two-write sequence rather than failing it.
+			chatStore.saveMessages(chatId, allMessages);
+			chatStore.appendTurnUsage(chatId, resolvedUsage);
+		} else {
+			chatStore.saveMessages(chatId, allMessages);
+		}
 		return stamped;
 	} catch (err) {
 		console.error(`[chat ${chatId}] persist failed:`, err, { isAborted });

@@ -9,7 +9,7 @@ const { activate, pack, estimate } = require('../src/backend.cjs');
 const { defaults } = require('../src/store.cjs');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const node = (id, source = 'source') => ({ id, name: `Fact ${id}`, statement: `Statement ${id}`, provenance: [{ chatId: source }] });
-const graph = (...ids) => ({ propositions: ids.map(id => node(id)), chains: [], sessions: { source: 'Source lesson' }, fileSources: {} });
+const graph = (...ids) => ({ nodes: ids.map(id => node(id)), chains: [], sessions: { source: 'Source lesson' }, fileSources: {} });
 const cards = (id, ...questions) => ({ propositionId: id, cards: questions.map(question => ({ question, answer: `Answer: ${question}` })) });
 const result = (...rows) => ({ propositions: rows });
 
@@ -361,7 +361,7 @@ test('manual writes reject blank content, missing destinations and archived grap
   await assert.rejects(h.call('create-card', { ...input, deckId: 'missing' }), /Deck not found/);
   await assert.rejects(h.call('create-cue', { propositionId: 'missing', question: 'Q', answer: 'A', requestId: 'x' }), /Proposition not found/);
   for (const key of ['question', 'answer', 'requestId']) await assert.rejects(h.call('create-cue', { propositionId: 'p1', question: 'Q', answer: 'A', requestId: 'x', [key]: '' }), /blank/);
-  h.graph.propositions = [];
+  h.graph.nodes = [];
   await assert.rejects(h.call('create-cue', { propositionId: 'p1', question: 'Q', answer: 'A', requestId: 'x' }), /no longer|archived/);
   assert.deepEqual(h.disk(), before);
 });
@@ -645,7 +645,7 @@ test('reordering skips deleted cues and archived propositions', async t => {
   await h.call('delete-cue', { propositionId: 'p1', cueId: first.cues[1].id, version: first.version });
   await h.call('reorder', { kind: 'cue', propositionId: 'p1', id: first.cues[2].id, direction: -1 });
   assert.deepEqual(h.state().propositions.find(p => p.id === 'p1').cues.filter(c => !c.deleted).map(c => c.question), ['Last', 'First']);
-  h.graph.propositions = h.graph.propositions.filter(p => p.id !== 'p2');
+  h.graph.nodes = h.graph.nodes.filter(p => p.id !== 'p2');
   const deckId = h.state().decks[0].id;
   await h.call('reorder', { kind: 'proposition', deckId, id: 'p3', direction: -1 });
   assert.deepEqual(h.state().decks[0].propositionIds, ['p3', 'p2', 'p1']);
@@ -669,16 +669,16 @@ test('packing includes complete immediate chains and only active cues, never del
   assert.equal(input.sources[0].label, 'Source lesson');
   assert.throws(() => pack(g, [], state), /Select at least one/);
   assert.throws(() => pack(g, ['missing'], state), /no longer in the graph/);
-  assert.throws(() => pack({ ...g, propositions: g.propositions.filter(p => p.id !== 'b') }, ['c'], state), /Incomplete reasoning chain: b/);
+  assert.throws(() => pack({ ...g, nodes: g.nodes.filter(p => p.id !== 'b') }, ['c'], state), /Incomplete reasoning chain: b/);
   assert.deepEqual(pack(g, ['c'], { ...state, settings: { ...state.settings, chunkBudget: 1 } }), [input], 'an indivisible target rides alone, outside context does not consume its budget');
 });
 
 test('graph chunks budget selected target text only, independent of immediate chains and active card context', () => {
   const g = graph('p1', 'p2', 'context');
-  g.propositions[2].statement = 'Neighboring context '.repeat(1000);
+  g.nodes[2].statement = 'Neighboring context '.repeat(1000);
   g.chains = [{ id: 'joint', premises: ['p1', 'context'], conclusion: 'p2' }];
   const targetTokens = p => Math.ceil(`${p.name}\n${p.statement}`.length / 4);
-  const budget = targetTokens(g.propositions[0]) + targetTokens(g.propositions[1]);
+  const budget = targetTokens(g.nodes[0]) + targetTokens(g.nodes[1]);
   const state = { settings: { ...defaults(), chunkBudget: budget }, propositions: {
     p1: { cues: [{ question: 'Active', answer: 'Long answer '.repeat(500) }, { question: 'Deleted', answer: 'Deleted text '.repeat(500), deleted: true }] },
   } };
@@ -729,9 +729,9 @@ test('generation applies only accepted terminal success; invalid submissions rep
 
 test('independent chunks accept successful work despite another failure', async t => {
   const g = graph('p1', 'p2');
-  for (const p of g.propositions) p.statement = 'Context '.repeat(200);
+  for (const p of g.nodes) p.statement = 'Context '.repeat(200);
   const h = harness(t, g);
-  const p = g.propositions[0];
+  const p = g.nodes[0];
   await h.call('save-settings', { chunkBudget: Math.ceil(`${p.name}\n${p.statement}`.length / 4) });
   const tasks = await h.start(['p1', 'p2']);
   assert.equal(tasks.length, 2);
@@ -898,7 +898,7 @@ test('cue filters are strict for empty, unknown, deleted or archived selections 
   for (const scope of [{ deckIds: [] }, { propositionIds: [] }]) {
     assert.equal((await h.call('next-review', { ...scope, cueIds: [p.cues[1].id] })).ticket, null);
   }
-  h.graph.propositions = h.graph.propositions.filter(p => p.id !== 'p1');
+  h.graph.nodes = h.graph.nodes.filter(p => p.id !== 'p1');
   assert.equal((await h.call('next-review', { cueIds: [p.cues[1].id] })).ticket, null);
   assert.ok((await h.call('next-review')).ticket);
   assert.deepEqual(h.disk(), before);
@@ -1039,7 +1039,7 @@ test('remaining combines ready due and admissible new propositions, excluding fu
   assert.deepEqual(h.disk(), before);
   await h.call('delete-cue', { propositionId: learning.id, cueId: learning.learningCueId, version: learning.version });
   assert.equal((await h.call('next-review', { cueIds: [alternate.id, newCue.id] })).remaining, 2, 'deleted pin falls back within the selected pool');
-  h.graph.propositions = h.graph.propositions.filter(p => p.id !== 'review');
+  h.graph.nodes = h.graph.nodes.filter(p => p.id !== 'review');
   assert.equal((await h.call('next-review')).remaining, 2, 'archived due propositions are excluded');
   await h.call('save-deck', { id: h.state().decks[0].id, newLimit: 0 });
   assert.equal((await h.call('next-review')).remaining, 1, 'ready due obligations are uncapped even when new admissions are zero');
@@ -1093,7 +1093,7 @@ test('get-state adds read-only aggregate statistics, deduplicating shared propos
   assert.deepEqual(stats.states, { new: 1, learning: 1, review: 0, relearning: 0 });
   assert.equal(stats.due[1].count, 1, 'future learning later today is in the today bar');
   assert.equal(stats.activity.at(-1).count, 1);
-  h.graph.propositions = h.graph.propositions.filter(p => p.id !== 'p1');
+  h.graph.nodes = h.graph.nodes.filter(p => p.id !== 'p1');
   const p2 = h.state().propositions.find(p => p.id === 'p2');
   await h.call('delete-cue', { propositionId: p2.id, cueId: p2.cues[0].id, version: p2.version });
   const before = h.disk(), state = await h.call('get-state');
@@ -1108,12 +1108,12 @@ test('missing graph propositions archive non-destructively and return with the s
   const h = harness(t);
   await h.generate(cards('p1', 'Retained cue'));
   const before = h.state().propositions[0];
-  const original = h.graph.propositions[0];
-  h.graph.propositions = [];
+  const original = h.graph.nodes[0];
+  h.graph.nodes = [];
   assert.equal(h.state().propositions[0].archived, true);
   assert.equal((await h.call('next-review')).ticket, null);
   assert.deepEqual(h.state().propositions[0].cues, before.cues);
-  h.graph.propositions = [{ ...original, provenance: [{ chatId: 'different-source' }] }];
+  h.graph.nodes = [{ ...original, provenance: [{ chatId: 'different-source' }] }];
   const restored = h.state().propositions[0];
   assert.equal(restored.archived, false);
   assert.deepEqual(restored.schedule, before.schedule);

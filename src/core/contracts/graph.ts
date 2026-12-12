@@ -133,6 +133,26 @@ export interface GraphNode {
 	provenance: ProvenancePoint[];
 }
 
+/** The id namespace of a DERIVED implication node — the junction of a live
+ *  multi-premise chain: its id IS its chain's id (newGraphChainId,
+ *  core/graph.ts). Stored propositions are minted by newGraphNodeId
+ *  ("n_" + hex), the two namespaces collision-free by construction, so the
+ *  prefix is the discriminator (tests/graph.test.ts pins that no stored
+ *  node ever carries it). */
+export const IMPLICATION_NODE_ID_PREFIX = "arg_";
+
+/** True for a derived implication node: pure canvas geometry, never a stored
+ *  proposition (never a chain-table row, a picker entry, or a graph count). */
+export const isImplicationNode = (node: Pick<GraphNode, "id">): boolean =>
+	node.id.startsWith(IMPLICATION_NODE_ID_PREFIX);
+
+/** The STORED proposition nodes alone — what the snapshot's former
+ *  `propositions` field carried. `GraphSnapshot.nodes` is the canvas image
+ *  (stored propositions + derived implication nodes); consumers that read
+ *  the world take this list, never the image. */
+export const storedPropositionNodes = (nodes: readonly GraphNode[]): GraphNode[] =>
+	nodes.filter((node) => !isImplicationNode(node));
+
 /** sessions.jsonl line — the emission checkpoint for one chat (which chats
  *  have been folded, and through which updatedAt — never fold twice). */
 export interface SessionCheckpoint {
@@ -284,12 +304,9 @@ export interface Cluster {
  * layout and provenance data. Derived arrows/junctions are not stored arguments. */
 export interface GraphSnapshot {
 	/** Canvas nodes: propositions plus derived implication nodes for multi-premise
-	 * chains. Each implication node uses its chain's ID. */
+	 * chains. Each implication node uses its chain's ID. Stored-truth readers
+	 * (counts, the chain table, pickers) take storedPropositionNodes(nodes). */
 	nodes: GraphNode[];
-	/** The STORED proposition nodes alone (no derived implication nodes)
-	 *  — the stored truth, like `chains`: consumers that read the world
-	 *  (the chain table) take this list, never the canvas image. */
-	propositions: GraphNode[];
 	/** Derived canvas arrows: direct premise → conclusion for single-premise
 	 * chains, or premise → implication node → conclusion for multi-premise chains.
 	 * Rebuilt from chains, not stored separately. */

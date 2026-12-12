@@ -623,7 +623,6 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 
 	return {
 		nodes,
-		propositions: graph.nodes,
 		edges: view.edges,
 		logicalEdges: view.logicalEdges,
 		impLinks: view.impLinks,

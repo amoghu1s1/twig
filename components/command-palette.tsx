@@ -37,6 +37,7 @@ import {
 	KEYBOARD_ACTIONS,
 	loadOverrides,
 	READING_KIND_LABEL,
+	storedPropositionNodes,
 	type ChatListItem,
 	type GraphNode,
 	type GraphSnapshot,
@@ -508,11 +509,7 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 			.then((res) => (res.ok ? (res.json() as Promise<Partial<GraphSnapshot>>) : null))
 			.then((data) => {
 				if (ac.signal.aborted || !data) return;
-				const list = Array.isArray(data.propositions)
-					? data.propositions
-					: Array.isArray(data.nodes)
-						? data.nodes
-						: null;
+				const list = Array.isArray(data.nodes) ? storedPropositionNodes(data.nodes) : null;
 				if (list) setNodes(list);
 			})
 			.catch(() => {})

@@ -2,7 +2,7 @@
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { GraphSnapshot, PluginKnowledgePickerProps } from "@/src/core";
+import { storedPropositionNodes, type GraphSnapshot, type PluginKnowledgePickerProps } from "@/src/core";
 import { ChainTableOverlay } from "@/components/chain-table";
 import { NodePickerControl } from "@/components/composer-actions";
 import { HostDialog } from "@/components/host-dialog";
@@ -180,7 +180,7 @@ export function PluginKnowledgePicker({ value, onChange, disabled, signal, onErr
 
 	const table = snapshot && <ChainTableOverlay
 		open={visible} registerInteraction={false} pickerChrome
-		nodes={snapshot.propositions} chains={snapshot.chains}
+		nodes={storedPropositionNodes(snapshot.nodes)} chains={snapshot.chains}
 		sessions={snapshot.sessions} fileSources={snapshot.fileSources}
 		onClose={close} selectMode controlledSelection={new Set(value)}
 		onSelectionChange={(ids) => change([...ids])}

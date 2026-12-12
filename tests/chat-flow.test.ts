@@ -882,12 +882,10 @@ describe("canonical persistence failures", () => {
 		const chat = createConfiguredChat("Test: failed reply persistence");
 		createdChats.push(chat.id);
 		await drainTurn(post(chat.id, { type: "text", text: "quiz me" }), agentFactory(engine));
-		const save = chatStore.saveMessages;
-		let writes = 0;
-		chatStore.saveMessages = (id, messages) => {
-			if (++writes === 2) throw new Error("synthetic reply save failure");
-			return save(id, messages);
-		};
+		// Part 2.1: the settle write is saveMessagesWithUsage (messages +
+		// usage in one) — the write-ahead above still rides saveMessages.
+		const saveWithUsage = chatStore.saveMessagesWithUsage;
+		chatStore.saveMessagesWithUsage = () => { throw new Error("synthetic reply save failure"); };
 		try {
 			const body = await drainTurn(post(chat.id, { type: "answer", toolCallId: "call-1", answer: gradedAnswer(QUIZ_INPUT, ["Mercury"]) }), agentFactory(engine));
 			const errors = eventsOf(body).filter(e => e.type === "error");
@@ -914,16 +912,17 @@ describe("canonical persistence failures", () => {
 			await missedView.continueIfOwed(snapshot.messages);
 			assert.equal(automaticPosts, 0, "the record notice must block replacement even without a stream attachment");
 			assert.equal(missedView.getState().error?.message, "The reply could not be saved.");
-		} finally { chatStore.saveMessages = save; }
+		} finally { chatStore.saveMessagesWithUsage = saveWithUsage; }
 	});
 
-	it("does not redeliver a persisted learner steer after usage bookkeeping fails", async () => {
+	it("does not redeliver a persisted learner steer at settle (usage rides the canonical write)", async () => {
 		const { engine } = scriptedTeacher(() => [() => fauxAssistantMessage([fauxText("Synthetic response")])]);
 		const chat = createConfiguredChat("Test: post-save bookkeeping failure");
 		createdChats.push(chat.id);
 		const steer = newUserMessage("Synthetic learner steer");
-		const appendUsage = chatStore.appendTurnUsage;
-		chatStore.appendTurnUsage = () => { throw new Error("synthetic usage write failure"); };
+		// Part 2.1: there is no post-save usage bookkeeping left to fail —
+		// the usage entry lands inside persistTurn's single write, above,
+		// and the steer is acknowledged durable from that write's return.
 		try {
 			const body = await drainTurn(post(chat.id, { type: "text", text: "go" }), opts => {
 				const agent = createTeacherAgent(undefined, { engine, messages: opts.messages, onUsage: opts.onUsage });
@@ -932,14 +931,14 @@ describe("canonical persistence failures", () => {
 				});
 				return agent;
 			});
-			assert.equal(eventsOf(body).find(e => e.type === "error")?.errorText, "An error occurred.");
-			assert.ok(chatStore.getChat(chat.id)!.messages.some(m => m.id === steer.id), "the steer was saved before bookkeeping failed");
+			assert.equal(eventsOf(body).find(e => e.type === "error"), undefined, "settle succeeds — usage is part of the canonical write, not bookkeeping after it");
+			assert.equal(chatStore.getChat(chat.id)!.turns?.length, 1, "the usage entry landed with the settle write");
+			assert.ok(chatStore.getChat(chat.id)!.messages.some(m => m.id === steer.id), "the steer was saved by the settle write");
 			const delivered: LhMessage[] = [];
 			const next = { steer: (message: LhMessage) => delivered.push(message), state: { model: { provider: "faux" } } } as unknown as Parameters<typeof registerLiveAgent>[1];
 			registerLiveAgent(chat.id, next);
 			assert.deepEqual(delivered, [], "an already-saved learner steer must not reach another agent");
 		} finally {
-			chatStore.appendTurnUsage = appendUsage;
 			unregisterLiveAgent(chat.id);
 		}
 	});

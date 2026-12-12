@@ -23,7 +23,8 @@ it("plugin learning reader preserves native data and provides reads only", () =>
 	assert.deepEqual(reader.readGraphFile("positions.json"), { node: { x: 1, y: 2 } });
 	assert.deepEqual(reader.readGraphFile("format.json"), { version: 1 });
 	const graph = reader.graph();
-	assert.deepEqual(graph.propositions, nodes);
+	assert.deepEqual(graph.nodes, nodes);
+	assert.equal("propositions" in graph, false);
 	assert.deepEqual(graph.sessions, { chat_a: "Source" });
 	assert.deepEqual(graph.positions, { node: { x: 1, y: 2 } });
 	assert.throws(() => reader.getSession("../../auth"), /Invalid/);

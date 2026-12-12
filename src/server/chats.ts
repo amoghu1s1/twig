@@ -3,7 +3,7 @@ import { isJobLive } from "../agent/subagents/aborts.ts";
 import { coverageOf } from "../core/coverage.ts";
 import { deleteChatTraces, type ChatDeleteMode, type ChatDeletionStats } from "../core/graph-deletion.ts";
 import { emit } from "../core/events.ts";
-import { normalizePracticeMeta, titleFromPrompt, type PracticeSessionMeta } from "../core/contracts.ts";
+import { normalizePracticeMeta, titleFromPrompt, type ChatRecord, type PracticeSessionMeta } from "../core/contracts.ts";
 import { newHighlightId, type ChatHighlight, type CreateHighlightInput, type HighlightColor } from "../core/highlights.ts";
 import { graphRevision } from "./graph.ts";
 import { removeBlobsUnreferenced } from "../store/attachments.ts";
@@ -279,11 +279,13 @@ export interface SessionCoverage {
 	lastFoldedAt: string | null;
 }
 
-/** The per-session coverage block (see SessionCoverage). Null when the
- *  chat doesn't exist — callers own the 404. */
-export function sessionCoverage(chatId: string): SessionCoverage | null {
-	const record = stores.chatStore.getChat(chatId);
-	if (!record) return null;
+/** The per-session coverage block (see SessionCoverage). Takes the record
+ *  the caller already holds and performs NO read of its own (GET
+ *  /api/chats/:id reads the record once, performance plan 2.2) — a caller
+ *  holding only an id resolves the record itself and owns the not-found
+ *  answer. */
+export function sessionCoverage(record: ChatRecord): SessionCoverage {
+	const chatId = record.id;
 	const entries = stores.graphStore.readCoverage();
 	// Wave B: the record is native history — coverage reads through the
 	// projection (same view the extraction pipeline folds).

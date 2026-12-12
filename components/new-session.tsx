@@ -23,6 +23,7 @@ import {
 	DEFAULT_PRACTICE_META,
 	IMAGE_ONLY_TITLE,
 	normalizePracticeMeta,
+	storedPropositionNodes,
 	type ChatSettings,
 	type GraphSnapshot,
 	type LabLanguage,
@@ -533,7 +534,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 					// never over the sidebar or the traffic lights.
 					<ChainTableOverlay
 						open={pickerOpen}
-						nodes={snapshot?.propositions ?? []}
+						nodes={snapshot ? storedPropositionNodes(snapshot.nodes) : []}
 						chains={snapshot?.chains ?? []}
 						sessions={snapshot?.sessions ?? {}}
 						fileSources={snapshot?.fileSources ?? {}}
@@ -541,7 +542,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 						selectMode
 						controlledSelection={new Set(picks.map((p) => p.id))}
 						onSelectionChange={(ids) => {
-							const byId = new Map((snapshot?.propositions ?? []).map((n) => [n.id, n]));
+							const byId = new Map((snapshot?.nodes ?? []).map((n) => [n.id, n]));
 							const next: DraftPick[] = [];
 							for (const id of ids) {
 								const n = byId.get(id);

@@ -359,7 +359,6 @@ layout and provenance data. Derived arrows/junctions are not stored arguments.
 ```ts
 export interface GraphSnapshot {
     nodes: GraphNode[];
-    propositions: GraphNode[];
     edges: GraphEdge[];
     logicalEdges: GraphEdge[];
     impLinks: Array<{
@@ -381,7 +380,6 @@ export interface GraphSnapshot {
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
 - [nodes](#graphsnapshot-nodes)
-- [propositions](#graphsnapshot-propositions)
 - [edges](#graphsnapshot-edges)
 - [logicalEdges](#graphsnapshot-logicaledges)
 - [impLinks](#graphsnapshot-implinks)
@@ -395,20 +393,11 @@ export interface GraphSnapshot {
 ### GraphSnapshot nodes
 
 Canvas nodes: propositions plus derived implication nodes for multi-premise
-chains. Each implication node uses its chain's ID.
+chains. Each implication node uses its chain's ID. Stored-truth readers
+(counts, the chain table, pickers) take storedPropositionNodes(nodes).
 
 ```ts
 nodes: GraphNode[];
-```
-
-### GraphSnapshot propositions
-
-The STORED proposition nodes alone (no derived implication nodes)
-— the stored truth, like `chains`: consumers that read the world
-(the chain table) take this list, never the canvas image.
-
-```ts
-propositions: GraphNode[];
 ```
 
 ### GraphSnapshot edges

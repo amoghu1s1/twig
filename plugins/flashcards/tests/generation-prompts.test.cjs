@@ -54,7 +54,7 @@ test('the unchanged default budget governs source chunks separately from the ful
   const { defaults } = require('../src/store.cjs');
   const settings = defaults();
   assert.equal(settings.chunkBudget, 4000);
-  const graph = { propositions: [{ id: 'p', name: 'Atomicity', statement: 'A transaction commits all of its writes or none of them.', provenance: [{ chatId: 'lesson' }] }], chains: [], sessions: { lesson: 'Transactions' }, fileSources: {} };
+  const graph = { nodes: [{ id: 'p', name: 'Atomicity', statement: 'A transaction commits all of its writes or none of them.', provenance: [{ chatId: 'lesson' }] }], chains: [], sessions: { lesson: 'Transactions' }, fileSources: {} };
   const [input] = backend.pack(graph, ['p'], { settings, propositions: {} });
   assert.deepEqual(input.targets, ['p']);
   assert.ok(backend.estimate(input) > 0);

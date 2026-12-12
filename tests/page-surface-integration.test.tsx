@@ -230,7 +230,7 @@ it("a pending NewDraft picker becomes the interactive foreground above a later-o
 		const handle = await f.open();
 		const surface = f.document.querySelector<HTMLElement>("[data-plugin-session-surface]"); assert.ok(surface);
 		const overlayInput = surface.querySelector<HTMLInputElement>('[aria-label="Overlay draft"]'); assert.ok(overlayInput);
-		await act(async () => { resolveGraph(Response.json({ propositions: [], chains: [], sessions: {}, fileSources: {} })); });
+		await act(async () => { resolveGraph(Response.json({ nodes: [], chains: [], sessions: {}, fileSources: {} })); });
 		const picker = f.document.querySelector<HTMLElement>('[data-testid="chain-table-overlay"]'); assert.ok(picker);
 		const pointerOwner = picker.closest<HTMLElement>(".pointer-events-auto");
 		assert.ok(pointerOwner, "native picker overrides the surface region's inherited pointer-events:none");

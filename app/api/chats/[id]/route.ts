@@ -1,48 +1,111 @@
-import { compactionInFlight, deleteChatSession, getChat, isTurnRunning, sessionCoverage, sessionCost, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, type QuestionTypeResolver, getPluginQuestionTypeResolver, getPluginHost, pluginProblemAvailabilityOf, type ProblemTypeResolver } from "@/src/server";
-import { pendingPluginQuestionOf, activeProblemOf } from "@/src/core";
+import { compactionInFlight, deleteChatSession, getChat, isTurnRunning, sessionCoverage, sessionCost, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, type QuestionTypeResolver, getPluginHost, pluginProblemAvailabilityOf, type ProblemTypeResolver } from "@/src/server";
+import { pendingPluginQuestionOf, activeProblemOf, subscribe } from "@/src/core";
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+/** `?fields=turns` (stats bar): the record's usage log + read-time pricing,
+ *  the live-state flags, and nothing transcript-shaped —
+ *  a few hundred bytes instead of the whole record. `turns` stays ABSENT
+ *  when the record has no log yet, exactly as the full GET projects it
+ *  (components/chat.tsx syncTurns: `if (Array.isArray(record.turns))`). */
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
-	await reconcilePluginQuestionCompatibility(stores.chatStore, id);
-	let chat = getChat(id);
-	if (!chat) return Response.json({ error: "Not found" }, { status: 404 });
-	let questionResolver: QuestionTypeResolver | undefined;
-	if (pendingPluginQuestionOf(chat.messages)) {
-		try { questionResolver = await getPluginQuestionTypeResolver(); } catch { /* unavailable fallback */ }
-		// No awaited plugin startup may separate this read from the response projection.
-		chat = getChat(id);
-		if (!chat) return Response.json({ error: "Not found" }, { status: 404 });
+	if (new URL(req.url).searchParams.get("fields") === "turns") {
+		const record = getChat(id);
+		if (!record) return Response.json({ error: "Not found" }, { status: 404 });
+		return Response.json({
+			turns: record.turns,
+			pricing: sessionCost(record),
+			turnInFlight: isTurnRunning(id),
+			turnError: turnFailure(id),
+			compacting: compactionInFlight(id),
+		});
 	}
-	let problemResolver: ProblemTypeResolver | undefined;
-	if (activeProblemOf(chat.messages)?.pluginProblem) {
-		try { problemResolver = (await getPluginHost()).resolveProblemType; } catch { /* unavailable fallback */ }
-		chat = getChat(id);
-		if (!chat) return Response.json({ error: "Not found" }, { status: 404 });
-	}
-	// turnInFlight lets a returning client re-attach to a running turn
-	// (chat-handler write-ahead + registry — see src/server/turn-liveness.ts).
-	// coverage (extraction-UX redesign, 2026-09-24): the chat view's ring
-	// meter + sidebar block — THE coverage surface (the all-sessions GET
-	// route died with the redesign; the Extract POST stays). getChat
-	// already 404'd, so the block exists.
-	// Wave D (owner-approved 2026-09-26): the record's messages are native
-	// agent history, served VERBATIM — the client derives its view
-	// (core/view.ts projectView). turnInFlight lets a returning client
-	// re-attach to a running turn; coverage is the chat view's ring meter.
-	// Snapshot bytes have a session-scoped endpoint; do not resend the whole image pool on every poll.
-	const { imageSnapshots: _imageSnapshots, ...record } = chat;
-	return Response.json({
-		...record,
-		messages: chat.messages,
-		pluginQuestionAvailability: pluginQuestionAvailabilityOf(chat, questionResolver),
-		pluginProblemAvailability: pluginProblemAvailabilityOf(chat, problemResolver),
-		pricing: sessionCost(chat),
-		turnInFlight: isTurnRunning(id),
-		// Also reaches idle views that missed the failing turn's stream.
-		turnError: turnFailure(id),
-		compacting: compactionInFlight(id),
-		coverage: sessionCoverage(id),
+	// ONE record read per request in the common case (performance plan 2.2).
+	// The awaited plugin startup below no longer forces a re-read per
+	// resolver: the resolvers only read the host's in-memory package map, and
+	// the writers that can move this projection during that await announce
+	// themselves on the events bus AFTER persisting (turn-started/
+	// turn-settled, record-changed for dismissals/compaction/rewinds/
+	// question reconciliation, chats-changed for create/rename/delete), so a
+	// write landing inside an await flips this flag and the one guarded
+	// re-read below keeps the projection fresh. The subscription starts
+	// before the first await so no announced write can slip between the read
+	// and the response unannounced. The store's deliberately silent
+	// per-field writers (notes/settings/highlights/attachments — the
+	// SILENCE LAW in store/chats.ts) announce nothing; one landing inside
+	// the resolver await is served stale from this snapshot and corrected
+	// by the next sync — the accepted stale window of the one-read design
+	// (no cheap exported version signal exists to poll instead).
+	let changed = false;
+	const unsubscribe = subscribe((event) => {
+		if (event.type === "turn-started" || event.type === "turn-settled" || event.type === "record-changed") {
+			if (event.chatId === id) changed = true;
+		} else if (event.type === "chats-changed") {
+			// Unscoped (create/rename/delete): only a delete matters here and it
+			// has no id on the event, so any list mutation re-checks the record.
+			changed = true;
+		}
 	});
+	try {
+		// Reconcile first: it is the only call that may WRITE the record
+		// (a cancellation append, announced as record-changed), so reading
+		// after it needs no comparison — the one read below already carries it.
+		await reconcilePluginQuestionCompatibility(stores.chatStore, id);
+		let chat = getChat(id);
+		if (!chat) return Response.json({ error: "Not found" }, { status: 404 });
+		changed = false; // this read includes every write announced so far
+
+		// One host await serves both resolvers (getPluginQuestionTypeResolver
+		// was just (await getPluginHost()).resolveQuestionType). The resolvers
+		// only read the in-memory packages map — they never touch the record.
+		let questionResolver: QuestionTypeResolver | undefined;
+		let problemResolver: ProblemTypeResolver | undefined;
+		const needsResolvers = pendingPluginQuestionOf(chat.messages) !== undefined || activeProblemOf(chat.messages)?.pluginProblem !== undefined;
+		if (needsResolvers) {
+			try {
+				const host = await getPluginHost();
+				questionResolver = host.resolveQuestionType;
+				problemResolver = host.resolveProblemType;
+			} catch { /* unavailable fallback */ }
+		}
+		// A turn that settled (or a dismissal that landed) during that await
+		// changed the record; re-read ONCE and project the fresh snapshot with
+		// the already-resolved resolvers — no second await. A turn already in
+		// flight is the quiet case: its write-ahead persists after turn-started
+		// without its own record event, so an await that overlapped it also
+		// earns the one refresh.
+		if (changed || (needsResolvers && isTurnRunning(id))) {
+			const fresh = getChat(id);
+			if (!fresh) return Response.json({ error: "Not found" }, { status: 404 });
+			chat = fresh;
+		}
+		// turnInFlight lets a returning client re-attach to a running turn
+		// (chat-handler write-ahead + registry — see src/server/turn-liveness.ts).
+		// coverage (extraction-UX redesign, 2026-09-24): the chat view's ring
+		// meter + sidebar block — THE coverage surface (the all-sessions GET
+		// route died with the redesign; the Extract POST stays). getChat
+		// already 404'd, so the block exists.
+		// Wave D (owner-approved 2026-09-26): the record's messages are native
+		// agent history, served VERBATIM — the client derives its view
+		// (core/view.ts projectView). turnInFlight lets a returning client
+		// re-attach to a running turn; coverage is the chat view's ring meter.
+		// Snapshot bytes have a session-scoped endpoint; do not resend the whole image pool on every poll.
+		const { imageSnapshots: _imageSnapshots, ...record } = chat;
+		return Response.json({
+			...record,
+			messages: chat.messages,
+			pluginQuestionAvailability: pluginQuestionAvailabilityOf(chat, questionResolver),
+			pluginProblemAvailability: pluginProblemAvailabilityOf(chat, problemResolver),
+			pricing: sessionCost(chat),
+			turnInFlight: isTurnRunning(id),
+			// Also reaches idle views that missed the failing turn's stream.
+			turnError: turnFailure(id),
+			compacting: compactionInFlight(id),
+			// The already-read snapshot — sessionCoverage never re-reads it here.
+			coverage: sessionCoverage(chat),
+		});
+	} finally {
+		unsubscribe();
+	}
 }
 
 /**

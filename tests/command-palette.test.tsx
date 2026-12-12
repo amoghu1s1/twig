@@ -388,7 +388,7 @@ describe("CommandPalette component behavior", () => {
 			}
 			if (String(input) === "/api/readings") return Promise.resolve(Response.json({ readings: sampleReadings }));
 			if (String(input) === "/api/graph") {
-				return Promise.resolve(Response.json({ propositions: sampleNodes, nodes: sampleNodes }));
+				return Promise.resolve(Response.json({ nodes: sampleNodes }));
 			}
 			throw new Error(`Unexpected fetch: ${input}`);
 		};
@@ -457,7 +457,7 @@ describe("CommandPalette component behavior", () => {
 		globalThis.fetch = (async (input: unknown) => {
 			if (String(input) === "/api/chats") return Response.json({ chats: sampleChats });
 			if (String(input) === "/api/readings") return Response.json({ readings: sampleReadings });
-			if (String(input) === "/api/graph") return Response.json({ propositions: sampleNodes, nodes: sampleNodes });
+			if (String(input) === "/api/graph") return Response.json({ nodes: sampleNodes });
 			throw new Error(`Unexpected fetch: ${input}`);
 		}) as typeof fetch;
 
@@ -585,10 +585,6 @@ describe("GraphView ?node=<id> deep-link focus", () => {
 
 		const snapshot: GraphSnapshot = {
 			nodes: [
-				{ id: "n1", name: "First Idea", statement: "Statement one.", aliases: [], createdAt: "", provenance: [] },
-				{ id: "n2", name: "Target Concept", statement: "Precise target statement.", aliases: [], createdAt: "", provenance: [] },
-			],
-			propositions: [
 				{ id: "n1", name: "First Idea", statement: "Statement one.", aliases: [], createdAt: "", provenance: [] },
 				{ id: "n2", name: "Target Concept", statement: "Precise target statement.", aliases: [], createdAt: "", provenance: [] },
 			],
