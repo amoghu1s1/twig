@@ -1,7 +1,7 @@
 import { Readable } from "node:stream";
 import { isPluginHostError } from "./plugin-host.ts";
 import { apiRequestRefusal } from "./desktop-access.ts";
-import type { PluginFrontendContext, PluginInfo } from "../core/plugins.ts";
+import { isPluginCapability, type PluginCapability, type PluginFrontendContext, type PluginInfo, type PluginStreamChunk } from "../core/plugins.ts";
 
 /** Thin HTTP adapter, separately injectable so its tests never boot plugins. */
 export interface PluginTransportHost {
@@ -10,6 +10,8 @@ export interface PluginTransportHost {
 	refresh(): Promise<void>;
 	setEnabled(id: string, enabled: boolean): Promise<void>;
 	call(id: string, operation: string, input: unknown): Promise<unknown>;
+	stream?(id: string, operation: string, input: unknown, signal?: AbortSignal): AsyncIterable<PluginStreamChunk>;
+	updateCapabilities?(id: string, update: { grant?: PluginCapability[]; revoke?: PluginCapability[] }): Promise<void>;
 	convertDocument(id: string, request: Request): ReturnType<PluginFrontendContext["documents"]["toMarkdown"]>;
 	asset(id: string, segments: string[]): { bytes: Uint8Array; contentType: string };
 	/** Optional streaming form (the real host provides it): bytes are read
@@ -54,6 +56,73 @@ export function createPluginTransport(deps: { getHost(): Promise<PluginTransport
 			if (typeof body.operation !== "string" || !body.operation.trim()) throw new InputError("operation must be a nonempty string");
 			const host = await deps.getHost();
 			return json({ result: (await host.call(id, body.operation, body.input)) ?? null });
+		}),
+		stream: (id: string, request: Request) => guarded(async () => {
+			const body = await objectBody(request);
+			if (typeof body.operation !== "string" || !body.operation.trim()) throw new InputError("operation must be a nonempty string");
+			const host = await deps.getHost();
+			if (!host.stream) return json({ error: "Plugin streaming is unavailable" }, 503);
+			const iterable = host.stream(id, body.operation, body.input, request.signal);
+			const iterator = iterable[Symbol.asyncIterator]();
+			// Prime first step before returning 200 so validation/404/409 errors map to HTTP status codes.
+			const first = await iterator.next();
+			const encoder = new TextEncoder();
+			const formatChunk = (chunk: PluginStreamChunk): Uint8Array => {
+				const lines: string[] = [];
+				if (chunk.id !== undefined) lines.push(`id: ${String(chunk.id).replace(/[\r\n]/g, "")}`);
+				const eventName = (chunk.event ?? "chunk").replace(/[\r\n]/g, "");
+				lines.push(`event: ${eventName}`);
+				lines.push(`data: ${JSON.stringify(chunk.data ?? null)}`);
+				return encoder.encode(`${lines.join("\n")}\n\n`);
+			};
+			const readable = new ReadableStream<Uint8Array>({
+				async start(controller) {
+					try {
+						if (!first.done) controller.enqueue(formatChunk(first.value));
+						while (!request.signal.aborted) {
+							const step = await iterator.next();
+							if (step.done) break;
+							controller.enqueue(formatChunk(step.value));
+						}
+						if (!request.signal.aborted) {
+							controller.enqueue(encoder.encode("event: done\ndata: null\n\n"));
+						}
+						controller.close();
+					} catch (err) {
+						if (!request.signal.aborted) {
+							const msg = err instanceof Error ? err.message : "Stream error";
+							controller.enqueue(encoder.encode(`event: error\ndata: ${JSON.stringify({ error: msg })}\n\n`));
+						}
+						controller.close();
+					}
+				},
+				async cancel() {
+					try { await iterator.return?.(); } catch { /* Ignore teardown error. */ }
+				},
+			});
+			return new Response(readable, {
+				status: 200,
+				headers: {
+					"Content-Type": "text/event-stream; charset=utf-8",
+					"Cache-Control": "no-store, no-transform",
+					Connection: "keep-alive",
+				},
+			});
+		}),
+		capabilities: (id: string, request: Request) => guarded(async () => {
+			const body = await objectBody(request);
+			const parseCaps = (field: unknown, name: string): PluginCapability[] | undefined => {
+				if (field === undefined) return undefined;
+				if (!Array.isArray(field) || !field.every(isPluginCapability)) throw new InputError(`${name} must be an array of valid capabilities`);
+				return field;
+			};
+			const grant = parseCaps(body.grant, "grant");
+			const revoke = parseCaps(body.revoke, "revoke");
+			if (!grant?.length && !revoke?.length) throw new InputError("Expected grant or revoke capability list");
+			const host = await deps.getHost();
+			if (!host.updateCapabilities) return json({ error: "Plugin capability management is unavailable" }, 503);
+			await host.updateCapabilities(id, { grant, revoke });
+			return json(catalog(host));
 		}),
 		convertDocument: (id: string, request: Request) => guarded(async () => json(await (await deps.getHost()).convertDocument(id, request))),
 		asset: (id: string, segments: string[]) => guarded(async () => {

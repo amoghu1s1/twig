@@ -10,7 +10,9 @@ import type { PluginQuestionVariant } from "../core/plugin-questions.ts";
 import type { NativePluginQuestionDefinition } from "../agent/plugin-question-tools.ts";
 import { preparePluginProblemType, createPluginProblemParameters, type NativePluginProblemDefinition } from "../core/plugin-problems.ts";
 import type { NativePluginProblemContribution } from "../agent/plugin-problem-tools.ts";
-import type { PluginAgentKind, PluginBackendContext, PluginBackendModule, PluginCleanup, PluginFrontendContext, PluginInfo, PluginInference, PluginInstructions, PluginLearningData, PluginManifest, PluginNotification, PluginToolContext, PluginTools } from "../core/plugins.ts";
+import { isPluginCapability, type PluginAgentKind, type PluginBackendContext, type PluginBackendContextV2, type PluginBackendModule, type PluginBackendModuleV2, type PluginCapability, type PluginCleanup, type PluginFrontendContext, type PluginInfo, type PluginInference, type PluginInstructions, type PluginLearningData, type PluginManifest, type PluginMiddlewareWarning, type PluginNotification, type PluginStreamChunk, type PluginToolContext, type PluginTools } from "../core/plugins.ts";
+import type { GraphStore } from "../core/ports.ts";
+import { compareSemver, createCapabilityEnforcer, createContributionRegistry, createGraphWriteService, createHostEventBus, createLocalNetworkService, createMiddlewarePipeline, createPluginConfigStore, createVaultFsService, migrateLegacyPluginData, resolveCapabilityGrant, sanitizeCapabilityDecisions, validateRpcInput, type ContributionRegistry, type StoredCapabilityDecisions } from "./plugins/index.ts";
 import type { PluginAgentService } from "../core/plugin-agents.ts";
 import type { PluginWorkerService } from "../core/plugin-workers.ts";
 import type { ServerEvent } from "../core/events.ts";
@@ -30,7 +32,7 @@ export function isPluginHostError(error: unknown): error is { status: number; me
 		const value = error as Record<string | symbol, unknown>;
 		return value[Symbol.for("learnharness.plugin-host-error")] === true &&
 			typeof value.message === "string" && typeof value.status === "number" &&
-			[400, 404, 409, 413, 500, 503].includes(value.status);
+			[400, 403, 404, 409, 413, 500, 503].includes(value.status);
 	} catch { return false; }
 }
 
@@ -50,6 +52,12 @@ export interface PluginHostDependencies {
 	subscribeEvents?: (listener: (event: ServerEvent) => void) => () => void;
 	/** Startup installation/recovery failures, including failures before a package directory exists. */
 	installationErrors?: Record<string, string>;
+	/** App data root directory for v2 one-time legacy storage migrations (defaults to parent of plugin directory). */
+	dataRoot?: string;
+	/** Optional graph store backing the v2 "graph:write" service. */
+	graphStore?: GraphStore;
+	/** Optional observer for fail-open v2 middleware warnings (errors/timeouts/invalid results). */
+	onMiddlewareWarning?: (warning: PluginMiddlewareWarning) => void;
 }
 interface Instructions { agents: Set<PluginAgentKind>; text: string }
 interface Tools { agents: Set<PluginAgentKind>; create: PluginTools["create"] }
@@ -74,6 +82,7 @@ interface Activation {
 	controller: AbortController;
 	cleanups: PluginCleanup[];
 	handlers: Map<string, (input: unknown) => unknown | Promise<unknown>>;
+	contributions: ContributionRegistry;
 	instructions: Set<Instructions>;
 	tools: Set<Tools>;
 	questions: Map<string, QuestionDefinition>;
@@ -95,7 +104,7 @@ interface Package {
 	blocked?: boolean;
 	contributionWarning?: string;
 }
-interface State { version: 1; enabled: Record<string, boolean> }
+interface State { version: 1; enabled: Record<string, boolean>; capabilityGrants?: Record<string, StoredCapabilityDecisions> }
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
 const exists = (p: string) => { try { fs.lstatSync(p); return true; } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return false; throw e; } };
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -119,7 +128,16 @@ function readState(filename: string): State {
 		if (!PLUGIN_ID_PATTERN.test(id) || typeof flag !== "boolean") throw new Error("Invalid plugins-state.json enabled entry");
 		enabled[id] = flag;
 	}
-	return { version: 1, enabled };
+	let capabilityGrants: Record<string, StoredCapabilityDecisions> | undefined;
+	if (value.capabilityGrants !== undefined) {
+		if (!object(value.capabilityGrants)) throw new Error("Invalid plugins-state.json capabilityGrants");
+		capabilityGrants = Object.create(null) as Record<string, StoredCapabilityDecisions>;
+		for (const [id, rawDecisions] of Object.entries(value.capabilityGrants)) {
+			if (!PLUGIN_ID_PATTERN.test(id)) continue;
+			capabilityGrants[id] = sanitizeCapabilityDecisions(rawDecisions);
+		}
+	}
+	return capabilityGrants ? { version: 1, enabled, capabilityGrants } : { version: 1, enabled };
 }
 function writeState(filename: string, state: State): void {
 	const temp = `${filename}.${randomUUID()}.tmp`;
@@ -192,7 +210,10 @@ const mimeTypes: Record<string, string> = {
 export function createPluginHost(deps: PluginHostDependencies) {
 	// Installed packages/state are runtime inputs, not build-time dependencies.
 	const directory = path.resolve(/* turbopackIgnore: true */ deps.directory);
+	const dataRoot = path.resolve(/* turbopackIgnore: true */ deps.dataRoot ?? path.join(directory, ".."));
 	const stateFile = path.resolve(/* turbopackIgnore: true */ directory, "..", "plugins-state.json");
+	const middleware = createMiddlewarePipeline({ onWarning: deps.onMiddlewareWarning });
+	const bus = createHostEventBus();
 	const core = deps.core ? { ...deps.core, ids: Object.freeze([...deps.core.ids]) } : undefined;
 	const coreIds = new Set(core?.ids ?? []);
 	if (core && (coreIds.size !== core.ids.length || core.ids.some(id => typeof id !== "string" || !PLUGIN_ID_PATTERN.test(id)))) throw new Error("Invalid core plugin catalog");
@@ -224,6 +245,9 @@ export function createPluginHost(deps: PluginHostDependencies) {
 		pkg.activation = undefined; // Invalidate callbacks BEFORE abort listeners and cleanup run.
 		activation.ready = false;
 		activation.handlers.clear();
+		activation.contributions.clear();
+		middleware.unregisterPlugin(pkg.info.id);
+		bus.unregisterPlugin(pkg.info.id);
 		activation.instructions.clear();
 		activation.tools.clear();
 		activation.questions.clear();
@@ -242,7 +266,7 @@ export function createPluginHost(deps: PluginHostDependencies) {
 			return;
 		}
 		const manifest = pkg.info.manifest;
-		const activation: Activation = { controller: new AbortController(), cleanups: [], handlers: new Map(), instructions: new Set(), tools: new Set(), questions: new Map(), problems: new Map(), ready: false };
+		const activation: Activation = { controller: new AbortController(), cleanups: [], handlers: new Map(), contributions: createContributionRegistry(), instructions: new Set(), tools: new Set(), questions: new Map(), problems: new Map(), ready: false };
 		pkg.activation = activation;
 		const requireLive = () => { if (!live(pkg, activation)) throw new Error("Plugin activation is no longer active"); };
 		const cleanup = (fn: PluginCleanup) => {
@@ -344,8 +368,110 @@ export function createPluginHost(deps: PluginHostDependencies) {
 					pkg.backend = loader.load(entry);
 					if (!pkg.backend || typeof pkg.backend.activate !== "function") throw new Error("Plugin backend must export activate(context)");
 				}
-				const returned = await pkg.backend.activate(ctx);
-				if (returned !== undefined) cleanup(returned);
+				if (manifest.apiVersion === 2) {
+					if (manifest.dependencies) {
+						for (const [depId, minVersion] of Object.entries(manifest.dependencies)) {
+							const dep = packages.get(depId);
+							if (!dep || !dep.info.manifest || !dep.info.enabled || dep.info.status !== "active") {
+								throw new Error(`Missing or inactive plugin dependency: ${depId} (>= ${minVersion})`);
+							}
+							if (compareSemver(dep.info.manifest.version, minVersion) < 0) {
+								throw new Error(`Plugin dependency ${depId} version ${dep.info.manifest.version} is below required ${minVersion}`);
+							}
+						}
+					}
+					const state = readState(stateFile);
+					const grant = resolveCapabilityGrant(manifest, pkg.info.origin, state.capabilityGrants?.[manifest.id])!;
+					pkg.info.capabilities = grant;
+					const enforcer = createCapabilityEnforcer(manifest.id, manifest.capabilities ?? [], new Set(grant.granted));
+					const gatedLearning: PluginLearningData = {
+						get directory() { enforcer.assert("learning:read"); return services.learning.directory; },
+						listSessions() { enforcer.assert("learning:read"); return services.learning.listSessions(); },
+						getSession(id) { enforcer.assert("learning:read"); return services.learning.getSession(id); },
+						graph() { enforcer.assert("learning:read"); return services.learning.graph(); },
+						readGraphFile(name) { enforcer.assert("learning:read"); return services.learning.readGraphFile(name); },
+					};
+					const gatedInference: PluginInference = {
+						catalog() { enforcer.assert("inference"); return services.inference.catalog(); },
+						stream(req) { enforcer.assert("inference"); return services.inference.stream(req); },
+						complete(req) { enforcer.assert("inference"); return services.inference.complete(req); },
+					};
+					const configFilename = manifest.settingsNamespace ? `${manifest.settingsNamespace}.config.json` : "config.json";
+					const config = createPluginConfigStore(dataDirectory, configFilename);
+					const pluginBus = bus.scopeForPlugin(manifest.id, activation.controller.signal);
+					const ctxV2: PluginBackendContextV2 = {
+						...ctx,
+						apiVersion: 2,
+						manifest,
+						learning: gatedLearning,
+						inference: gatedInference,
+						capabilities: enforcer.granted,
+						config,
+						storage: {
+							async migrateLegacy(request) {
+								requireLive();
+								enforcer.assert("storage:migrate");
+								return migrateLegacyPluginData(dataRoot, dataDirectory, request);
+							},
+						},
+						rpc: {
+							register(definition) {
+								requireLive();
+								return activation.contributions.registerRpc(definition);
+							},
+							registerStream(definition) {
+								requireLive();
+								enforcer.assert("rpc:stream");
+								return activation.contributions.registerStream(definition);
+							},
+						},
+						middleware: {
+							onPrompt(options, fn) {
+								requireLive();
+								enforcer.assert("middleware:prompt");
+								return middleware.registerPrompt(manifest.id, options, fn, activation.controller.signal);
+							},
+							onTurnBefore(options, fn) {
+								requireLive();
+								enforcer.assert("middleware:turn");
+								return middleware.registerTurnBefore(manifest.id, options, fn, activation.controller.signal);
+							},
+							onTurnAfter(options, fn) {
+								requireLive();
+								enforcer.assert("middleware:turn");
+								return middleware.registerTurnAfter(manifest.id, options, fn, activation.controller.signal);
+							},
+							onGraphWrite(options, fn) {
+								requireLive();
+								enforcer.assert("middleware:graph");
+								return middleware.registerGraphWrite(manifest.id, options, fn, activation.controller.signal);
+							},
+						},
+						lifecycle: {
+							onAppBoot(listener) { requireLive(); return middleware.registerLifecycle(manifest.id, "app-boot", () => listener(), activation.controller.signal); },
+							onShutdown(listener) { requireLive(); return middleware.registerLifecycle(manifest.id, "shutdown", () => listener(), activation.controller.signal); },
+							onChatCreated(listener) { requireLive(); return middleware.registerLifecycle(manifest.id, "chat-created", (ev) => ev.type === "chat-created" ? listener({ chatId: ev.chatId, kind: ev.kind }) : undefined, activation.controller.signal); },
+							onTurnSettled(listener) { requireLive(); return middleware.registerLifecycle(manifest.id, "turn-settled", (ev) => ev.type === "turn-settled" ? listener({ chatId: ev.chatId, kind: ev.kind, messageCount: ev.messageCount }) : undefined, activation.controller.signal); },
+							onGraphChanged(listener) { requireLive(); return middleware.registerLifecycle(manifest.id, "graph-changed", (ev) => ev.type === "graph-changed" ? listener({ operation: ev.operation }) : undefined, activation.controller.signal); },
+						},
+						bus: pluginBus,
+						graph: createGraphWriteService(enforcer, deps.graphStore, middleware),
+						network: createLocalNetworkService(enforcer, activation.controller.signal),
+						vault: createVaultFsService(enforcer),
+						warrant: {
+							registerHook(options, fn) {
+								requireLive();
+								enforcer.assert("warrant:hook");
+								return middleware.registerWarrant(manifest.id, options, fn, activation.controller.signal);
+							},
+						},
+					};
+					const returned = await (pkg.backend as unknown as PluginBackendModuleV2).activate(ctxV2);
+					if (returned !== undefined) cleanup(returned);
+				} else {
+					const returned = await pkg.backend.activate(ctx);
+					if (returned !== undefined) cleanup(returned);
+				}
 			}
 			if (!live(pkg, activation)) { await deactivate(pkg); pkg.info.status = "disabled"; return; }
 			activation.ready = true;
@@ -393,6 +519,10 @@ export function createPluginHost(deps: PluginHostDependencies) {
 				continue;
 			}
 			candidate.info.enabled = state.enabled[id] === true;
+			if (candidate.info.manifest) {
+				const grant = resolveCapabilityGrant(candidate.info.manifest, candidate.info.origin, state.capabilityGrants?.[id]);
+				if (grant) candidate.info.capabilities = grant;
+			}
 			packages.set(id, candidate);
 			if (candidate.info.enabled && !candidate.blocked) await activate(candidate);
 		}
@@ -408,7 +538,9 @@ export function createPluginHost(deps: PluginHostDependencies) {
 		fs.mkdirSync(directory, { recursive: true });
 		if (!fs.lstatSync(directory).isDirectory() || fs.lstatSync(directory).isSymbolicLink()) throw new Error("Unsafe plugins directory");
 		await discover(state);
-		initialized = true; change();
+		initialized = true;
+		await middleware.emitLifecycle({ type: "app-boot" });
+		change();
 	}
 
 	/** One synchronous per-turn snapshot. Failed packages contribute nothing, not even instructions. */
@@ -610,14 +742,63 @@ export function createPluginHost(deps: PluginHostDependencies) {
 			});
 		},
 		refresh: () => enqueue(async () => { assertOpen(); await initializeInternal(); await discover(readState(stateFile)); change(); }),
+		middleware,
+		bus,
+		updateCapabilities(id: string, update: { grant?: PluginCapability[]; revoke?: PluginCapability[] }): Promise<void> {
+			return enqueue(async () => {
+				assertOpen(); await initializeInternal();
+				if (!PLUGIN_ID_PATTERN.test(id)) throw new PluginHostError(400, "Invalid plugin id");
+				const pkg = get(id);
+				if (!pkg.info.manifest || pkg.info.manifest.apiVersion !== 2) throw new PluginHostError(400, "Capabilities apply to apiVersion 2 plugins only");
+				if (pkg.info.origin === "core") throw new PluginHostError(400, "Core plugin capabilities are auto-granted");
+				const grantList = (update.grant ?? []).filter(isPluginCapability);
+				const revokeList = (update.revoke ?? []).filter(isPluginCapability);
+				const state = readState(stateFile);
+				state.capabilityGrants ??= Object.create(null) as Record<string, StoredCapabilityDecisions>;
+				const existing = sanitizeCapabilityDecisions(state.capabilityGrants[id]);
+				const granted = new Set<PluginCapability>(existing.granted);
+				const denied = new Set<PluginCapability>(existing.denied);
+				for (const cap of grantList) { granted.add(cap); denied.delete(cap); }
+				for (const cap of revokeList) { granted.delete(cap); denied.add(cap); }
+				state.capabilityGrants[id] = { granted: [...granted], denied: [...denied] };
+				writeState(stateFile, state);
+				pkg.info.capabilities = resolveCapabilityGrant(pkg.info.manifest, pkg.info.origin, state.capabilityGrants[id]);
+				if (pkg.info.enabled && !pkg.blocked && !pkg.restart) {
+					await deactivate(pkg);
+					await activate(pkg);
+				}
+				change();
+			});
+		},
 		async call(id: string, operation: string, input?: unknown): Promise<unknown> {
 			assertOpen();
 			const pkg = get(id), activation = pkg.activation;
 			if (!pkg.info.enabled || !activation?.ready || !live(pkg, activation)) throw new PluginHostError(409, "Plugin is disabled or unavailable");
 			if (!operationId.test(operation)) throw new PluginHostError(400, "Invalid plugin operation id");
+			const rpcEntry = activation.contributions.getRpc(operation);
+			if (rpcEntry) {
+				try { validateRpcInput(operation, rpcEntry.inputSchema, input); }
+				catch (err) { throw new PluginHostError(400, errorText(err)); }
+				return rpcEntry.handler(input, { pluginId: id, signal: activation.controller.signal });
+			}
 			const handler = activation.handlers.get(operation);
 			if (!handler) throw new PluginHostError(404, `Unknown plugin operation: ${operation}`);
 			return handler(input);
+		},
+		async *stream(id: string, operation: string, input?: unknown, callerSignal?: AbortSignal): AsyncIterable<PluginStreamChunk> {
+			assertOpen();
+			const pkg = get(id), activation = pkg.activation;
+			if (!pkg.info.enabled || !activation?.ready || !live(pkg, activation)) throw new PluginHostError(409, "Plugin is disabled or unavailable");
+			if (!operationId.test(operation)) throw new PluginHostError(400, "Invalid plugin operation id");
+			const streamEntry = activation.contributions.getStream(operation);
+			if (!streamEntry) throw new PluginHostError(404, `Unknown plugin stream operation: ${operation}`);
+			try { validateRpcInput(operation, streamEntry.inputSchema, input); }
+			catch (err) { throw new PluginHostError(400, errorText(err)); }
+			const combined = callerSignal ? AbortSignal.any([activation.controller.signal, callerSignal]) : activation.controller.signal;
+			for await (const chunk of streamEntry.stream(input, { pluginId: id, signal: combined })) {
+				if (combined.aborted || !live(pkg, activation)) break;
+				yield chunk;
+			}
 		},
 		async convertDocument(id: string, request: Request): ReturnType<PluginFrontendContext["documents"]["toMarkdown"]> {
 			assertOpen();
@@ -654,6 +835,7 @@ export function createPluginHost(deps: PluginHostDependencies) {
 			disposed = true; // Immediately fence callers, including queued work.
 			for (const pkg of packages.values()) pkg.activation?.controller.abort();
 			disposing = enqueue(async () => {
+				await middleware.emitLifecycle({ type: "shutdown" });
 				for (const pkg of packages.values()) { await deactivate(pkg); pkg.info.status = "disabled"; }
 			});
 			return disposing;

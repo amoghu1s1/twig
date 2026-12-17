@@ -11,10 +11,14 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 ## Entry points
 
 - [PluginManifest](plugins.md#pluginmanifest)
+- [PluginManifestV2](plugin-v2.md#pluginmanifestv2)
 - [PluginFrontendModule](plugins.md#pluginfrontendmodule)
 - [PluginBackendModule](plugins.md#pluginbackendmodule)
+- [PluginBackendModuleV2](plugin-v2.md#pluginbackendmodulev2)
 - [PluginFrontendContext](plugins.md#pluginfrontendcontext)
+- [PluginFrontendContextV2](plugin-v2.md#pluginfrontendcontextv2)
 - [PluginBackendContext](plugins.md#pluginbackendcontext)
+- [PluginBackendContextV2](plugin-v2.md#pluginbackendcontextv2)
 - [PluginUi](plugin-ui.md#pluginui)
 - [PluginLearningData](plugins.md#pluginlearningdata)
 - [PluginInference](plugins.md#plugininference)
@@ -41,6 +45,7 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 - [plugin-submissions](plugin-submissions.md)
 - [plugin-tree](plugin-tree.md)
 - [plugin-ui](plugin-ui.md)
+- [plugin-v2](plugin-v2.md)
 - [plugin-view-context](plugin-view-context.md)
 - [plugin-workers](plugin-workers.md)
 - [plugins](plugins.md)
@@ -52,12 +57,17 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 
 | Type | Module |
 | --- | --- |
+| [AnyPluginManifest](plugin-v2.md#anypluginmanifest) | `plugin-v2` |
 | [ChatListItem](contracts-chat.md#chatlistitem) | `contracts-chat` |
 | [ChatRecord](contracts-chat.md#chatrecord) | `contracts-chat` |
 | [CoverageEntry](contracts-graph.md#coverageentry) | `contracts-graph` |
 | [GraphChain](contracts-graph.md#graphchain) | `contracts-graph` |
 | [GraphNode](contracts-graph.md#graphnode) | `contracts-graph` |
 | [GraphSnapshot](contracts-graph.md#graphsnapshot) | `contracts-graph` |
+| [GraphWriteMiddlewareContext](plugin-v2.md#graphwritemiddlewarecontext) | `plugin-v2` |
+| [GraphWriteMiddlewareFn](plugin-v2.md#graphwritemiddlewarefn) | `plugin-v2` |
+| [GraphWriteMiddlewareResult](plugin-v2.md#graphwritemiddlewareresult) | `plugin-v2` |
+| [GraphWriteOperation](plugin-v2.md#graphwriteoperation) | `plugin-v2` |
 | [JsonValue](plugin-questions.md#jsonvalue) | `plugin-questions` |
 | [ModelCatalogResponse](contracts-models.md#modelcatalogresponse) | `contracts-models` |
 | [NativePluginProblemDefinition](plugin-problems.md#nativepluginproblemdefinition) | `plugin-problems` |
@@ -74,7 +84,9 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginAgentSnapshot](plugin-agents.md#pluginagentsnapshot) | `plugin-agents` |
 | [PluginAgentTool](plugin-agents.md#pluginagenttool) | `plugin-agents` |
 | [PluginBackendContext](plugins.md#pluginbackendcontext) | `plugins` |
+| [PluginBackendContextV2](plugin-v2.md#pluginbackendcontextv2) | `plugin-v2` |
 | [PluginBackendModule](plugins.md#pluginbackendmodule) | `plugins` |
+| [PluginBackendModuleV2](plugin-v2.md#pluginbackendmodulev2) | `plugin-v2` |
 | [PluginBackgroundMeta](plugin-workers.md#pluginbackgroundmeta) | `plugin-workers` |
 | [PluginBackgroundPresentation](plugin-workers.md#pluginbackgroundpresentation) | `plugin-workers` |
 | [PluginBackgroundResult](plugin-workers.md#pluginbackgroundresult) | `plugin-workers` |
@@ -85,16 +97,22 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginButtonColorState](plugin-ui.md#pluginbuttoncolorstate) | `plugin-ui` |
 | [PluginButtonProps](plugin-ui.md#pluginbuttonprops) | `plugin-ui` |
 | [PluginCallPurpose](plugin-agents.md#plugincallpurpose) | `plugin-agents` |
+| [PluginCapability](plugin-v2.md#plugincapability) | `plugin-v2` |
+| [PluginCapabilityGrant](plugin-v2.md#plugincapabilitygrant) | `plugin-v2` |
 | [PluginCleanup](plugins.md#plugincleanup) | `plugins` |
 | [PluginCodeBlockProps](plugins.md#plugincodeblockprops) | `plugins` |
 | [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer) | `plugins` |
 | [PluginComposerProps](plugin-ui.md#plugincomposerprops) | `plugin-ui` |
+| [PluginConfigStore](plugin-v2.md#pluginconfigstore) | `plugin-v2` |
 | [PluginDialogProps](plugin-ui.md#plugindialogprops) | `plugin-ui` |
 | [PluginDictationHandle](plugin-ui.md#plugindictationhandle) | `plugin-ui` |
 | [PluginDictationProps](plugin-ui.md#plugindictationprops) | `plugin-ui` |
+| [PluginEventBus](plugin-v2.md#plugineventbus) | `plugin-v2` |
 | [PluginFrontendContext](plugins.md#pluginfrontendcontext) | `plugins` |
+| [PluginFrontendContextV2](plugin-v2.md#pluginfrontendcontextv2) | `plugin-v2` |
 | [PluginFrontendModule](plugins.md#pluginfrontendmodule) | `plugins` |
 | [PluginGraphFileData](plugins.md#plugingraphfiledata) | `plugins` |
+| [PluginGraphWriteService](plugin-v2.md#plugingraphwriteservice) | `plugin-v2` |
 | [PluginInference](plugins.md#plugininference) | `plugins` |
 | [PluginInferenceOptions](plugins.md#plugininferenceoptions) | `plugins` |
 | [PluginInferenceRequest](plugins.md#plugininferencerequest) | `plugins` |
@@ -102,10 +120,18 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginInstructions](plugins.md#plugininstructions) | `plugins` |
 | [PluginKnowledgePickerProps](plugin-ui.md#pluginknowledgepickerprops) | `plugin-ui` |
 | [PluginLearningData](plugins.md#pluginlearningdata) | `plugins` |
+| [PluginLegacyMigrationRequest](plugin-v2.md#pluginlegacymigrationrequest) | `plugin-v2` |
+| [PluginLegacyMigrationResult](plugin-v2.md#pluginlegacymigrationresult) | `plugin-v2` |
+| [PluginLifecycleEvent](plugin-v2.md#pluginlifecycleevent) | `plugin-v2` |
+| [PluginLocalNetworkService](plugin-v2.md#pluginlocalnetworkservice) | `plugin-v2` |
 | [PluginManifest](plugins.md#pluginmanifest) | `plugins` |
+| [PluginManifestV1](plugins.md#pluginmanifestv1) | `plugins` |
+| [PluginManifestV2](plugin-v2.md#pluginmanifestv2) | `plugin-v2` |
 | [PluginMarkdownProps](plugin-ui.md#pluginmarkdownprops) | `plugin-ui` |
 | [PluginMenuItem](plugin-ui.md#pluginmenuitem) | `plugin-ui` |
 | [PluginMenuProps](plugin-ui.md#pluginmenuprops) | `plugin-ui` |
+| [PluginMiddlewareOptions](plugin-v2.md#pluginmiddlewareoptions) | `plugin-v2` |
+| [PluginMiddlewareWarning](plugin-v2.md#pluginmiddlewarewarning) | `plugin-v2` |
 | [PluginModelPickerProps](plugin-ui.md#pluginmodelpickerprops) | `plugin-ui` |
 | [PluginModelSpec](plugin-agents.md#pluginmodelspec) | `plugin-agents` |
 | [PluginModelValue](plugin-ui.md#pluginmodelvalue) | `plugin-ui` |
@@ -148,6 +174,8 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginQuestionValidationContext](plugin-questions.md#pluginquestionvalidationcontext) | `plugin-questions` |
 | [PluginQuestionValidationResult](plugin-questions.md#pluginquestionvalidationresult) | `plugin-questions` |
 | [PluginQuestionVariant](plugin-questions.md#pluginquestionvariant) | `plugin-questions` |
+| [PluginRpcCallContext](plugin-v2.md#pluginrpccallcontext) | `plugin-v2` |
+| [PluginRpcDefinition](plugin-v2.md#pluginrpcdefinition) | `plugin-v2` |
 | [PluginSessionViewContext](plugin-view-context.md#pluginsessionviewcontext) | `plugin-view-context` |
 | [PluginSessionViewInput](plugin-view-context.md#pluginsessionviewinput) | `plugin-view-context` |
 | [PluginSettingsRegistration](plugins.md#pluginsettingsregistration) | `plugins` |
@@ -155,6 +183,8 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema) | `plugin-ui` |
 | [PluginShortcutViewScope](plugin-shortcuts.md#pluginshortcutviewscope) | `plugin-shortcuts` |
 | [PluginStandardComposerProps](plugin-ui.md#pluginstandardcomposerprops) | `plugin-ui` |
+| [PluginStreamChunk](plugin-v2.md#pluginstreamchunk) | `plugin-v2` |
+| [PluginStreamRpcDefinition](plugin-v2.md#pluginstreamrpcdefinition) | `plugin-v2` |
 | [PluginSubmission](plugin-submissions.md#pluginsubmission) | `plugin-submissions` |
 | [PluginSubmissionChannel](plugin-submissions.md#pluginsubmissionchannel) | `plugin-submissions` |
 | [PluginSubmissionContent](plugin-submissions.md#pluginsubmissioncontent) | `plugin-submissions` |
@@ -182,7 +212,9 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginUi](plugin-ui.md#pluginui) | `plugin-ui` |
 | [PluginUiCallback](plugin-ui.md#pluginuicallback) | `plugin-ui` |
 | [PluginUiContent](plugin-ui.md#pluginuicontent) | `plugin-ui` |
+| [PluginVaultFsService](plugin-v2.md#pluginvaultfsservice) | `plugin-v2` |
 | [PluginView](plugins.md#pluginview) | `plugins` |
+| [PluginWarrantService](plugin-v2.md#pluginwarrantservice) | `plugin-v2` |
 | [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle) | `plugin-ui` |
 | [PluginWidgetOptions](plugin-ui.md#pluginwidgetoptions) | `plugin-ui` |
 | [PluginWorkerContext](plugin-workers.md#pluginworkercontext) | `plugin-workers` |
@@ -191,7 +223,18 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginWorkerService](plugin-workers.md#pluginworkerservice) | `plugin-workers` |
 | [PluginWorkerStartOptions](plugin-workers.md#pluginworkerstartoptions) | `plugin-workers` |
 | [Position](contracts-graph.md#position) | `contracts-graph` |
+| [PromptMiddlewareContext](plugin-v2.md#promptmiddlewarecontext) | `plugin-v2` |
+| [PromptMiddlewareFn](plugin-v2.md#promptmiddlewarefn) | `plugin-v2` |
+| [PromptMiddlewareResult](plugin-v2.md#promptmiddlewareresult) | `plugin-v2` |
 | [SessionCheckpoint](contracts-graph.md#sessioncheckpoint) | `contracts-graph` |
+| [TurnAfterMiddlewareContext](plugin-v2.md#turnaftermiddlewarecontext) | `plugin-v2` |
+| [TurnAfterMiddlewareFn](plugin-v2.md#turnaftermiddlewarefn) | `plugin-v2` |
+| [TurnBeforeMiddlewareContext](plugin-v2.md#turnbeforemiddlewarecontext) | `plugin-v2` |
+| [TurnBeforeMiddlewareFn](plugin-v2.md#turnbeforemiddlewarefn) | `plugin-v2` |
+| [TurnBeforeMiddlewareResult](plugin-v2.md#turnbeforemiddlewareresult) | `plugin-v2` |
+| [WarrantHookContext](plugin-v2.md#warranthookcontext) | `plugin-v2` |
+| [WarrantHookFn](plugin-v2.md#warranthookfn) | `plugin-v2` |
+| [WarrantHookResult](plugin-v2.md#warranthookresult) | `plugin-v2` |
 
 ## Supporting declarations
 
@@ -248,6 +291,7 @@ These are reachable through public data, event, inheritance or helper-type relat
 - [SubmissionTargetBase](plugin-submissions.md#submissiontargetbase) — `plugin-submissions`
 - [PluginSettingsRowBase](plugin-ui.md#pluginsettingsrowbase) — `plugin-ui`
 - [pluginSurfaceTargetBrand](plugin-ui.md#pluginsurfacetargetbrand) — `plugin-ui`
+- [PLUGIN_CAPABILITIES](plugin-v2.md#plugin_capabilities) — `plugin-v2`
 - [EditorState](plugin-view-context.md#editorstate) — `plugin-view-context`
 - [Immutable](plugin-view-context.md#immutable) — `plugin-view-context`
 - [ImmutableJson](plugin-view-context.md#immutablejson) — `plugin-view-context`
@@ -273,4 +317,4 @@ These are reachable through public data, event, inheritance or helper-type relat
 
 Standard JavaScript/DOM types (`Promise`, `AbortSignal`, `File`, `HTMLElement`, and utility types) use their standard contracts. Pi model/messages/tools and TypeBox schemas use the exact peer versions declared by the bundled SDK's `package.json`. Supply those peers when typechecking; they are development types, not permission to import private LearnHarness runtime modules.
 
-Coverage: **140 public types**, **71 supporting declarations**, **933 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.
+Coverage: **178 public types**, **72 supporting declarations**, **1060 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.

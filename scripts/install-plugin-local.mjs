@@ -45,7 +45,7 @@ function manifest(root, dist) {
 	admit(root, filename, "file");
 	const value = JSON.parse(fs.readFileSync(filename, "utf8"));
 	if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.id !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value.id)) throw Error("Invalid plugin manifest id");
-	if (value.apiVersion !== 1) throw Error("Expected plugin apiVersion 1");
+	if (value.apiVersion !== 1 && value.apiVersion !== 2) throw Error("Expected plugin apiVersion 1 or 2");
 	if (typeof value.name !== "string" || !value.name.trim()) throw Error("Manifest name is required");
 	for (const key of ["version", "minAppVersion"]) if (typeof value[key] !== "string" || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value[key])) throw Error(`Manifest ${key} must be a numeric x.y.z version`);
 	for (const key of ["description", "author"]) if (value[key] !== undefined && typeof value[key] !== "string") throw Error(`Manifest ${key} must be a string`);

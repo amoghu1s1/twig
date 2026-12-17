@@ -20,12 +20,14 @@ import type { PluginProblemTypeDefinition, PluginProblemRenderer } from "./plugi
 export type * from "./plugin-problems.ts";
 import type { PluginSubmissionInterceptor } from "./plugin-submissions.ts";
 export type * from "./plugin-submissions.ts";
+import { isPluginCapability, PLUGIN_API_VERSION_V2, type PluginCapability, type PluginCapabilityGrant, type PluginManifestV2, type PluginStreamChunk } from "./plugin-v2.ts";
+export * from "./plugin-v2.ts";
 
 export const PLUGIN_API_VERSION = 1 as const;
 export const PLUGIN_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Release activation/mount resources; the host accepts synchronous or async cleanup. */
 export type PluginCleanup = () => void | Promise<void>;
-export interface PluginManifest {
+export interface PluginManifestV1 {
 	apiVersion: 1;
 	id: string;
 	name: string;
@@ -39,6 +41,7 @@ export interface PluginManifest {
 	backend?: string;
 	styles?: string;
 }
+export type PluginManifest = PluginManifestV1 | PluginManifestV2;
 export interface PluginInfo {
 	id: string;
 	/** Host-owned package provenance; never read from a plugin manifest. */
@@ -49,6 +52,8 @@ export interface PluginInfo {
 	error?: string;
 	/** Changes only after server restart, not merely after enable/disable. */
 	revision: string;
+	/** v2 capability grant summary (present for apiVersion: 2 plugins). */
+	capabilities?: PluginCapabilityGrant;
 }
 export interface PluginNotification {
 	pluginId: string;
@@ -330,6 +335,8 @@ export interface PluginFrontendContext {
 	 * failure. T is a caller annotation, not runtime validation; no caller signal or
 	 * arbitrary HTTP access is exposed. Disabling scopes the frontend request. */
 	call<T = unknown>(operation: string, input?: unknown): Promise<T>;
+	/** Invoke a streaming backend operation over /api/plugins/[id]/stream (SSE). */
+	stream?(operation: string, input?: unknown, options?: { signal?: AbortSignal }): AsyncIterable<PluginStreamChunk>;
 	/** Pure, in-memory PDF/UTF-8 conversion; no learning/model/storage side effects.
 	 * Automatically activation-scoped; caller cancellation is optional and cooperative. */
 	readonly documents: {
@@ -377,7 +384,7 @@ export function parsePluginManifest(value: unknown, folder: string, appVersion: 
 	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("manifest.json must be an object");
 	const m = value as Record<string, unknown>;
 	if (!PLUGIN_ID_PATTERN.test(folder) || m.id !== folder) throw new Error("Plugin id must match its lowercase-hyphen folder name");
-	if (m.apiVersion !== PLUGIN_API_VERSION) throw new Error("Unsupported plugin apiVersion (expected 1)");
+	if (m.apiVersion !== PLUGIN_API_VERSION && m.apiVersion !== PLUGIN_API_VERSION_V2) throw new Error("Unsupported plugin apiVersion (expected 1 or 2)");
 	for (const key of ["name", "version", "minAppVersion"] as const) {
 		if (typeof m[key] !== "string" || !m[key].trim()) throw new Error(`Manifest ${key} is required`);
 	}
@@ -399,7 +406,41 @@ export function parsePluginManifest(value: unknown, folder: string, appVersion: 
 	}
 	if (!m.main && !m.backend) throw new Error("A plugin needs a main or backend entry");
 	if (m.styles && !m.main) throw new Error("styles requires a frontend main entry");
-	return { apiVersion: 1, id: folder, name: m.name as string, version: m.version as string, minAppVersion: m.minAppVersion as string,
+	const base = {
+		id: folder, name: m.name as string, version: m.version as string, minAppVersion: m.minAppVersion as string,
 		...(m.description !== undefined ? { description: m.description as string } : {}), ...(m.author !== undefined ? { author: m.author as string } : {}),
-		...(m.main ? { main: m.main as string } : {}), ...(m.backend ? { backend: m.backend as string } : {}), ...(m.styles ? { styles: m.styles as string } : {}) };
+		...(m.main ? { main: m.main as string } : {}), ...(m.backend ? { backend: m.backend as string } : {}), ...(m.styles ? { styles: m.styles as string } : {}),
+	};
+	if (m.apiVersion === PLUGIN_API_VERSION) {
+		return { apiVersion: 1, ...base };
+	}
+	let capabilities: PluginCapability[] | undefined;
+	if (m.capabilities !== undefined) {
+		if (!Array.isArray(m.capabilities) || !m.capabilities.every(isPluginCapability)) {
+			throw new Error("Manifest capabilities must be an array of supported capability names");
+		}
+		capabilities = [...new Set(m.capabilities)];
+	}
+	let dependencies: Record<string, string> | undefined;
+	if (m.dependencies !== undefined) {
+		if (!m.dependencies || typeof m.dependencies !== "object" || Array.isArray(m.dependencies)) {
+			throw new Error("Manifest dependencies must be an object mapping plugin IDs to versions");
+		}
+		dependencies = {};
+		for (const [depId, depVer] of Object.entries(m.dependencies as Record<string, unknown>)) {
+			if (!PLUGIN_ID_PATTERN.test(depId)) throw new Error(`Invalid dependency plugin id: ${depId}`);
+			version(depVer);
+			dependencies[depId] = depVer as string;
+		}
+	}
+	if (m.settingsNamespace !== undefined && (typeof m.settingsNamespace !== "string" || !PLUGIN_ID_PATTERN.test(m.settingsNamespace))) {
+		throw new Error("Manifest settingsNamespace must match the lowercase-hyphen plugin ID pattern");
+	}
+	return {
+		apiVersion: 2,
+		...base,
+		...(capabilities ? { capabilities } : {}),
+		...(dependencies ? { dependencies } : {}),
+		...(m.settingsNamespace ? { settingsNamespace: m.settingsNamespace as string } : {}),
+	};
 }

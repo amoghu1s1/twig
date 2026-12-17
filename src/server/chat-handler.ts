@@ -41,7 +41,7 @@ import { fileAccessPolicy } from "./file-access.ts";
 import { collectToolCallIds } from "./pi/call-ids.ts";
 import { providerEventNote } from "../agent/provider-events.ts";
 import { effectiveSettings, stores } from "./stores.ts";
-import { getPluginAgentContributions, getPluginHost } from "./plugins.ts";
+import { getPluginAgentContributions, getPluginHost, getPluginMiddlewareSync } from "./plugins.ts";
 import { preparePluginQuestionSubmission, reconcilePluginQuestionCompatibility, type QuestionTypeResolver } from "./plugin-questions.ts";
 import { searchAvailable, searchProvider } from "./search.ts";
 import { prepareSubmissionImages, prepareSubmissionImageChannels, prepareProblemSubmissionImageChannels, submissionImagePolicyKey } from "./submission-images.ts";
@@ -221,6 +221,7 @@ function afterGraphChange(grew: boolean): void {
 	const graph = effectiveSettings().graph;
 	if (grew && graph.ankiSync) autoSyncAnki();
 	if (graph.obsidianSync) void obsidianSync.write().catch((err) => console.error("[obsidian] vault write failed:", err));
+	void getPluginMiddlewareSync()?.emitLifecycle({ type: "graph-changed" });
 }
 
 /** Tidy graph (src/server/graph-tidy.ts): the tidier resolves like the
@@ -591,6 +592,17 @@ export async function handleChatInput(
 		catch (error) {
 			// Plugin startup failures must not make the native lesson unusable.
 			console.error("[plugins] Agent contributions unavailable:", error);
+		}
+	}
+	const turnBeforeMiddleware = getPluginMiddlewareSync();
+	if (input.type === "text" && turnBeforeMiddleware?.hasTurnBeforeHooks()) {
+		const beforeRes = await turnBeforeMiddleware.runTurnBefore({
+			chatId,
+			kind: record.kind === "practice" ? "practice" : "teach",
+			userInput: input.text,
+		});
+		if (beforeRes.userInput !== input.text) {
+			input = { ...input, text: beforeRes.userInput };
 		}
 	}
 	const compactedRecord = stores.chatStore.getChat(chatId);
@@ -969,6 +981,23 @@ export async function handleChatInput(
 							agentOpts,
 						);
 
+	const promptMiddleware = getPluginMiddlewareSync();
+	if (promptMiddleware?.hasPromptHooks() && constructed.state && typeof constructed.state.systemPrompt === "string") {
+		const agentKind = record.kind === "practice" ? "practice" : teaching ? "teacher" : "prober";
+		const promptRes = await promptMiddleware.runPrompt({
+			chatId,
+			agent: agentKind,
+			systemPrompt: constructed.state.systemPrompt,
+		});
+		if (promptRes.systemPrompt !== constructed.state.systemPrompt) {
+			const msgs = constructed.state.messages;
+			const first = msgs[0];
+			constructed.state.messages = first?.role === "system"
+				? [{ ...first, content: promptRes.systemPrompt }, ...msgs.slice(1)]
+				: [{ role: "system", content: promptRes.systemPrompt, timestamp: 0 }, ...msgs];
+		}
+	}
+
 	// A test-injected agent gets no usage collector (tests assert the
 	// transcript, not the money channel); when it's ours, usage flows through
 	// the factory's subscription (wired above via onUsage).
@@ -1089,6 +1118,12 @@ export async function handleChatInput(
 				// LAST: a poller that sees not-in-flight must read an already-persisted
 				// record — endTurn only after persistTurn has done its job.
 				releaseOwnership();
+				const pluginMiddleware = getPluginMiddlewareSync();
+				if (pluginMiddleware && record.kind !== "capstone") {
+					const settledKind = record.kind === "practice" ? "practice" : "teach";
+					void pluginMiddleware.runTurnAfter({ chatId, kind: settledKind, settled: true, messageCount: stamped.length });
+					void pluginMiddleware.emitLifecycle({ type: "turn-settled", chatId, kind: settledKind, messageCount: stamped.length });
+				}
 				// Wave C steer settlement: the live agent is dead (no more
 				// followUp handoffs) - reconcile the steer registry against
 				// what this run actually persisted (in-run injections

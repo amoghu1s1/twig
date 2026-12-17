@@ -51,7 +51,7 @@ function runtime(): Runtime {
 	});
 	const installationErrors: Record<string, string> = Object.create(null);
 	const host = createPluginHost({
-		directory: pluginDirectory, core, appVersion: packageJson.version, installationErrors,
+		directory: pluginDirectory, dataRoot: PATHS.data, graphStore: stores.graphStore, core, appVersion: packageJson.version, installationErrors,
 		// The process-global runtime owns one admission slot across all plugins
 		// and every separately compiled Next route module.
 		convertDocument: createPluginDocumentConverter().convert,
@@ -116,5 +116,13 @@ export async function getPluginAgentContributions(): Promise<NonNullable<AgentBu
 /** Await startup before reading canonical truth; the returned resolver itself is synchronous. */
 export async function getPluginQuestionTypeResolver(): Promise<Host["resolveQuestionType"]> {
 	return (await getPluginHost()).resolveQuestionType;
+}
+export async function getPluginMiddleware(): Promise<Host["middleware"]> {
+	return (await getPluginHost()).middleware;
+}
+/** Non-blocking lookup for hot paths; returns undefined if the host has not initialized yet. */
+export function getPluginMiddlewareSync(): Host["middleware"] | undefined {
+	const global = globalThis as typeof globalThis & PluginGlobal;
+	return global.__lhPlugins?.host.middleware;
 }
 export const pluginTransport = createPluginTransport({ getHost: getPluginHost, directory: pluginDirectory });

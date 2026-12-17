@@ -16,6 +16,7 @@ import {
 	compactionInFlight,
 	createChat,
 	isTurnRunning,
+	getPluginMiddlewareSync,
 	listChats,
 	readSettingsRecord,
 	stores,
@@ -87,6 +88,7 @@ export async function POST(req: Request) {
 		kind,
 		practiceMeta ? { practice: practiceMeta } : undefined,
 	);
+	void getPluginMiddlewareSync()?.emitLifecycle({ type: "chat-created", chatId: chat.id, kind: chat.kind === "practice" ? "practice" : "teach" });
 	const strong = readSettingsRecord()?.models?.strong;
 	if (strong?.model) {
 		stores.chatStore.saveSettings(chat.id, {

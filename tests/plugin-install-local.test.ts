@@ -66,7 +66,7 @@ it("requires an explicit existing directory and rejects overlapping dist paths",
 	unchanged(installed);
 }));
 it("refuses malformed manifests and missing entries before touching installed code", () => {
-	for (const patch of [{ id: "../escape" }, { id: "Upper" }, { apiVersion: 2 }, { name: "" }, { version: "01.0.0" }, { minAppVersion: "current" }, { main: "../main.js" }, { main: "missing.js" }, { main: "main.cjs" }, { main: null }, { main: undefined }, { backend: "main.js" }, { styles: "style.css" }, { author: 4 }]) fixture(({ project, directory, installed, manifest }) => {
+	for (const patch of [{ id: "../escape" }, { id: "Upper" }, { apiVersion: 3 }, { name: "" }, { version: "01.0.0" }, { minAppVersion: "current" }, { main: "../main.js" }, { main: "missing.js" }, { main: "main.cjs" }, { main: null }, { main: undefined }, { backend: "main.js" }, { styles: "style.css" }, { author: 4 }]) fixture(({ project, directory, installed, manifest }) => {
 		fs.writeFileSync(path.join(project, "dist/manifest.json"), JSON.stringify({ ...manifest, ...patch }));
 		assert.throws(() => installPluginLocal({ project, pluginsDirectory: directory }));
 		unchanged(installed);

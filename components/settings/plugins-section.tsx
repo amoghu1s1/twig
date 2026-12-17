@@ -1,6 +1,7 @@
 "use client";
 
 import { RefreshCw, Settings } from "lucide-react";
+import { PRIVILEGED_PLUGIN_CAPABILITIES, type PluginCapability } from "@/src/core";
 import { usePlugins } from "@/components/plugins";
 import type { FrontendPlugin } from "@/components/plugin-manager";
 import { Button } from "@/components/ui/button";
@@ -53,16 +54,45 @@ function PluginRow({ plugin, onSettings }: { plugin: FrontendPlugin; onSettings:
 	const { manager, snapshot } = usePlugins();
 	const { info } = plugin;
 	const name = info.manifest?.name ?? info.id;
+	const caps = info.origin === "community" && info.manifest?.apiVersion === 2 ? info.capabilities : undefined;
+	const pendingCaps = caps?.pending ?? [];
+	const grantedPrivileged = (caps?.granted ?? []).filter(cap => PRIVILEGED_PLUGIN_CAPABILITIES.has(cap));
+	const deniedCaps = caps?.denied ?? [];
+	const hasCapabilityControls = pendingCaps.length > 0 || grantedPrivileged.length > 0 || deniedCaps.length > 0;
+	const disabled = !manager || plugin.busy || snapshot.refreshing;
+
+	const updateCap = (update: { grant?: PluginCapability[]; revoke?: PluginCapability[] }) => {
+		void manager?.updateCapabilities(info.id, update);
+	};
+
 	return <div className="border-t border-border/60 pt-3" data-testid={`plugin-${info.id}`}>
 		<SettingsRow label={name} hint={[info.origin === "community" ? info.manifest?.version : undefined, plugin.busy ? "Saving…" : plugin.error ? "Error" : plugin.phase === "loading" ? "Loading…" : info.enabled ? "Enabled" : "Disabled"].filter(Boolean).join(" · ")}>
 			<div className="flex shrink-0 items-center gap-2">
 				{info.enabled && <button type="button" aria-label={`Settings for ${name}`} title={`Settings for ${name}`}
 					className="flex size-7 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					onClick={onSettings}><Settings className="size-3.5" aria-hidden="true" /></button>}
-				<Toggle label={`Enable ${name}`} checked={info.enabled} disabled={!manager || plugin.busy || snapshot.refreshing || (!info.manifest && !info.enabled)} onChange={enabled => void manager?.setEnabled(info.id, enabled)} />
+				<Toggle label={`Enable ${name}`} checked={info.enabled} disabled={disabled || (!info.manifest && !info.enabled)} onChange={enabled => void manager?.setEnabled(info.id, enabled)} />
 			</div>
 		</SettingsRow>
 		{info.manifest?.description && <p className="mt-1 font-prose text-sm text-muted-foreground">{info.manifest.description}</p>}
+		{hasCapabilityControls && <div className="mt-2 space-y-1.5 rounded-sm border border-border/60 p-2 text-xs" data-testid={`plugin-capabilities-${info.id}`}>
+			<p className="font-medium text-muted-foreground">Privileged permissions</p>
+			{pendingCaps.map(cap => <div key={`pending-${cap}`} className="flex items-center justify-between gap-2">
+				<span className="min-w-0 truncate"><code>{cap}</code> <span className="text-muted-foreground">(awaiting consent)</span></span>
+				<div className="flex shrink-0 items-center gap-1.5">
+					<Button variant="outline" size="xs" disabled={disabled} onClick={() => updateCap({ grant: [cap] })}>Allow</Button>
+					<Button variant="ghost" size="xs" disabled={disabled} onClick={() => updateCap({ revoke: [cap] })}>Deny</Button>
+				</div>
+			</div>)}
+			{grantedPrivileged.map(cap => <div key={`granted-${cap}`} className="flex items-center justify-between gap-2">
+				<span className="min-w-0 truncate"><code>{cap}</code> <span className="text-muted-foreground">(granted)</span></span>
+				<Button variant="ghost" size="xs" disabled={disabled} onClick={() => updateCap({ revoke: [cap] })}>Revoke</Button>
+			</div>)}
+			{deniedCaps.map(cap => <div key={`denied-${cap}`} className="flex items-center justify-between gap-2">
+				<span className="min-w-0 truncate"><code>{cap}</code> <span className="text-muted-foreground">(denied)</span></span>
+				<Button variant="outline" size="xs" disabled={disabled} onClick={() => updateCap({ grant: [cap] })}>Allow</Button>
+			</div>)}
+		</div>}
 		{plugin.error && <p role="alert" className="mt-2 break-words text-xs text-destructive">{plugin.error}</p>}
 	</div>;
 }

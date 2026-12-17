@@ -23,6 +23,7 @@
 - [PluginInstructions](#plugininstructions)
 - [PluginLearningData](#pluginlearningdata)
 - [PluginManifest](#pluginmanifest)
+- [PluginManifestV1](#pluginmanifestv1)
 - [PluginNotification](#pluginnotification)
 - [PluginPageActionContext](#pluginpageactioncontext)
 - [PluginSettingsRegistration](#pluginsettingsregistration)
@@ -679,6 +680,9 @@ export interface PluginFrontendContext {
     registerQuestionRenderer(renderer: PluginQuestionRenderer): () => void;
     registerProblemRenderer(renderer: PluginProblemRenderer): () => void;
     call<T = unknown>(operation: string, input?: unknown): Promise<T>;
+    stream?(operation: string, input?: unknown, options?: {
+        signal?: AbortSignal;
+    }): AsyncIterable<PluginStreamChunk>;
     readonly documents: {
         toMarkdown(file: File, options?: {
             signal?: AbortSignal;
@@ -701,7 +705,7 @@ export interface PluginFrontendContext {
 }
 ```
 
-**Related types:** [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
+**Related types:** [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginStreamChunk](plugin-v2.md#pluginstreamchunk), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -721,6 +725,7 @@ export interface PluginFrontendContext {
 - [registerQuestionRenderer](#pluginfrontendcontext-registerquestionrenderer)
 - [registerProblemRenderer](#pluginfrontendcontext-registerproblemrenderer)
 - [call](#pluginfrontendcontext-call)
+- [stream](#pluginfrontendcontext-stream)
 - [documents](#pluginfrontendcontext-documents)
 - [documents.toMarkdown](#pluginfrontendcontext-documentstomarkdown)
 - [onNotification](#pluginfrontendcontext-onnotification)
@@ -974,6 +979,24 @@ call<T = unknown>(operation: string, input?: unknown): Promise<T>;
 | `input?` | `unknown` |
 
 **Returns:** `Promise<T>`.
+
+### PluginFrontendContext stream
+
+Invoke a streaming backend operation over /api/plugins/[id]/stream (SSE).
+
+```ts
+stream?(operation: string, input?: unknown, options?: {
+    signal?: AbortSignal;
+}): AsyncIterable<PluginStreamChunk>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `operation` | `string` |
+| `input?` | `unknown` |
+| `options?` | `{         signal?: AbortSignal;     }` |
+
+**Returns:** `AsyncIterable<PluginStreamChunk>`.
 
 ### PluginFrontendContext documents
 
@@ -1395,10 +1418,11 @@ export interface PluginInfo {
     status: "disabled" | "active" | "error";
     error?: string;
     revision: string;
+    capabilities?: PluginCapabilityGrant;
 }
 ```
 
-**Related types:** [PluginManifest](plugins.md#pluginmanifest).
+**Related types:** [PluginCapabilityGrant](plugin-v2.md#plugincapabilitygrant), [PluginManifest](plugins.md#pluginmanifest).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -1409,6 +1433,7 @@ export interface PluginInfo {
 - [status](#plugininfo-status)
 - [error](#plugininfo-error)
 - [revision](#plugininfo-revision)
+- [capabilities](#plugininfo-capabilities)
 
 ### PluginInfo id
 
@@ -1454,6 +1479,14 @@ Changes only after server restart, not merely after enable/disable.
 
 ```ts
 revision: string;
+```
+
+### PluginInfo capabilities
+
+v2 capability grant summary (present for apiVersion: 2 plugins).
+
+```ts
+capabilities?: PluginCapabilityGrant;
 ```
 
 ## PluginInstructions
@@ -1579,7 +1612,17 @@ readGraphFile<K extends keyof PluginGraphFileData>(name: K): PluginGraphFileData
 Public SDK type, exported as `PluginManifest`. Import with `import type`; the SDK has no runtime exports.
 
 ```ts
-export interface PluginManifest {
+export type PluginManifest = PluginManifestV1 | PluginManifestV2;
+```
+
+**Related types:** [PluginManifestV1](plugins.md#pluginmanifestv1), [PluginManifestV2](plugin-v2.md#pluginmanifestv2).
+
+## PluginManifestV1
+
+Public SDK type, exported as `PluginManifestV1`. Import with `import type`; the SDK has no runtime exports.
+
+```ts
+export interface PluginManifestV1 {
     apiVersion: 1;
     id: string;
     name: string;
@@ -1595,60 +1638,60 @@ export interface PluginManifest {
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
-- [apiVersion](#pluginmanifest-apiversion)
-- [id](#pluginmanifest-id)
-- [name](#pluginmanifest-name)
-- [version](#pluginmanifest-version)
-- [minAppVersion](#pluginmanifest-minappversion)
-- [description](#pluginmanifest-description)
-- [author](#pluginmanifest-author)
-- [main](#pluginmanifest-main)
-- [backend](#pluginmanifest-backend)
-- [styles](#pluginmanifest-styles)
+- [apiVersion](#pluginmanifestv1-apiversion)
+- [id](#pluginmanifestv1-id)
+- [name](#pluginmanifestv1-name)
+- [version](#pluginmanifestv1-version)
+- [minAppVersion](#pluginmanifestv1-minappversion)
+- [description](#pluginmanifestv1-description)
+- [author](#pluginmanifestv1-author)
+- [main](#pluginmanifestv1-main)
+- [backend](#pluginmanifestv1-backend)
+- [styles](#pluginmanifestv1-styles)
 
-### PluginManifest apiVersion
+### PluginManifestV1 apiVersion
 
 ```ts
 apiVersion: 1;
 ```
 
-### PluginManifest id
+### PluginManifestV1 id
 
 ```ts
 id: string;
 ```
 
-### PluginManifest name
+### PluginManifestV1 name
 
 ```ts
 name: string;
 ```
 
-### PluginManifest version
+### PluginManifestV1 version
 
 ```ts
 version: string;
 ```
 
-### PluginManifest minAppVersion
+### PluginManifestV1 minAppVersion
 
 ```ts
 minAppVersion: string;
 ```
 
-### PluginManifest description
+### PluginManifestV1 description
 
 ```ts
 description?: string;
 ```
 
-### PluginManifest author
+### PluginManifestV1 author
 
 ```ts
 author?: string;
 ```
 
-### PluginManifest main
+### PluginManifestV1 main
 
 Bundled browser ES module. Entry paths must not address plugin data.
 
@@ -1656,7 +1699,7 @@ Bundled browser ES module. Entry paths must not address plugin data.
 main?: string;
 ```
 
-### PluginManifest backend
+### PluginManifestV1 backend
 
 Bundled Node CommonJS module. Node builtins are available.
 
@@ -1664,7 +1707,7 @@ Bundled Node CommonJS module. Node builtins are available.
 backend?: string;
 ```
 
-### PluginManifest styles
+### PluginManifestV1 styles
 
 ```ts
 styles?: string;

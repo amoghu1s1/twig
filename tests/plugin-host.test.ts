@@ -63,7 +63,7 @@ test("factory has no IO; disabled discovery never evaluates backend; broken pack
 	const unused = createPluginHost({ ...f.deps, directory: absent });
 	assert.equal(fs.existsSync(absent), false); await unused.dispose();
 	f.plugin("example", {}, "throw new Error('evaluated disabled code')");
-	f.plugin("future", { apiVersion: 2 });
+	f.plugin("future", { apiVersion: 3 });
 	const broken = f.plugin("broken"); fs.writeFileSync(path.join(broken, "manifest.json"), "{broken");
 	f.plugin("newer", { minAppVersion: "1.0.0" });
 	await Promise.all([f.host.initialize(), f.host.initialize()]);

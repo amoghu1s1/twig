@@ -10,7 +10,7 @@ describe("plugin package contract", () => {
 		assert.equal(parsePluginManifest({ ...manifest, backend: undefined }, "example-plugin", "1.0.0").main, "main.js");
 	});
 	it("refuses incompatible API/app versions before code executes", () => {
-		assert.throws(() => parsePluginManifest({ ...manifest, apiVersion: 2 }, "example-plugin", "0.3.7"), /apiVersion/);
+		assert.throws(() => parsePluginManifest({ ...manifest, apiVersion: 3 }, "example-plugin", "0.3.7"), /apiVersion/);
 		assert.throws(() => parsePluginManifest(manifest, "example-plugin", "0.3.6"), /Requires/);
 		assert.throws(() => parsePluginManifest({ ...manifest, minAppVersion: "0.4.0" }, "example-plugin", "0.3.99"), /Requires/);
 		assert.doesNotThrow(() => parsePluginManifest(manifest, "example-plugin", "0.4.0"));

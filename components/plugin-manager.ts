@@ -1,7 +1,7 @@
 import type {
 	PluginAction, PluginCleanup, PluginFrontendContext, PluginFrontendModule, PluginInfo,
 	PluginNotification, PluginView, ServerEvent, PluginCodeBlockRenderer, PluginToolRenderer,
-	PluginActionContext, PluginActionPlacement, PluginSettingsRegistration, PluginPageActionContext, PluginActionShortcut,
+	PluginActionContext, PluginActionPlacement, PluginCapability, PluginSettingsRegistration, PluginPageActionContext, PluginActionShortcut, PluginStreamChunk,
 } from "@/src/core";
 
 import { preparePluginShortcut, copyPluginSubmissionTarget, preparePluginSubmissionInterceptor, type PluginSubmissionInterceptor, type PluginSubmissionTarget } from "../src/core/index.ts";
@@ -440,6 +440,58 @@ export class PluginFrontendManager {
 				if (!this.current(life)) throw new Error("Plugin is no longer active");
 				return body.result;
 			},
+			stream: (operation: string, input?: unknown, options?: { signal?: AbortSignal }): AsyncIterable<PluginStreamChunk> => {
+				const self = this;
+				return {
+					async *[Symbol.asyncIterator]() {
+						if (!self.current(life)) throw new Error("Plugin is no longer active");
+						const signal = options?.signal ? AbortSignal.any([life.controller.signal, options.signal]) : life.controller.signal;
+						const response = await self.host.fetch(`/api/plugins/${encodeURIComponent(info.id)}/stream`, {
+							method: "POST",
+							headers: { "content-type": "application/json", accept: "text/event-stream" },
+							body: JSON.stringify({ operation, ...(input === undefined ? {} : { input }) }),
+							signal,
+						});
+						if (!response.ok) {
+							const text = await response.text().catch(() => "");
+							let detail = text || `Plugin stream failed (${response.status})`;
+							try { const parsed = JSON.parse(text) as { error?: string }; if (parsed?.error) detail = parsed.error; } catch { /* plain text */ }
+							throw new Error(detail);
+						}
+						if (!response.body) return;
+						const reader = response.body.getReader();
+						const decoder = new TextDecoder();
+						let buffer = "";
+						try {
+							while (!signal.aborted && self.current(life)) {
+								const { value, done } = await reader.read();
+								if (done) break;
+								buffer += decoder.decode(value, { stream: true });
+								let sep: number;
+								while ((sep = buffer.indexOf("\n\n")) !== -1) {
+									const frame = buffer.slice(0, sep);
+									buffer = buffer.slice(sep + 2);
+									let eventName: string | undefined;
+									let id: string | undefined;
+									const dataLines: string[] = [];
+									for (const line of frame.split("\n")) {
+										if (line.startsWith("event:")) eventName = line.slice(6).trim();
+										else if (line.startsWith("id:")) id = line.slice(3).trim();
+										else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+									}
+									if (!dataLines.length) continue;
+									if (eventName === "done") return;
+									const parsedData = JSON.parse(dataLines.join("\n"));
+									if (eventName === "error") throw new Error((parsedData as { error?: string })?.error ?? "Plugin stream error");
+									yield { ...(eventName ? { event: eventName } : {}), ...(id ? { id } : {}), data: parsedData };
+								}
+							}
+						} finally {
+							try { await reader.cancel(); } catch { /* ignore */ }
+						}
+					},
+				};
+			},
 			documents: {
 				toMarkdown: async (file, options) => {
 					const signal = options?.signal ? AbortSignal.any([life.controller.signal, options.signal]) : life.controller.signal;
@@ -498,6 +550,20 @@ export class PluginFrontendManager {
 		try {
 			await this.json(`/api/plugins/${encodeURIComponent(id)}`, {
 				method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled }),
+			});
+		} catch (error) { this.publish({ error: message(error) }); }
+		finally {
+			this.requestGeneration++; this.pending.delete(id); this.mutations--;
+			this.publish(); await this.reload(false);
+		}
+	}
+	async updateCapabilities(id: string, update: { grant?: PluginCapability[]; revoke?: PluginCapability[] }) {
+		if (this.disposed || this.pending.has(id)) return;
+		this.pending.add(id); this.mutations++; this.requestGeneration++;
+		this.publish({ error: undefined });
+		try {
+			await this.json(`/api/plugins/${encodeURIComponent(id)}/capabilities`, {
+				method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(update),
 			});
 		} catch (error) { this.publish({ error: message(error) }); }
 		finally {
