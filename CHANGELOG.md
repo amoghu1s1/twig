@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.9.0 — 2026-12-17
+
+### Providers and SDK
+
+- **Antigravity ACP CLI provider** — added the Antigravity ACP CLI model provider with hardened tool routing, lazy MCP schema/discovery support, non-imitable transcript replay, and idle timeout handling.
+- **Pi SDK 1.6.1** — upgraded `@earendil-works/pi-ai` and `@earendil-works/pi-agent-core` to `1.6.1` and traced all `pi-ai` OAuth modules in standalone builds.
+
+### Teaching, practice, and quiz
+
+- **Epistemic warrant ledger** — added `WarrantGate` and warrant-gated extraction to ground teaching claims in observed evidence.
+- **Practice v2 follow-ups** — refined practice follow-up flows, decomposed `chat.tsx`, and updated core, prompts, and tests.
+- **Question dock shortcuts** — number keys `1–9` now select options directly in the question dock.
+
+### Inline SVG and UI
+
+- **Shared `InlineSvgFigure`** — unified inline SVG rendering across Markdown fences and Practice, with `chartSize` fixes, light-theme invert backing, `viewBox`-sized PNG export, and interactive demo escalation prompts.
+- **Touch & web polish** — added touch-visible hover affordances across `md-blocks`, calculator, reader, side-chat, and lab, and served a real `favicon.ico`.
+
+### Performance and packaging
+
+- **Four-wave performance pass** — stat-validated store caches, single-write turn settle, one-read chats route, graph cache/ETag, incremental `projectView`, memoized transcript rows, optimized graph canvas picking/culling/paint, math fast paths, bundle splitting, lower plugin-host RAM, and standalone packaging de-bloat.
+
+### CI and tooling
+
+- **CI & test fixes** — synced plugin `package-lock.json` files with `.sdk` (`1.6.1`), excluded plugin packages from root typecheck, added per-test timeouts in the test runner, and updated tracing and question-dock tests.
+
 ## 0.7.0 — 2026-11-13
 
 ### Plugins

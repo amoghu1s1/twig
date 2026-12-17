@@ -97,7 +97,7 @@ describe("question submission draft restoration", () => {
 
 	it("restores a quiz selection, thinking, and confidence when its form remounts", () => {
 		const html = renderToStaticMarkup(<QuestionDock toolName="quiz" toolCallId="q1" input={quizInput} expanded onExpand={() => {}} onSubmit={() => {}} initialDraft={draft} />);
-		assert.match(html, /role="radio" aria-checked="true" data-kbdrow="0"/);
+		assert.match(html, /role="radio" aria-checked="true"[^>]*data-kbdrow="0"/);
 		assert.ok(html.includes("preserved reasoning"));
 		assert.ok(html.includes("90%"));
 	});
