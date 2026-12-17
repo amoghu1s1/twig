@@ -1,7 +1,7 @@
 "use client";
 
 import type { MutableRefObject, RefObject } from "react";
-import { ArchiveIcon, BookOpenIcon, DumbbellIcon, FlaskConicalIcon, WaypointsIcon } from "lucide-react";
+import { ArchiveIcon, BookOpenIcon, DumbbellIcon, WaypointsIcon } from "lucide-react";
 import { TopBar } from "@/components/top-bar";
 import { Hint } from "@/components/ui/hint";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
@@ -212,7 +212,7 @@ export function ChatTopBar({
 					onJumpCard={onJumpCard}
 				/>
 				<NotesChip />
-				{kind !== "practice" && kind !== "lab" && kind !== "capstone" && (
+				{kind !== "practice" && kind !== "capstone" && (
 					<CoverageRing chatId={chatId} refreshKey={coverageTick} />
 				)}
 				{kind === "practice" ? (
@@ -224,16 +224,6 @@ export function ChatTopBar({
 					>
 						<DumbbellIcon className="size-3" />
 						Practice
-					</span>
-				) : kind === "lab" ? (
-					<span
-						data-testid="phase-chip"
-						data-phase="lab"
-						aria-hidden="true"
-						className="pointer-events-none flex shrink-0 select-none items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground"
-					>
-						<FlaskConicalIcon className="size-3" />
-						Lab
 					</span>
 				) : kind === "capstone" ? (
 					<span

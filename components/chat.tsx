@@ -22,7 +22,6 @@ import { PluginQuestionDock } from "./plugin-question-dock";
 import { capturePluginQuestionDismissal, confirmPluginQuestionDismissal, type PluginQuestionDismissalTarget } from "./plugin-question-dismissal";
 import type { SessionInputViewReader, ViewReaderRef } from "./session-view-readers";
 import { editableUserMessage, visibleQueuedSteers, type PluginQuestionDraft } from "@/components/session-core";
-import { cn } from "@/lib/utils";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { useStickToBottomContext, type StickToBottomContext } from "use-stick-to-bottom";
 import {
@@ -236,8 +235,6 @@ export function Chat({
 	initialConfigured = false,
 	kind = "teach",
 	initialAttachments = [],
-	embedded = false,
-	externalPromptDraft,
 	initialPracticeMeta,
 	legacyArchived = false,
 }: {
@@ -249,7 +246,7 @@ export function Chat({
 	initialNotes?: string;
 	/** Memory-only settlement notice supplied on reopening. */
 	initialError?: string;
-	/** The session kind: practice, lab, and archived capstone render no phase
+	/** The session kind: practice and archived capstone render no phase
 	 *  chip (no probe→teach arc applies); a kind badge rides the header instead. */
 	kind?: PersistedChatKind;
 	initialPrompt?: string;
@@ -268,11 +265,6 @@ export function Chat({
 	/** The session's context attachments: names for the transcript's chips;
 	 *  grows as the composer uploads more. */
 	initialAttachments?: AttachmentRecord[];
-	/** When rendered inside Twig Lab's split workspace, hide the outer TopBar
-	 *  and NotesPanel and size to the host pane instead of h-dvh. */
-	embedded?: boolean;
-	/** Imperative prompt draft injection from Lab cell actions ("Ask mentor"). */
-	externalPromptDraft?: { id: number; text: string };
 	/** Practice v2 per-session dials persisted on ChatRecord.practice. */
 	initialPracticeMeta?: PracticeSessionMeta;
 	/** Pre-existing capstone sessions remain viewable in read-only mode. */
@@ -771,14 +763,6 @@ export function Chat({
 	const recordComposerText = useCallback((v: string) => {
 		textRef.current = v; composerEditRevision.current++;
 	}, []);
-	const lastExternalDraftIdRef = useRef<number | null>(null);
-	useEffect(() => {
-		if (!externalPromptDraft || legacyArchived) return;
-		if (lastExternalDraftIdRef.current === externalPromptDraft.id) return;
-		lastExternalDraftIdRef.current = externalPromptDraft.id;
-		applyText(externalPromptDraft.text);
-		composerInputRef.current?.focus();
-	}, [externalPromptDraft, legacyArchived, applyText]);
 	// Saved slot completeness is live, but the session's selected route
 	// comes from its own ordinary model control, never today's Strong pin.
 	const { catalog, configured, zeroKeys } = useModelSetup(initialConfigured);
@@ -1686,9 +1670,9 @@ export function Chat({
 		if (entry.kind === "collapsed-side") sideStore.setOpen(entry.key, true);
 		else cardCollapseStore.setOpen(entry.key, true);
 	}, [sideStore, cardCollapseStore]);
-	// Readings (docs/readings.md): teaching sessions only (practice, lab,
-	// and archived capstone sessions have no plan and no readings).
-	const readingsEnabled = kind !== "practice" && kind !== "lab" && kind !== "capstone";
+	// Readings (docs/readings.md): teaching sessions only (practice and
+	// archived capstone sessions have no plan and no readings).
+	const readingsEnabled = kind !== "practice" && kind !== "capstone";
 	const readingsTray = useReadingsTray(chatId, readingsEnabled);
 
 	// ── Session usage (wave-4 stats bar) ──
@@ -2345,9 +2329,8 @@ export function Chat({
 		    chip) spans from the left sidebar's edge to the panel's edge. The
 		    dock overlays the column bottom (outside the scroller); a spacer in
 		    the transcript reserves its height. */}
-		<div className={cn("relative flex min-h-0", embedded ? "h-full flex-1" : "h-dvh")}>
+		<div className="relative flex h-dvh min-h-0">
 			<div className="flex min-w-0 flex-1 flex-col">
-				{!embedded && (
 				<ChatTopBar
 					chatId={chatId}
 					kind={kind}
@@ -2378,7 +2361,6 @@ export function Chat({
 					onWrapUpPractice={handleWrapUpPractice}
 					wrapUpDisabled={busy || compacting || Boolean(activeProblem) || Boolean(pending)}
 				/>
-				)}
 
 				<SessionFind
 					scopeRef={sessionFindScopeRef}
@@ -2405,12 +2387,8 @@ export function Chat({
 						<div data-session-find-root="" className={`${COLUMN} flex flex-1 flex-col gap-4 pt-4`}>
 							{messages.length === 0 && !busy && (
 								<ConversationEmptyState
-									title={kind === "lab" ? "Twig Lab mentor" : "New session"}
-									description={
-										kind === "lab"
-											? "Run cells on the left, or ask for starter scaffolding, an experiment, or help debugging."
-											: "The teacher will open by probing what you already know."
-									}
+									title="New session"
+									description="The teacher will open by probing what you already know."
 								/>
 							)}
 
@@ -2518,7 +2496,7 @@ export function Chat({
 						data-testid="legacy-capstone-banner"
 						className="border-t border-border/80 bg-card/80 px-4 py-3 text-center text-xs text-muted-foreground"
 					>
-						Archived capstone session — read-only history. Start a new Lab session for interactive coding.
+						Archived capstone session — read-only history.
 					</div>
 				) : (
 				<DockOverlay
@@ -2695,7 +2673,7 @@ export function Chat({
 					tree={planTree}
 				/>
 			)}
-			{!embedded && <NotesPanel />}
+			<NotesPanel />
 		</div>
 		</CardCollapseProvider>
 		</ChatHighlightsProvider>

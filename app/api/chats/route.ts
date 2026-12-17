@@ -8,8 +8,6 @@ import {
 	resolveSettings,
 	type ChatListItem,
 	type GraphContextPick,
-	type LabLanguage,
-	type LabSessionMeta,
 	type LhMessage,
 	type MistakeSeedItem,
 	type PracticeSessionMeta,
@@ -19,7 +17,6 @@ import {
 	createChat,
 	isTurnRunning,
 	listChats,
-	provisionLabWorkspace,
 	readSettingsRecord,
 	stores,
 	titleFromPrompt,
@@ -62,38 +59,13 @@ export async function POST(req: Request) {
 		graphContext?: unknown;
 		mistakesContext?: unknown;
 		practice?: unknown;
-		lab?: unknown;
 	};
 	const title = typeof body.title === "string" ? body.title : "";
 	if (body.kind === "capstone") {
-		return Response.json({ error: 'Capstone sessions are retired; use kind "lab".' }, { status: 400 });
+		return Response.json({ error: "Capstone sessions are retired." }, { status: 400 });
 	}
-	const kind = body.kind === "practice" || body.kind === "lab" ? body.kind : undefined;
-	const resolvedTitle = titleFromPrompt(title || (kind === "lab" ? "Untitled lab" : "Untitled session"));
-
-	let labMeta: LabSessionMeta | undefined;
-	if (kind === "lab") {
-		const rawLab = body.lab && typeof body.lab === "object" && !Array.isArray(body.lab)
-			? (body.lab as { workspaceDir?: unknown; interpreterPath?: unknown; language?: unknown })
-			: {};
-		const workspaceDir = typeof rawLab.workspaceDir === "string" && rawLab.workspaceDir.trim() ? rawLab.workspaceDir.trim() : undefined;
-		const interpreterPath = typeof rawLab.interpreterPath === "string" && rawLab.interpreterPath.trim() ? rawLab.interpreterPath.trim() : undefined;
-		const language: LabLanguage = rawLab.language === "python" ? "python" : "python";
-		try {
-			const provisioned = await provisionLabWorkspace({
-				title: resolvedTitle,
-				workspaceDir,
-				interpreterPath,
-				language,
-			});
-			labMeta = provisioned.meta;
-		} catch (err) {
-			return Response.json(
-				{ error: err instanceof Error ? err.message : "Could not provision Lab workspace" },
-				{ status: 400 },
-			);
-		}
-	}
+	const kind = body.kind === "practice" ? body.kind : undefined;
+	const resolvedTitle = titleFromPrompt(title || "Untitled session");
 
 	let practiceMeta: PracticeSessionMeta | undefined;
 	if (kind === "practice") {
@@ -113,7 +85,7 @@ export async function POST(req: Request) {
 	const chat = createChat(
 		resolvedTitle,
 		kind,
-		labMeta ? { lab: labMeta } : practiceMeta ? { practice: practiceMeta } : undefined,
+		practiceMeta ? { practice: practiceMeta } : undefined,
 	);
 	const strong = readSettingsRecord()?.models?.strong;
 	if (strong?.model) {
@@ -168,7 +140,6 @@ export async function POST(req: Request) {
 	return Response.json({
 		id: chat.id,
 		title: chat.title,
-		...(chat.lab ? { lab: chat.lab } : {}),
 		...(chat.practice ? { practice: chat.practice } : {}),
 	});
 }

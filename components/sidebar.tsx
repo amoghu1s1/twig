@@ -20,7 +20,7 @@ import {
 	type SessionTagsMap,
 } from "@/components/session-tags";
 import type { AppearanceMode, ChatDeleteMode } from "@/src/core";
-import { ArchiveIcon, BookOpenIcon, CircleXIcon, DumbbellIcon, FlaskConicalIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PinIcon, PlusIcon, SearchIcon, SettingsIcon, TagIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, BookOpenIcon, CircleXIcon, DumbbellIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PinIcon, PlusIcon, SearchIcon, SettingsIcon, TagIcon, XIcon } from "lucide-react";
 import { ActivitySection, toBlobs, useActivity } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -438,9 +438,6 @@ export const SessionRow = memo(function SessionRow({
 			{(chat.kind ?? "teach") === "practice" && (
 				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Practice session" />
 			)}
-			{chat.kind === "lab" && (
-				<FlaskConicalIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Lab session" />
-			)}
 			{chat.kind === "capstone" && (
 				<ArchiveIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Archived capstone session" />
 			)}
@@ -671,10 +668,10 @@ export function SessionTagsDialog({
 	);
 }
 
-/** The four-way kind filter:
- *  Teaching / Practice / Lab / All — a client-side filter over the
+/** The three-way kind filter:
+ *  Teaching / Practice / All — a client-side filter over the
  *  same snapshot, persisted in localStorage, defaulting to All. */
-export type SessionKindFilter = "teach" | "all" | "practice" | "lab";
+export type SessionKindFilter = "teach" | "all" | "practice";
 const KIND_FILTER_KEY = "lh:session-kind-filter";
 const PINNED_SESSIONS_KEY = "lh:pinned-sessions";
 
@@ -697,7 +694,7 @@ export function SessionsSidebar() {
 	sessionTagsRef.current = sessionTags;
 	useEffect(() => {
 		const stored = window.localStorage.getItem(KIND_FILTER_KEY);
-		if (stored === "teach" || stored === "all" || stored === "practice" || stored === "lab") setKindFilter(stored);
+		if (stored === "teach" || stored === "all" || stored === "practice") setKindFilter(stored);
 		try {
 			const rawPins = window.localStorage.getItem(PINNED_SESSIONS_KEY);
 			const parsed: unknown = rawPins ? JSON.parse(rawPins) : [];
@@ -1124,16 +1121,6 @@ export function SessionsSidebar() {
 						<span className="min-w-0 truncate">Practice</span>
 						<span className="sr-only">create a new practice session</span>
 					</button>
-					<button
-						type="button"
-						data-testid="new-session-lab"
-						onClick={() => router.push("/chat/new?mode=lab")}
-						className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<FlaskConicalIcon className="size-3" />
-						Lab
-						<span className="sr-only">create a new lab session</span>
-					</button>
 					<ReviewNavRow />
 					{/* Readings (docs/readings.md): the library of opt-in
 					    companion documents — a destination, not a creation door. */}
@@ -1235,7 +1222,7 @@ export function SessionsSidebar() {
 				    hatch on the right, mirroring the create-buttons above.
 				    Persisted client-side. */}
 				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
-					{(["teach", "practice", "lab", "all"] as const).map((f) => (
+					{(["teach", "practice", "all"] as const).map((f) => (
 						<button
 							key={f}
 							type="button"
@@ -1248,7 +1235,7 @@ export function SessionsSidebar() {
 									: "text-muted-foreground hover:text-foreground",
 							)}
 						>
-							{f === "teach" ? "Teaching" : f === "all" ? "All" : f === "lab" ? "Lab" : "Practice"}
+							{f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice"}
 						</button>
 					))}
 				</div>

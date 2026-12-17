@@ -41,7 +41,6 @@ import {
 	type CustomModel,
 	type CustomModelOverride,
 	type GraphSettings,
-	type LabSettings,
 	type MistakeAnalysisSettings,
 	type ModelSlot,
 	type ModelSlotName,
@@ -108,8 +107,6 @@ export interface EffectiveSettings {
 	/** Compaction (owner round 14): resolved concrete — absent record
 	 *  section resolves to the factory 150k. */
 	compaction: Required<CompactionSettings>;
-	/** Lab workspace root + preferred interpreter defaults. */
-	lab: Required<LabSettings>;
 	/** Practice v2 default session dials. */
 	practice: Required<PracticeSettings>;
 	/** Custom endpoint, resolved concrete: baseUrl defaults "", models and
@@ -270,11 +267,6 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings 
 		compaction: {
 			thresholdTokens: record?.compaction?.thresholdTokens ?? FACTORY_SETTINGS.compaction.thresholdTokens,
 			includeReasoning: record?.compaction?.includeReasoning ?? FACTORY_SETTINGS.compaction.includeReasoning,
-		},
-		lab: {
-			defaultRootDir: record?.lab?.defaultRootDir ?? FACTORY_SETTINGS.lab.defaultRootDir,
-			pythonPath: record?.lab?.pythonPath ?? FACTORY_SETTINGS.lab.pythonPath,
-			defaultNudgeLevel: record?.lab?.defaultNudgeLevel ?? FACTORY_SETTINGS.lab.defaultNudgeLevel,
 		},
 		practice: {
 			defaultCoaching: record?.practice?.defaultCoaching ?? FACTORY_SETTINGS.practice.defaultCoaching,

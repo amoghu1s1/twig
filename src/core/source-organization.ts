@@ -35,10 +35,10 @@ export interface SourceDirectory {
 }
 /** Chains browsing and practice picking share this presentation inventory.
  * Keep the full organization: hidden sessions still own their placements.
- * Practice, Lab, and legacy capstone never write the graph, so none appear as
+ * Practice and legacy capstone never write the graph, so none appear as
  * a source group. */
 export function chainSourceDirectory(directory: SourceDirectory): SourceDirectory {
-	return { ...directory, sources: directory.sources.filter((s) => s.chatKind !== "practice" && s.chatKind !== "lab" && s.chatKind !== "capstone") };
+	return { ...directory, sources: directory.sources.filter((s) => s.chatKind !== "practice" && s.chatKind !== "capstone") };
 }
 export type OrganizationAction =
 	| { action: "create-folder"; name: string; parentId: string | null }

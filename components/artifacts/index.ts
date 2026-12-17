@@ -8,7 +8,6 @@ import { ProbeDoneCard } from "@/components/artifacts/probe-done-card";
 import { ToolCallCard } from "@/components/artifacts/tool-call-card";
 import { ProblemCard, PracticeCheckCard, PracticeMatchCard, PracticeCodeCard, ConcludeCard } from "@/components/practice-cards";
 import { PracticeSummaryCard } from "@/components/practice-summary-card";
-import { LabCellMutationCard, LabSummaryCard } from "@/components/lab/lab-tool-cards";
 import { ReadingOfferCard } from "@/components/readings/offer-card";
 
 /**
@@ -54,14 +53,6 @@ export const artifactRenderers: Record<string, ComponentType<ArtifactPartProps>>
 	practice_code: PracticeCodeCard,
 	practice_summary: PracticeSummaryCard,
 	conclude: ConcludeCard,
-	// Twig Lab (notebook workspace tools): quiet trace cards for reading/inspecting,
-	// and jump-to-cell action cards for mentor cell mutations.
-	read_notebook: ToolCallCard,
-	inspect_variables: ToolCallCard,
-	insert_cell: LabCellMutationCard,
-	update_mentor_cell: LabCellMutationCard,
-	delete_mentor_cell: LabCellMutationCard,
-	lab_summary: LabSummaryCard,
 	// The prober's graph tools (wave 7): same quiet expandable card —
 	// collapsed one-liner (tool name + the session id for
 	// list_propositions), the tool's own compact row-per-line output

@@ -42,7 +42,6 @@ import {
 	type AppearanceSettings,
 	type CompactionSettings,
 	type GraphSettings,
-	type LabSettings,
 	type PracticeSettings,
 	type UserSettings,
 } from "@/src/core";
@@ -67,7 +66,6 @@ import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
  *  `/api/settings` read resolves client-side, and the SSR-testable body
  *  (`SettingsDialogBody`) keeps its static-markup loading state. */
 const UpdateSettings = dynamic(() => import("./update-settings.tsx").then((mod) => mod.UpdateSettings));
-const LabSettingsRows = dynamic(() => import("./lab-rows.tsx").then((mod) => mod.LabSettingsRows));
 const PracticeSettingsRows = dynamic(() => import("./practice-rows.tsx").then((mod) => mod.PracticeSettingsRows));
 const AgentSection = dynamic(() => import("./agent-section.tsx").then((mod) => mod.AgentSection));
 const KeysSection = dynamic(() => import("./keys-section.tsx").then((mod) => mod.KeysSection));
@@ -369,7 +367,7 @@ export function SettingsDialogBody({
 	const writeQueue = useRef<Promise<void>>(Promise.resolve());
 	const write = useCallback(
 		(
-			section: "general" | "agent" | "models" | "appearance" | "graph" | "compaction" | "lab" | "practice",
+			section: "general" | "agent" | "models" | "appearance" | "graph" | "compaction" | "practice",
 			body: object,
 		): Promise<boolean> => {
 			let accepted = false;
@@ -533,10 +531,6 @@ export function SettingsDialogBody({
 										onAutoUpdateChange={(on) =>
 											void write("general", { ...record.general, autoUpdate: on })
 										}
-									/>
-									<LabSettingsRows
-										lab={record.lab}
-										onLabChange={(next: LabSettings) => write("lab", next)}
 									/>
 									<PracticeSettingsRows
 										practice={record.practice}

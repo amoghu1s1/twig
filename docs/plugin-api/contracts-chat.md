@@ -235,11 +235,10 @@ resume-mid-question free.
 
 The session's kind: "teach" is the default and ABSENT on pre-practice
 records (no migration — absence reads as teach); "practice" marks an
-adaptive-practice session; "lab" marks a guided interactive notebook lab
-backed by a workspace directory and persistent local kernel.
+adaptive-practice session.
 
 ```ts
-export type ChatKind = "teach" | "practice" | "lab";
+export type ChatKind = "teach" | "practice";
 ```
 
 ## ChatListItem
@@ -296,7 +295,6 @@ export interface ChatRecord {
     messages: LhMessage[];
     imageSnapshots?: Record<string, ImageSnapshot>;
     kind?: PersistedChatKind;
-    lab?: LabSessionMeta;
     practice?: PracticeSessionMeta;
     tree?: PlanTree;
     turns?: TurnUsage[];
@@ -310,7 +308,7 @@ export interface ChatRecord {
 }
 ```
 
-**Related types:** [AttachmentRecord](contracts-chat.md#attachmentrecord), [ChatHighlight](highlights.md#chathighlight), [ChatSettings](contracts-chat.md#chatsettings), [ExtractionRunUsage](contracts-chat.md#extractionrunusage), [ImageSnapshot](contracts-chat.md#imagesnapshot), [LabSessionMeta](contracts-lab.md#labsessionmeta), [LhMessage](native-messages.md#lhmessage), [PersistedChatKind](contracts-chat.md#persistedchatkind), [PlanTree](contracts-plan.md#plantree), [PracticeSessionMeta](contracts-practice.md#practicesessionmeta), [SideChatThread](contracts-chat.md#sidechatthread), [TurnUsage](contracts-chat.md#turnusage).
+**Related types:** [AttachmentRecord](contracts-chat.md#attachmentrecord), [ChatHighlight](highlights.md#chathighlight), [ChatSettings](contracts-chat.md#chatsettings), [ExtractionRunUsage](contracts-chat.md#extractionrunusage), [ImageSnapshot](contracts-chat.md#imagesnapshot), [LhMessage](native-messages.md#lhmessage), [PersistedChatKind](contracts-chat.md#persistedchatkind), [PlanTree](contracts-plan.md#plantree), [PracticeSessionMeta](contracts-practice.md#practicesessionmeta), [SideChatThread](contracts-chat.md#sidechatthread), [TurnUsage](contracts-chat.md#turnusage).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -321,7 +319,6 @@ export interface ChatRecord {
 - [messages](#chatrecord-messages)
 - [imageSnapshots](#chatrecord-imagesnapshots)
 - [kind](#chatrecord-kind)
-- [lab](#chatrecord-lab)
 - [practice](#chatrecord-practice)
 - [tree](#chatrecord-tree)
 - [turns](#chatrecord-turns)
@@ -377,14 +374,6 @@ The session's kind; an absent field reads as teach.
 
 ```ts
 kind?: PersistedChatKind;
-```
-
-### ChatRecord lab
-
-Bound workspace folder +.ipynb + interpreter metadata for kind === "lab".
-
-```ts
-lab?: LabSessionMeta;
 ```
 
 ### ChatRecord practice
@@ -564,7 +553,6 @@ export interface ChatSummary {
     createdAt: string;
     updatedAt: string;
     kind: PersistedChatKind;
-    lab?: LabSessionMeta;
     practice?: PracticeSessionMeta;
     messageCount: number;
     phase: Phase3;
@@ -574,7 +562,7 @@ export interface ChatSummary {
 }
 ```
 
-**Related types:** [ChatSettings](contracts-chat.md#chatsettings), [LabSessionMeta](contracts-lab.md#labsessionmeta), [PersistedChatKind](contracts-chat.md#persistedchatkind), [Phase3](phases.md#phase3), [PracticeSessionMeta](contracts-practice.md#practicesessionmeta).
+**Related types:** [ChatSettings](contracts-chat.md#chatsettings), [PersistedChatKind](contracts-chat.md#persistedchatkind), [Phase3](phases.md#phase3), [PracticeSessionMeta](contracts-practice.md#practicesessionmeta).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -583,7 +571,6 @@ export interface ChatSummary {
 - [createdAt](#chatsummary-createdat)
 - [updatedAt](#chatsummary-updatedat)
 - [kind](#chatsummary-kind)
-- [lab](#chatsummary-lab)
 - [practice](#chatsummary-practice)
 - [messageCount](#chatsummary-messagecount)
 - [phase](#chatsummary-phase)
@@ -621,14 +608,6 @@ Normalized kind (absent record field reads as teach).
 
 ```ts
 kind: PersistedChatKind;
-```
-
-### ChatSummary lab
-
-Bound Lab metadata when kind === "lab".
-
-```ts
-lab?: LabSessionMeta;
 ```
 
 ### ChatSummary practice

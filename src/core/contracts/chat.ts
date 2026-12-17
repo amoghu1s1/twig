@@ -12,7 +12,6 @@ import type { ChatHighlight } from "../highlights.ts";
 import type { Phase3 } from "../phases.ts";
 import type { PlanNodeStatus, PlanTree } from "./plan.ts";
 import type { EmissionStats } from "./graph.ts";
-import type { LabSessionMeta } from "./lab.ts";
 import type { PracticeSessionMeta } from "./practice.ts";
 
 // ─── Chat records (the session store's on-disk format) ───────────────────────
@@ -27,9 +26,8 @@ import type { PracticeSessionMeta } from "./practice.ts";
  * resume-mid-question free. */
 /** The session's kind: "teach" is the default and ABSENT on pre-practice
  *  records (no migration — absence reads as teach); "practice" marks an
- *  adaptive-practice session; "lab" marks a guided interactive notebook lab
- *  backed by a workspace directory and persistent local kernel. */
-export type ChatKind = "teach" | "practice" | "lab";
+ *  adaptive-practice session. */
+export type ChatKind = "teach" | "practice";
 
 /** All persisted session kinds, including archived legacy capstone records. */
 export type PersistedChatKind = ChatKind | "capstone";
@@ -51,8 +49,6 @@ export interface ChatRecord {
 	imageSnapshots?: Record<string, ImageSnapshot>;
 	/** The session's kind; an absent field reads as teach. */
 	kind?: PersistedChatKind;
-	/** Bound workspace folder + .ipynb + interpreter metadata for kind === "lab". */
-	lab?: LabSessionMeta;
 	/** Practice v2 dials (coaching, depth, presentation, verifySolutions) for kind === "practice". */
 	practice?: PracticeSessionMeta;
 	/** The session's plan tree, written by the native plan tools. */
@@ -404,8 +400,6 @@ export interface ChatSummary {
 	updatedAt: string;
 	/** Normalized kind (absent record field reads as teach). */
 	kind: PersistedChatKind;
-	/** Bound Lab metadata when kind === "lab". */
-	lab?: LabSessionMeta;
 	/** Practice v2 dials when kind === "practice". */
 	practice?: PracticeSessionMeta;
 	messageCount: number;

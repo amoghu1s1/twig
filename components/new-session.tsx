@@ -15,7 +15,7 @@ import { SetupDialog } from "@/components/setup-dialog";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { StatsBar } from "@/components/stats-bar";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
-import { ComposerActions, LabFolderControl, NodePickerControl } from "@/components/composer-actions";
+import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
 import { ContextAttachControl, useAttachmentDraft, type AttachmentDraft } from "@/components/attachments";
 import { useImageDraft, type ImageDraftProps } from "@/components/draft-images";
 import { useImageLightbox } from "@/components/image-lightbox";
@@ -27,7 +27,6 @@ import {
 	storedPropositionNodes,
 	type ChatSettings,
 	type GraphSnapshot,
-	type LabLanguage,
 	type PracticeSessionMeta,
 } from "@/src/core";
 import { MapIcon, NotebookTextIcon } from "lucide-react";
@@ -62,7 +61,7 @@ const DOCK = "mx-auto w-full max-w-[46rem] px-4";
 export async function startDraftSession(
 	text: string,
 	fetchLike: typeof fetch,
-	mode?: "practice" | "lab",
+	mode?: "practice",
 	picks?: readonly DraftPick[],
 	starter = new SessionStarter(),
 	settingsIdentity?: string,
@@ -70,12 +69,11 @@ export async function startDraftSession(
 	openingText?: string,
 	/** A file-only opening: the first attachment names the session. */
 	fallbackTitle?: string,
-	lab?: { workspaceDir?: string; interpreterPath?: string; language?: LabLanguage },
 	practice?: Partial<PracticeSessionMeta>,
 ): Promise<string | null> {
 	const t = text.trim();
 	if (!t && !attach) return null;
-	// THE PICKS RIDE THE CREATE (owner round 10): a practice/lab draft seeded
+	// THE PICKS RIDE THE CREATE (owner round 10): a practice draft seeded
 	// from the pick bar creates its session WITH the graph context — the
 	// same contract as the home screen's send (the marker with
 	// [id] name: statement lines, target validation's truth set).
@@ -86,15 +84,6 @@ export async function startDraftSession(
 					kind: mode,
 					...(picks && picks.length > 0 ? { graphContext: { propositions: picks } } : {}),
 					...(mode === "practice" && practice ? { practice } : {}),
-					...(mode === "lab" && lab?.workspaceDir?.trim()
-						? {
-								lab: {
-									workspaceDir: lab.workspaceDir.trim(),
-									...(lab.interpreterPath ? { interpreterPath: lab.interpreterPath } : {}),
-									...(lab.language ? { language: lab.language } : {}),
-								},
-							}
-						: {}),
 				}
 			: { title: t || fallbackTitle || IMAGE_ONLY_TITLE },
 		fetchLike,
@@ -120,8 +109,6 @@ export function DraftShell({
 	picks = [],
 	onOpenPicker,
 	onClearPicks,
-	labWorkspaceDir = "",
-	onLabWorkspaceDirChange,
 	practiceMeta,
 	onPracticeMetaChange,
 	overlay,
@@ -134,8 +121,8 @@ export function DraftShell({
 	onChange: (v: string) => void;
 	onSend: () => void;
 	startError?: boolean;
-	/** The mode draft: ?mode=practice | ?mode=lab — teach is default. */
-	mode?: "teach" | "practice" | "lab";
+	/** The mode draft: ?mode=practice — teach is default. */
+	mode?: "teach" | "practice";
 	/** The first-run CTA (fix wave chunk B): the same "Set up your models"
 	 *  affordance home carries, rendered above the draft shell — passed by
 	 *  NewSession, which owns the configured state and the SetupDialog. */
@@ -148,8 +135,6 @@ export function DraftShell({
 	picks?: DraftPick[];
 	onOpenPicker?: () => void;
 	onClearPicks?: () => void;
-	labWorkspaceDir?: string;
-	onLabWorkspaceDirChange?: (dir: string) => void;
 	practiceMeta?: PracticeSessionMeta;
 	onPracticeMetaChange?: (next: PracticeSessionMeta) => void;
 	/** THE PICKER SLOT (owner round 10b): the chain-table overlay hosts
@@ -233,13 +218,11 @@ export function DraftShell({
 						<Conversation className="h-full min-w-0 flex-1" initial="instant">
 							<ConversationContent className="min-h-full gap-0 p-0">
 								<ConversationEmptyState
-									title={mode === "practice" ? "New practice session" : mode === "lab" ? "New Lab session" : "New session"}
+									title={mode === "practice" ? "New practice session" : "New session"}
 									description={
 										mode === "practice"
 											? "Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem."
-											: mode === "lab"
-												? "Open an interactive Python notebook backed by a real folder and guided mentor."
-												: "The teacher will open by probing what you already know."
+											: "The teacher will open by probing what you already know."
 									}
 								/>
 							</ConversationContent>
@@ -264,13 +247,6 @@ export function DraftShell({
 															count={picks.length}
 															onOpen={onOpenPicker}
 															onClear={onClearPicks}
-														/>
-													)}
-													{mode === "lab" && onLabWorkspaceDirChange && (
-														<LabFolderControl
-															workspaceDir={labWorkspaceDir}
-															onChange={onLabWorkspaceDirChange}
-															disabled={busy}
 														/>
 													)}
 													{primerAction}
@@ -298,7 +274,7 @@ export function DraftShell({
 										// input (owner refinement round, 2026-09-24) — no lesson has
 										// started yet, so the composer must not read like one is in
 										// flight.
-										placeholder={mode === "practice" ? "What do you want to practice?" : mode === "lab" ? "What do you want to build or explore in Python?" : "What do you want to learn?"}
+										placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
 									/>
 								</div>
 								<StatsBar
@@ -325,7 +301,7 @@ export function DraftShell({
 	);
 }
 
-export function NewSession({ initialConfigured, mode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" | "lab" }) {
+export function NewSession({ initialConfigured, mode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" }) {
 	const router = useRouter();
 	const [text, setText] = useState("");
 	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
@@ -356,12 +332,6 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 	const applyPicks = (next: DraftPick[]) => {
 		picksRef.current = next;
 		setPicks(next);
-	};
-	const [labWorkspaceDir, setLabWorkspaceDir] = useState("");
-	const labWorkspaceDirRef = useRef("");
-	const applyLabWorkspaceDir = (dir: string) => {
-		labWorkspaceDirRef.current = dir;
-		setLabWorkspaceDir(dir);
 	};
 	const [practiceMeta, setPracticeMeta] = useState<PracticeSessionMeta>(DEFAULT_PRACTICE_META);
 	const practiceMetaRef = useRef<PracticeSessionMeta>(DEFAULT_PRACTICE_META);
@@ -465,9 +435,6 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 				attach,
 				draft,
 				attachments.files[0]?.file.name,
-				mode === "lab" && labWorkspaceDirRef.current.trim()
-					? { workspaceDir: labWorkspaceDirRef.current.trim() }
-					: undefined,
 				mode === "practice" ? practiceMetaRef.current : undefined,
 			)
 				.then((target) => {
@@ -494,8 +461,6 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 				picks={picks}
 				onOpenPicker={openPicker}
 				onClearPicks={() => applyPicks([])}
-				labWorkspaceDir={labWorkspaceDir}
-				onLabWorkspaceDirChange={applyLabWorkspaceDir}
 				practiceMeta={practiceMeta}
 				onPracticeMetaChange={applyPracticeMeta}
 				attachments={attachments}

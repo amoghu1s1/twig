@@ -8,7 +8,6 @@ import {
 	CircleXIcon,
 	CompassIcon,
 	DumbbellIcon,
-	FlaskConicalIcon,
 	KeyboardIcon,
 	MessageSquareIcon,
 	NotebookPenIcon,
@@ -100,7 +99,6 @@ const EMPTY_NODES: GraphNode[] = [];
 
 export function sessionKindLabel(kind: PersistedChatKind | undefined): string {
 	if (kind === "practice") return "Practice";
-	if (kind === "lab") return "Lab";
 	if (kind === "capstone") return "Capstone";
 	return "Teaching";
 }
@@ -147,15 +145,6 @@ export function builtInPaletteActions(shortcuts: Partial<Record<string, string |
 			iconKey: "new-practice",
 			searchFields: ["New practice session", "create practice quiz exercises"],
 			execution: { kind: "route", href: "/chat/new?mode=practice" },
-		},
-		{
-			id: "action:new-lab",
-			category: "action",
-			title: "New Lab session",
-			badge: "Action",
-			iconKey: "new-lab",
-			searchFields: ["New Lab session", "create python notebook lab coding project"],
-			execution: { kind: "route", href: "/chat/new?mode=lab" },
 		},
 		{
 			id: "action:open-settings",
@@ -393,8 +382,6 @@ function PaletteRowIcon({ item }: { item: PaletteItem }) {
 			return <PlusIcon className={cls} />;
 		case "new-practice":
 			return <DumbbellIcon className={cls} />;
-		case "new-lab":
-			return <FlaskConicalIcon className={cls} />;
 		case "settings":
 			return <SettingsIcon className={cls} />;
 		case "graph":

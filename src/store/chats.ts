@@ -20,7 +20,6 @@ import type {
 	ChatSummary,
 	ExtractionRunUsage,
 	ImageSnapshot,
-	LabSessionMeta,
 	PlanTree,
 	PracticeSessionMeta,
 	SideChatThread,
@@ -188,8 +187,8 @@ function projectChatSummary(record: ChatRecord): ChatSummary | null {
  *  not oversight. */
 function createChat(
 	title: string,
-	kind?: "practice" | "lab",
-	opts?: { lab?: LabSessionMeta; practice?: PracticeSessionMeta },
+	kind?: "practice",
+	opts?: { practice?: PracticeSessionMeta },
 ): ChatRecord {
 	const now = new Date().toISOString();
 	const record: ChatRecord = {
@@ -198,10 +197,9 @@ function createChat(
 		createdAt: now,
 		updatedAt: now,
 		messages: [],
-		// Practice and Lab sessions carry the marker; teach stays ABSENT
+		// Practice sessions carry the marker; teach stays ABSENT
 		// (absence reads as teach — pre-practice records never migrate).
-		...(kind === "practice" || kind === "lab" ? { kind } : {}),
-		...(kind === "lab" && opts?.lab ? { lab: opts.lab } : {}),
+		...(kind === "practice" ? { kind } : {}),
 		...(kind === "practice" && opts?.practice ? { practice: opts.practice } : {}),
 	};
 	fs.mkdirSync(PATHS.chats, { recursive: true });
@@ -473,15 +471,6 @@ function saveSettings(id: string, settings: ChatSettings): void {
 	writeChat(record);
 }
 
-/** Update bound Lab metadata without bumping updatedAt. */
-function saveLabMeta(id: string, lab: LabSessionMeta): boolean {
-	const record = getChat(id);
-	if (!record) return false;
-	record.lab = lab;
-	writeChat(record);
-	return true;
-}
-
 /** Update Practice dials metadata without bumping updatedAt. */
 function savePracticeMeta(id: string, practice: PracticeSessionMeta): boolean {
 	const record = getChat(id);
@@ -647,7 +636,6 @@ export const chatStore: ChatStore = {
 	saveTree,
 	rewindMessages,
 	saveSettings,
-	saveLabMeta,
 	savePracticeMeta,
 	renameChat,
 	saveNotes,

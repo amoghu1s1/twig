@@ -32,7 +32,6 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { CacheRetention } from "@earendil-works/pi-ai";
 import { ANTIGRAVITY_PROVIDER } from "./contracts/antigravity.ts";
 import { CLAUDE_CODE_PROVIDER } from "./contracts/claude-code.ts";
-import type { LabNudgeLevel } from "./contracts/lab.ts";
 import {
 	isPracticeCoachingLevel,
 	isPracticeDepth,
@@ -562,17 +561,6 @@ export interface CompactionSettings {
 	includeReasoning?: boolean;
 }
 
-/** Lab workspace & default Python interpreter preferences (delta section). */
-export interface LabSettings {
-	/** Root directory where new Lab folders are created by default
-	 *  (empty/absent = ~/Documents/Twig Labs). */
-	defaultRootDir?: string;
-	/** Preferred Python executable path for new Lab sessions (empty/absent = auto-detect). */
-	pythonPath?: string;
-	/** Default coaching nudge level for new Lab sessions (absent = "nudge"). */
-	defaultNudgeLevel?: LabNudgeLevel;
-}
-
 /** Practice v2 default session dials (delta section). */
 export interface PracticeSettings {
 	defaultCoaching?: PracticeCoachingLevel;
@@ -599,7 +587,6 @@ export interface UserSettings {
 	appearance?: AppearanceSettings;
 	graph?: GraphSettings;
 	compaction?: CompactionSettings;
-	lab?: LabSettings;
 	practice?: PracticeSettings;
 	[key: string]: unknown;
 }
@@ -635,7 +622,6 @@ export interface FactorySettings {
 	};
 	graph: Required<GraphSettings>;
 	compaction: Required<CompactionSettings>;
-	lab: Required<LabSettings>;
 	practice: Required<PracticeSettings>;
 }
 
@@ -661,7 +647,6 @@ export const FACTORY_SETTINGS: FactorySettings = {
 	},
 	graph: { enabled: true, rendering: true, extractionChunkTokens: 4096, ankiSync: false, obsidianSync: false },
 	compaction: { thresholdTokens: 150_000, includeReasoning: false },
-	lab: { defaultRootDir: "", pythonPath: "", defaultNudgeLevel: "nudge" },
 	practice: {
 		defaultCoaching: "balanced",
 		defaultDepth: "adaptive",
@@ -1006,22 +991,6 @@ function sanitizeCompaction(raw: Record<string, unknown>): CompactionSettings {
 	return out;
 }
 
-function sanitizeLab(raw: Record<string, unknown>): LabSettings {
-	const out: LabSettings = {};
-	if (typeof raw.defaultRootDir === "string") {
-		const trimmed = raw.defaultRootDir.trim();
-		if (trimmed.length > 0 && !trimmed.includes("\0")) out.defaultRootDir = trimmed;
-	}
-	if (typeof raw.pythonPath === "string") {
-		const trimmed = raw.pythonPath.trim();
-		if (trimmed.length > 0 && !trimmed.includes("\0")) out.pythonPath = trimmed;
-	}
-	if (raw.defaultNudgeLevel === "nudge" || raw.defaultNudgeLevel === "balanced" || raw.defaultNudgeLevel === "direct") {
-		out.defaultNudgeLevel = raw.defaultNudgeLevel;
-	}
-	return out;
-}
-
 function sanitizePractice(raw: Record<string, unknown>): PracticeSettings {
 	const out: PracticeSettings = {};
 	if (isPracticeCoachingLevel(raw.defaultCoaching)) out.defaultCoaching = raw.defaultCoaching;
@@ -1084,9 +1053,6 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 	}
 	if (r.compaction !== undefined && r.compaction !== null && typeof r.compaction === "object") {
 		out.compaction = sanitizeCompaction(r.compaction as Record<string, unknown>);
-	}
-	if (r.lab !== undefined && r.lab !== null && typeof r.lab === "object" && !Array.isArray(r.lab)) {
-		out.lab = sanitizeLab(r.lab as Record<string, unknown>);
 	}
 	if (r.practice !== undefined && r.practice !== null && typeof r.practice === "object" && !Array.isArray(r.practice)) {
 		out.practice = sanitizePractice(r.practice as Record<string, unknown>);

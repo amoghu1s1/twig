@@ -24,7 +24,6 @@ import type {
 	GraphNode,
 	JobKind,
 	JobRecord,
-	LabSessionMeta,
 	PracticeSessionMeta,
 	PluginJobMetadata,
 	ExtractionRunUsage,
@@ -60,9 +59,9 @@ export interface PluginTaskRecordStore {
 // ─── ChatStore — the session record's home (data/chats) ─────────────────────
 
 export interface ChatStore {
-	/** Create a session record; kind "practice" / "lab" marks that
-	 *  session kind (absent = teach, the default). */
-	createChat(title: string, kind?: "practice" | "lab", opts?: { lab?: LabSessionMeta; practice?: PracticeSessionMeta }): ChatRecord;
+	/** Create a session record; kind "practice" marks a practice
+	 *  session (absent = teach, the default). */
+	createChat(title: string, kind?: "practice", opts?: { practice?: PracticeSessionMeta }): ChatRecord;
 	/** The full record, or null if unknown id / corrupt file. */
 	getChat(id: string): ChatRecord | null;
 	/** All sessions, newest activity first (the sidebar's list view). */
@@ -97,8 +96,6 @@ export interface ChatStore {
 	/** Persist the per-chat model/thinking settings (the model control).
 	 *  Replace-whole: the picker sends the complete settings object. */
 	saveSettings(id: string, settings: ChatSettings): void;
-	/** Persist updated Lab workspace/interpreter metadata without bumping updatedAt. */
-	saveLabMeta(id: string, lab: LabSessionMeta): boolean;
 	/** Persist updated Practice dials metadata without bumping updatedAt. */
 	savePracticeMeta(id: string, practice: PracticeSessionMeta): boolean;
 	/** Rename a session (the header's click-to-edit title, 2026-09-17).

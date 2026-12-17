@@ -15,8 +15,6 @@ import {
 	type TeacherToolContext,
 } from "./tools.ts";
 import { practiceTools, createPracticeGate, type PracticeGate, type PracticeToolContext } from "./tools/practice.ts";
-import { labTools, type LabToolContext } from "./tools/lab.ts";
-import { formatNudgeGuidanceBanner, normalizeLabNudgeLevel } from "../core/lab-nudge.ts";
 import { pluginProblemTools, isPluginProblemPoseAcknowledgment, type NativePluginProblemContribution } from "./plugin-problem-tools.ts";
 import { healToolRecord, withArgumentHeal } from "./tools/heal.ts";
 import { sendToUserApplies, sendToUserTool } from "./tools/send-to-user.ts";
@@ -66,19 +64,19 @@ import { PluginQuestionLedger, type NativePluginQuestionContribution } from "./p
 
 /** Which agent's prompt directory to compose. Practice (2026-10-04)
  *  composes ONLY its own directory — see prompt-segments.ts. */
-export type AgentKind = "prober" | "teacher" | "practice" | "lab";
+export type AgentKind = "prober" | "teacher" | "practice";
 
 /** Reserve conversation builtins even when role/mechanics/settings gates hide them.
  * New builtin names must join this catalog; actual turn tools are reserved too. */
 export const CONVERSATION_TOOL_NAMES = Object.freeze([
 	...QUESTION_TOOLS, ...TOGGLEABLE_TOOLS, "probe_done", "read", "ls", "find", "grep", "mistakes",
 	"plan_init", "list_sessions", "list_propositions", "problem", "practice_check", "practice_match", "practice_code", "practice_summary", "conclude", sendToUserTool.name,
-	// Twig's additional builtins (files, web, media and lab) must stay
+	// Twig's additional builtins (files, web, and media) must stay
 	// reserved too: a plugin may never shadow a native tool.
 	"pdf", "pdf_extract", "pdf_info", "pdf_search", "pdf_view",
 	"epub_info", "epub_read", "epub_search", "show_image",
 	"web_fetch", "web_fetch_pdf", "web_search", "find_candidates",
-	"demo", "visual", "read_notebook", "inspect_variables", "insert_cell", "update_mentor_cell", "delete_mentor_cell", "lab_summary",
+	"demo", "visual",
 ] as const);
 
 // P2 (2026-09-19): segment discovery + override resolution live in ONE
@@ -119,7 +117,6 @@ const composedInstructions: Record<AgentKind, string> = {
 	prober: composeInstructions("prober"),
 	teacher: composeInstructions("teacher"),
 	practice: composeInstructions("practice"),
-	lab: composeInstructions("lab"),
 };
 
 /** The full system prompt of one turn: the composed doctrine, then the
@@ -269,9 +266,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			? [withArgumentHeal(sendToUserTool)]
 			: []),
 	];
-	// Lab is an app-owned session kind with no plugin agent surface
-	// (PluginAgentKind covers prober/teacher/practice only).
-	const contributions = kind !== "lab" && opts.tools === undefined && opts.chatId && opts.pluginContributions
+	const contributions = opts.tools === undefined && opts.chatId && opts.pluginContributions
 		? opts.pluginContributions({ chatId: opts.chatId, agent: kind }, [...CONVERSATION_TOOL_NAMES, ...builtinTools.map(tool => tool.name)])
 		: undefined;
 	const questionLedger = contributions?.questionTypes?.length && opts.chatId
@@ -546,21 +541,8 @@ export function createPracticeAgent(ctx: PracticeToolContext, opts: AgentBuildOp
 	);
 }
 
-/**
- * The LAB MENTOR: built from turn 1 of a kind:"lab" session — no prober→teacher
- * split, no plan/question tools. Its registry is notebook inspection/editing
- * tools plus workspace-scoped read tools (tools/lab.ts).
- */
-export function createLabAgent(ctx: LabToolContext, opts: AgentBuildOptions = {}) {
-	const supportsImages = ctx.supportsImages ?? (opts.engine ? (opts.engine.model.input?.includes("image") ?? false) : undefined);
-	const nudgeLevel = normalizeLabNudgeLevel(ctx.getNudgeLevel?.());
-	const tools = opts.tools ?? labTools({ ...ctx, ...(supportsImages !== undefined ? { supportsImages } : {}) });
-	return baseAgentOptions("lab", opts, Object.values(tools), undefined, undefined, formatNudgeGuidanceBanner(nudgeLevel));
-}
-
 export type ProberAgent = ReturnType<typeof createProberAgent>;
 export type TeacherAgent = ReturnType<typeof createTeacherAgent>;
 export type PracticeAgent = ReturnType<typeof createPracticeAgent>;
-export type LabAgent = ReturnType<typeof createLabAgent>;
-export type TeachingAgent = ProberAgent | TeacherAgent | PracticeAgent | LabAgent;
+export type TeachingAgent = ProberAgent | TeacherAgent | PracticeAgent;
 
