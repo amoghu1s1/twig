@@ -7,8 +7,8 @@ import { modelCatalog, validateChatSettings, validateModelsSettings } from "../s
 import { callCost } from "../src/server/pricing.ts";
 
 const specimens = [
-	{ id: "recursive/flint-v1.0:free", input: ["text"] },
-	{ id: "baidu/ernie-5.5-flash-preview:free", input: ["text"] },
+	{ id: "recursive/flint-v1.1:free", input: ["text"] },
+	{ id: "nvidia/nemotron-3.5-lightning:free", input: ["text"] },
 	{ id: "nvidia/nemotron-3.5-super-vl:free", input: ["text", "image"] },
 	{ id: "openrouter/free", input: ["text", "image"] },
 ];

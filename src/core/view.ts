@@ -34,7 +34,7 @@
 
 import type { AssistantMessage, ImageContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { LhMarkerMessage, LhMessage } from "./native-messages.ts";
-import { isPracticePoseTool, modelSolutionForConclude, PRACTICE_CONCLUDE_TOOL, problemInputForConclude, SEND_TO_USER_TOOL, sendToUserText, pluginQuestionResultMatches } from "./native-messages.ts";
+import { isPracticePoseTool, modelSolutionForConclude, nativePoseBlocked, PRACTICE_CONCLUDE_TOOL, problemInputForConclude, SEND_TO_USER_TOOL, sendToUserText, pluginQuestionResultMatches } from "./native-messages.ts";
 import { readPluginQuestionMessageAnnotation, readPluginQuestionCancellation, type PluginQuestionAnnotationRead } from "./plugin-questions.ts";
 import { pluginProblemForCall, type PluginProblemSnapshot } from "./plugin-problems.ts";
 import { activeCompactionOf, type CompactionDetails } from "./compaction.ts";
@@ -338,7 +338,7 @@ function projectRange(
 						// Source position, not reasoning-partitioned/grouped view index.
 						rest.push({ type: `tool-${block.name}`, toolCallId: block.id,
 							sourceMessageId: m.id, sourceContentIndex: contentIndex, pluginQuestion: annotation,
-							state: annotation.status === "posed" ? "input-available" : streamingMessage ? "input-streaming" : "output-error" });
+							state: nativePoseBlocked(m, messages.slice(mi + 1)) ? "output-error" : annotation.status === "posed" ? "input-available" : streamingMessage ? "input-streaming" : "output-error" });
 						continue;
 					}
 					const part = toolPartOf(block, live, streamingMessage);

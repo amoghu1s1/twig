@@ -11,7 +11,7 @@
 
 import type { LhMessage } from "./native-messages.ts";
 import type { ChatHighlight } from "./highlights.ts";
-import type { PluginAgentRecord } from "./plugin-agents.ts";
+import type { AntigravityResumeReference, StoredChatRecord, StoredPluginAgentRecord } from "./antigravity-resume.ts";
 import type { PluginTaskRecord } from "./plugin-workers.ts";
 import type {
 	AttachmentRecord,
@@ -43,9 +43,11 @@ import type { Theme, ThemeFile } from "./themes.ts";
 
 /** One writer per plugin directory. Failed atomic replacements must throw. */
 export interface PluginAgentRecordStore {
-	list(): PluginAgentRecord[];
-	get(id: string): PluginAgentRecord | null;
-	save(record: PluginAgentRecord): void;
+	/** Stable host-owned plugin storage namespace; never exposed to plugins. */
+	readonly resumeNamespace: string;
+	list(): StoredPluginAgentRecord[];
+	get(id: string): StoredPluginAgentRecord | null;
+	save(record: StoredPluginAgentRecord): void;
 }
 
 /** One writer per plugin task directory; accepted results require an atomic save. */
@@ -57,24 +59,31 @@ export interface PluginTaskRecordStore {
 
 // ─── ChatStore — the session record's home (data/chats) ─────────────────────
 
+export interface ChatWriteOptions {
+	/** Native ACP input and settlement must commit by rename, even without a resume reference. */
+	nativeSettlement?: boolean;
+}
+
 export interface ChatStore {
 	/** Create a session record; kind "practice" marks a practice
 	 *  session (absent = teach, the default). */
 	createChat(title: string, kind?: "practice", opts?: { practice?: PracticeSessionMeta }): ChatRecord;
 	/** The full record, or null if unknown id / corrupt file. */
-	getChat(id: string): ChatRecord | null;
+	getChat(id: string): StoredChatRecord | null;
+	/** Local provider resume cache; absent clears it without changing activity. */
+	saveAntigravityResume(id: string, reference?: AntigravityResumeReference): void;
 	/** All sessions, newest activity first (the sidebar's list view). */
-	listChats(): ChatSummary[];
+	listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMessage[]): ChatSummary[];
 	/** Persist the full native message list (the record IS the agent
 	 * state — Wave B, owner-approved 2026-09-26). */
-	saveMessages(id: string, messages: LhMessage[]): void;
+	saveMessages(id: string, messages: LhMessage[], options?: ChatWriteOptions): void;
 	/** Persist the full native message list AND one turn-usage entry in ONE
 	 *  write (turn settle: the record is the agent state and the turns log
 	 *  is the money channel — two writes per settle doubles the
 	 *  stringify + fsync + reparse). The usage append is idempotent per
 	 *  turn id, exactly like appendTurnUsage; omitting usage is exactly
 	 *  saveMessages. */
-	saveMessagesWithUsage(id: string, messages: LhMessage[], usage?: TurnUsage): void;
+	saveMessagesWithUsage(id: string, messages: LhMessage[], usage?: TurnUsage, options?: ChatWriteOptions): void;
 	/** Save a processed picture once, without changing conversation activity/order. */
 	saveImageSnapshot(id: string, snapshotId: string, image: ImageSnapshot): void;
 	/** Persist the session plan tree (plan tools call this in execute). */
@@ -89,7 +98,7 @@ export interface ChatStore {
 	 * 2026-09): idempotent per turn id — each request carries its own, so
 	 * a turn persisted twice appends once while continuation turns (which
 	 * share a response message id) each keep their usage. */
-	appendTurnUsage(id: string, entry: TurnUsage): void;
+	appendTurnUsage(id: string, entry: TurnUsage, options?: ChatWriteOptions): void;
 	/** Append one extraction-run usage entry — idempotent per startedAt. */
 	appendExtractionUsage(id: string, entry: ExtractionRunUsage): void;
 	/** Persist the per-chat model/thinking settings (the model control).
@@ -111,7 +120,11 @@ export interface ChatStore {
 	 *  the chat is unknown (deleted mid-answer is not an error). Silent: the
 	 *  side-chat service announces its own changes. Not conversation
 	 *  activity — updatedAt stays put. */
-	updateSideChats(id: string, update: (threads: SideChatThread[]) => SideChatThread[]): SideChatThread[] | null;
+	updateSideChats(id: string, update: (threads: SideChatThread[]) => SideChatThread[], options?: ChatWriteOptions): SideChatThread[] | null;
+	/** Internal cache access only: never included in a public thread. */
+	getSideAntigravityResume(id: string, threadId: string): AntigravityResumeReference | undefined;
+	/** Compare the canonical thread and current reference before atomic write. */
+	saveSideAntigravityResume(id: string, thread: SideChatThread, expected: AntigravityResumeReference | undefined, reference?: AntigravityResumeReference, messages?: SideChatThread["messages"]): void;
 	/** Read-modify-write the record's persisted learner highlights in one
 	 *  synchronous section. Not conversation activity — updatedAt stays put. */
 	updateHighlights(id: string, update: (highlights: ChatHighlight[]) => ChatHighlight[]): ChatHighlight[] | null;

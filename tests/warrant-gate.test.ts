@@ -35,7 +35,7 @@ after(() => {
 
 function createTestChat(title: string) {
 	const chat = chatStore.createChat(title);
-	chatStore.saveSettings(chat.id, { model: { provider: "openrouter", id: "google/gemini-2.5-flash" } });
+	chatStore.saveSettings(chat.id, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
 	createdChats.push(chat.id);
 	return chat;
 }

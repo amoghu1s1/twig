@@ -77,8 +77,8 @@ describe("the model catalog projection", () => {
 		assert.ok(glm, "glm-5.3-flash in catalog");
 		assert.deepEqual(glm!.supportedLevels, ["low", "high", "max"]);
 		assert.deepEqual(glm!.input, ["text", "image"]);
-		// pi 1.6.1 catalog refresh for glm-5.3-flash
-		assert.deepEqual(glm!.cost, { input: 0.12, output: 0.38, cacheRead: 0.02, cacheWrite: 0 });
+		// pi 1.10.0 catalog refresh for glm-5.3-flash
+		assert.deepEqual(glm!.cost, { input: 0.105, output: 0.34, cacheRead: 0.02, cacheWrite: 0 });
 		// model slots wave: the providers surface + the resolved slot pins
 		const openrouter = providers.find((p) => p.id === "openrouter");
 		assert.ok(openrouter && openrouter.keyPresent, "openrouter federated (key pinned above)");

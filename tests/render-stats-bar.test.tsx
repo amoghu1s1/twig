@@ -58,9 +58,9 @@ describe("stats bar", () => {
 		// catalog join lands with the UI chunk), so the meter renders
 		// USAGE-ONLY (owner amendment: never a fallback window).
 		assert.match(html, /data-testid="stats-context">11k</);
-		// pi-ai 1.6.1 catalog price 0.12/0.38 per 1M:
-		// each turn 10k×0.12 + 1k×0.38 = $0.00158 → two = $0.00316 → $0.0032
-		assert.match(html, /data-testid="stats-cost">\$0\.0032</);
+		// pi-ai 1.10.0 catalog price 0.105/0.34 per 1M:
+		// each turn 10k×0.105 + 1k×0.34 = $0.00139 → two = $0.00278 → $0.0028
+		assert.match(html, /data-testid="stats-cost">\$0\.0028</);
 		// model button label: SSR (record fetch not run yet) reads "—" —
 		// the strong slot arrives client-side via GET /api/settings; the
 		// turn log below still folds the ACTUAL models billed
