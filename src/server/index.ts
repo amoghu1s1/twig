@@ -5,7 +5,6 @@
  */
 
 export * from "./chat-handler.ts";
-export { ankiSyncErrorResponse, type AnkiStatus, type AnkiSyncResult } from "./anki-sync.ts";
 export { TidyBusyError, type TidyStatus, type TidyResolveResult } from "./graph-tidy.ts";
 export * from "./events-stream.ts";
 export * from "./chats.ts";
@@ -67,7 +66,8 @@ export { abortPluginWorkerActivity } from "./plugin-worker-activity.ts";
 export * from "./model-catalog.ts";
 export { subscriptionControlsResponse, subscriptionBrowserResponse } from "./web-subscription-http.ts";
 export { sessionCost } from "./pricing.ts";
-export { initializePlugins, getPluginHost, getPluginAgentContributions, getPluginQuestionTypeResolver, getPluginMiddleware, getPluginMiddlewareSync, pluginTransport } from "./plugins.ts";
+export { initializePlugins, getPluginHost, getPluginAgentContributions, getPluginQuestionTypeResolver, getPluginMiddleware, getPluginMiddlewareSync, getPluginBusSync, pluginTransport } from "./plugins.ts";
+export { isPluginHostError } from "./plugin-host.ts";
 export * from "./plugins/index.ts";
 export { createPluginDocumentRoute } from "./plugin-transport.ts";
 export { pluginProblemAvailabilityOf, type ProblemTypeResolver } from "./plugin-problems.ts";

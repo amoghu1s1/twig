@@ -58,6 +58,7 @@
     // presence in the root typecheck program is deferred to plugins:setup.
     "tests/coding-practice-flow.test.ts",
     "tests/plugin-markdown.test.tsx",
-    "tests/rich-code-blocks-instructions.test.ts"
+    "tests/rich-code-blocks-instructions.test.ts",
+    "tests/plugin-anki-obsidian.test.ts"
   ]
 }

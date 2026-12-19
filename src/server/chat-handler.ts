@@ -14,12 +14,9 @@ import { SubscriptionRequestCycle, type SubscriptionDispatchLifecycle } from "..
 import { reconstructRequestCause } from "../core/native-messages.ts";
 import { createJobRunner } from "../agent/subagents/runner.ts";
 import { createExtractionPipeline, extractionStatuses } from "../agent/subagents/extraction.ts";
-import { createAnkiSync } from "./anki-sync.ts";
 import { createGraphTidy } from "./graph-tidy.ts";
-import { createObsidianSync } from "./obsidian-sync.ts";
 import { tidyStore } from "../store/tidy.ts";
 import { rehomeTidyConnections, TIDY_SOURCE_ID, TIDY_SOURCE_LABEL } from "../core/graph-tidy.ts";
-import { ankiStore } from "../store/anki.ts";
 import { readMistakes } from "../store/mistakes.ts";
 import * as path from "node:path";
 import type { ModelRole } from "../../config.ts";
@@ -41,7 +38,7 @@ import { fileAccessPolicy } from "./file-access.ts";
 import { collectToolCallIds } from "./pi/call-ids.ts";
 import { providerEventNote } from "../agent/provider-events.ts";
 import { effectiveSettings, stores } from "./stores.ts";
-import { getPluginAgentContributions, getPluginHost, getPluginMiddlewareSync } from "./plugins.ts";
+import { getPluginAgentContributions, getPluginBusSync, getPluginHost, getPluginMiddlewareSync } from "./plugins.ts";
 import { preparePluginQuestionSubmission, reconcilePluginQuestionCompatibility, type QuestionTypeResolver } from "./plugin-questions.ts";
 import { searchAvailable, searchProvider } from "./search.ts";
 import { prepareSubmissionImages, prepareSubmissionImageChannels, prepareProblemSubmissionImageChannels, submissionImagePolicyKey } from "./submission-images.ts";
@@ -173,7 +170,7 @@ export const extraction = createExtractionPipeline({
 });
 
 /** A source's display title, as the chains view shows it. */
-function ankiSyncTitle(sourceId: string): string | undefined {
+function sourceDisplayTitle(sourceId: string): string | undefined {
 	if (sourceId === TIDY_SOURCE_ID) return TIDY_SOURCE_LABEL;
 	const renamed = stores.sourceOrganizationStore.read().placements[sourceId]?.name;
 	if (renamed) return renamed;
@@ -183,44 +180,9 @@ function ankiSyncTitle(sourceId: string): string | undefined {
 	return notes ? path.basename(notes.filePath).replace(/\.[^.]+$/, "") : undefined;
 }
 
-/** The graph → Anki channel (src/server/anki-sync.ts): the card writer
- *  resolves like the extraction stages (role override → cheap slot →
- *  nothing, read fresh), with the same key-presence refusal. Decks are
- *  named after a proposition's birth source as the chains view shows it. */
-export const ankiSync = createAnkiSync({
-	graphStore: stores.graphStore,
-	ankiStore,
-	sourceTitle: ankiSyncTitle,
-
-	engineFor: (role) => resolveEngine(role),
-	providerKeyMissing: (provider, tier) =>
-		providerKeyPresent(provider) ? null : providerKeyMissingEnvelope(provider, [tier]),
-});
-
-/** Auto-sync after an extraction run that added propositions (graph
- *  settings ankiSync). Fire-and-forget like the trigger itself: an
- *  unconfigured card writer skips quietly; an unreachable Anki is not a
- *  failure (the cards wait for the next sync). */
-function autoSyncAnki(): void {
-	void ankiSync.sync().catch((err) => {
-		if (err instanceof ModelsNotConfiguredError || err instanceof ProviderKeyMissingError) {
-			console.info(`[anki] auto-sync skipped — ${err.message}`);
-			return;
-		}
-		console.error("[anki] auto-sync failed:", err);
-	});
-}
-
-/** The Obsidian vault (src/server/obsidian-sync.ts): topics titled as the
- *  chains view titles them. */
-export const obsidianSync = createObsidianSync({ graphStore: stores.graphStore, topicTitle: ankiSyncTitle });
-
-/** After the graph changed (an extraction run that added propositions, a
- *  re-read, a tidy): the opt-in followers, read fresh from settings. */
-function afterGraphChange(grew: boolean): void {
-	const graph = effectiveSettings().graph;
-	if (grew && graph.ankiSync) autoSyncAnki();
-	if (graph.obsidianSync) void obsidianSync.write().catch((err) => console.error("[obsidian] vault write failed:", err));
+/** After the graph changed (an extraction run, a re-read, or a tidy):
+ *  notify v2 plugin lifecycle subscribers (such as anki-obsidian). */
+function afterGraphChange(): void {
 	void getPluginMiddlewareSync()?.emitLifecycle({ type: "graph-changed" });
 }
 
@@ -241,16 +203,16 @@ try {
 export const graphTidy = createGraphTidy({
 	graphStore: stores.graphStore,
 	store: tidyStore,
-	topicTitle: (sourceId) => ankiSyncTitle(sourceId) ?? "Untitled",
+	topicTitle: (sourceId) => sourceDisplayTitle(sourceId) ?? "Untitled",
 	engineFor: (role) => resolveEngine(role),
 	providerKeyMissing: (provider, tier) =>
 		providerKeyPresent(provider) ? null : providerKeyMissingEnvelope(provider, [tier]),
 	extractionRunning: () => extractionStatuses().length > 0,
 	onApplied: (result) => {
 		if (result.removedNodeIds.length > 0) {
-			void ankiSync.retire(result.removedNodeIds).catch((err) => console.error("[anki] retire failed:", err));
+			getPluginBusSync()?.publish("graph:nodes-removed", { nodeIds: result.removedNodeIds });
 		}
-		afterGraphChange(result.createdNodeIds.length > 0);
+		afterGraphChange();
 		emit("sources-changed", {});
 	},
 });
@@ -1103,8 +1065,7 @@ export async function handleChatInput(
 					// Fresh per-turn read of the graph section's chunk budget
 					// (extraction-UX redesign, 2026-09-24): the trigger compares
 					// against it and the pipeline's batches share it.
-					triggerExtraction(stores, extraction, chatId, effective.graph.extractionChunkTokens,
-						effective.graph.ankiSync || effective.graph.obsidianSync ? () => afterGraphChange(true) : undefined);
+					triggerExtraction(stores, extraction, chatId, effective.graph.extractionChunkTokens, () => afterGraphChange());
 				}
 				// PARKED DISMISSAL (owner, 2026-10-04): a dismissal that arrived
 				// mid-turn was parked by the dismiss route (202); now that

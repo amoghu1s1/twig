@@ -1,28 +1,18 @@
 /**
- * The graph as an Obsidian vault (fork, 2026-11-07): pure rendering from
- * the derived graph to a map of vault-relative path → Markdown. The server
- * (src/server/obsidian-sync.ts) writes it to disk.
- *
- *   Home.md                 every topic, with counts
- *   Topics/<topic>.md       a hub per source: its ideas, its reasoning, and
- *                           the links that reach into other topics
- *   Ideas/<idea>.md         one Zettelkasten note per proposition: the
- *                           statement, what it follows from, what it leads
- *                           to, its topics
- *
- * Links are [[wiki links]] by file name, so Obsidian's backlinks and graph
- * view work out of the box. Names are not unique in the graph; a repeated
- * name gets its id's tail so every link stays unambiguous and stable.
+ * Pure Obsidian Zettelkasten vault renderer for the anki-obsidian v2 plugin.
  */
 
-import type { GraphChain, GraphNode } from "./contracts.ts";
+import type { PropositionLike } from "./anki.ts";
+
+export interface ChainLike {
+	premises: ReadonlyArray<string>;
+	conclusion: string;
+}
 
 export const VAULT_IDEAS_DIR = "Ideas";
 export const VAULT_TOPICS_DIR = "Topics";
 export const VAULT_HOME = "Home.md";
 
-/** A file name Obsidian (and every OS) accepts, with link-breaking
- *  characters removed. */
 export function vaultFileName(text: string): string {
 	const cleaned = text
 		.replace(/[\\/:*?"<>|#^[\]]/g, " ")
@@ -34,8 +24,6 @@ export function vaultFileName(text: string): string {
 	return cleaned === "" ? "Untitled" : cleaned;
 }
 
-/** Unique names: the first holder (oldest) keeps the plain name; later
- *  holders get " (<id tail>)". Case-insensitive, like macOS file names. */
 function uniqueNames<T>(items: ReadonlyArray<T>, key: (item: T) => string, base: (item: T) => string): Map<string, string> {
 	const out = new Map<string, string>();
 	const taken = new Set<string>();
@@ -48,13 +36,12 @@ function uniqueNames<T>(items: ReadonlyArray<T>, key: (item: T) => string, base:
 	return out;
 }
 
-const birth = (node: GraphNode): string => node.provenance[0]?.chatId ?? "";
+const birth = (node: PropositionLike): string => node.provenance[0]?.chatId ?? "";
 const yamlString = (text: string) => JSON.stringify(text);
 
 export interface VaultInput {
-	nodes: ReadonlyArray<GraphNode>;
-	chains: ReadonlyArray<GraphChain>;
-	/** A source's display title; undefined hides the source (practice). */
+	nodes: ReadonlyArray<PropositionLike>;
+	chains: ReadonlyArray<ChainLike>;
 	topicTitle: (sourceId: string) => string | undefined;
 }
 
@@ -70,8 +57,8 @@ export function renderVault(input: VaultInput): Map<string, string> {
 	const topicName = uniqueNames(topicIds, (id) => id, (id) => input.topicTitle(id) ?? id);
 	const idea = (id: string) => `[[${ideaName.get(id)}]]`;
 	const topic = (sourceId: string) => `[[${VAULT_TOPICS_DIR}/${topicName.get(sourceId)}|${topicName.get(sourceId)}]]`;
-	const topicsOf = (node: GraphNode) => [...new Set(node.provenance.map((p) => p.chatId))].filter((id) => topicName.has(id));
-	const chainLine = (chain: GraphChain) => `${chain.premises.map(idea).join(" + ")} → ${idea(chain.conclusion)}`;
+	const topicsOf = (node: PropositionLike) => [...new Set(node.provenance.map((p) => p.chatId))].filter((id) => topicName.has(id));
+	const chainLine = (chain: ChainLike) => `${chain.premises.map(idea).join(" + ")} → ${idea(chain.conclusion)}`;
 
 	const files = new Map<string, string>();
 

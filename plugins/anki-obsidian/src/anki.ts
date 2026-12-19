@@ -1,94 +1,59 @@
 /**
- * ANKI EXPORT — the pure half (browser-safe: no fs, no fetch).
- *
- * The knowledge graph's propositions become Anki flashcards so the learner
- * can keep exercising them between sessions (on a phone through Anki's own
- * AnkiWeb sync). One AnkiNoteRecord per proposition: the card writer's
- * cards for it, plus delivery bookkeeping. Records are written once per
- * node id — re-syncs never regenerate (the cost discipline) and never
- * duplicate (every card carries the node's `lh::<id>` tag, which the
- * AnkiConnect client searches before adding). A rebuild deletes a node's
- * notes and record, then cards it afresh.
- *
- * Cards come in four FORMATS, each its own Twig note type in Anki
- * (created on first delivery, restyled on every sync so CSS changes land):
- * basic, cloze, type-in, and reversed. This module owns the note-type
- * definitions, the AnkiConnect `addNotes` payloads, and the File > Import
- * fallback (which maps onto Anki's built-in note types, since an import
- * file cannot create note types). The network client is
- * src/server/anki-sync.ts.
+ * Pure Anki flashcard logic for the anki-obsidian v2 plugin (browser-safe).
  */
 
-import type { GraphNode } from "./contracts.ts";
+export interface PropositionLike {
+	id: string;
+	name: string;
+	statement: string;
+	aliases: string[];
+	createdAt: string;
+	provenance: ReadonlyArray<{ chatId: string }>;
+}
 
-/** Every Twig deck lives under this root (`Twig::<source>`). */
 export const ANKI_DECK_ROOT = "Twig";
-
-/** AnkiConnect's documented default listen address. */
 export const DEFAULT_ANKICONNECT_URL = "http://127.0.0.1:8765";
 
-/** The demand a card makes (the practice doctrine's modes, one card each):
- *  recall from a fresh situation, the grounds of a conclusion (reverse),
- *  a chain run forward, and the separating feature against a confusable. */
 export const ANKI_CARD_KINDS = ["recall", "why", "compose", "discriminate"] as const;
 export type AnkiCardKind = (typeof ANKI_CARD_KINDS)[number];
 
-/** How the card is shown in Anki:
- *  - basic    question → answer
- *  - cloze    a sentence with `{{c1::…}}` gaps (front holds the text)
- *  - type     the learner types a short exact answer (a name, date, number)
- *  - reverse  a true two-way pair: two cards, front → back and back → front */
 export const ANKI_CARD_FORMATS = ["basic", "cloze", "type", "reverse"] as const;
 export type AnkiCardFormat = (typeof ANKI_CARD_FORMATS)[number];
 
 export interface AnkiCard {
 	kind: AnkiCardKind;
-	/** Absent on records written before formats existed = basic. */
 	format?: AnkiCardFormat;
-	/** The question; for cloze, the whole sentence with its gaps. */
 	front: string;
-	/** The answer; empty for cloze. */
 	back: string;
-	/** One optional line shown after the answer: why it matters, a hook. */
 	extra?: string;
 }
 
-/** One proposition's cards and their delivery state (data/anki/cards.json). */
 export interface AnkiNoteRecord {
 	nodeId: string;
-	/** The node's birth source (provenance[0].chatId) at generation time. */
 	sourceId: string;
 	deck: string;
 	cards: AnkiCard[];
 	createdAt: string;
-	/** Set once Anki holds this node's cards (added now, or found by tag). */
 	deliveredAt?: string;
 	noteIds?: number[];
-	/** Set when the node left the graph (a tidy merge): the next sync with
-	 *  Anki reachable deletes these cards and forgets the record. */
 	retiredAt?: string;
 }
 
 export const cardFormat = (card: Pick<AnkiCard, "format">): AnkiCardFormat => card.format ?? "basic";
 
-/** The node's birth source — the same rule the graph's clusters use. */
-export function birthSource(node: Pick<GraphNode, "provenance">): string | undefined {
+export function birthSource(node: Pick<PropositionLike, "provenance">): string | undefined {
 	return node.provenance[0]?.chatId;
 }
 
-/** `Twig::<title>`. Anki splits deck names on "::", so a title
- *  containing it would nest; it is flattened to a single colon. */
 export function deckName(sourceTitle: string | undefined): string {
 	const title = (sourceTitle ?? "").replaceAll("::", ":").replace(/\s+/g, " ").trim();
 	return `${ANKI_DECK_ROOT}::${title.length > 0 ? title : "Unsorted"}`;
 }
 
-/** The deck's own name, without the root ("London Docklands"). */
 export function deckTopic(deck: string): string {
 	return deck.startsWith(`${ANKI_DECK_ROOT}::`) ? deck.slice(ANKI_DECK_ROOT.length + 2) : deck;
 }
 
-/** The dedupe key every card of a node carries. */
 export function nodeTag(nodeId: string): string {
 	return `lh::${nodeId}`;
 }
@@ -97,10 +62,6 @@ export function cardTags(record: Pick<AnkiNoteRecord, "nodeId">, card: Pick<Anki
 	return ["twig", nodeTag(record.nodeId), `lh-card::${card.kind}`, `lh-format::${cardFormat(card)}`];
 }
 
-/** Plain card text → an Anki HTML field: escape markup, keep line breaks,
- *  turn `**bold**` / `*italic*` into tags, and translate the app's `$…$` /
- *  `$$…$$` math into Anki's MathJax delimiters (`\(…\)` / `\[…\]`). Cloze
- *  markers (`{{c1::…}}`) pass through untouched. */
 export function ankiField(text: string): string {
 	const escaped = text
 		.replaceAll("&", "&amp;")
@@ -114,7 +75,6 @@ export function ankiField(text: string): string {
 		.replace(/\r?\n/g, "<br>");
 }
 
-/** A type-in answer is compared character by character: no markup. */
 function plainAnswer(text: string): string {
 	return ankiField(text.replace(/\*+/g, "")).replace(/<br>/g, " ");
 }
@@ -126,8 +86,6 @@ const KIND_LABEL: Record<AnkiCardKind, string> = {
 	discriminate: "Tell apart",
 };
 
-// ─── the Twig note types ────────────────────────────────────────────
-
 export const ANKI_MODEL_NAMES: Record<AnkiCardFormat, string> = {
 	basic: "Twig Basic",
 	cloze: "Twig Cloze",
@@ -135,7 +93,6 @@ export const ANKI_MODEL_NAMES: Record<AnkiCardFormat, string> = {
 	reverse: "Twig Reversed",
 };
 
-/** Shared card styling: a calm reading card that respects Anki's night mode. */
 export const ANKI_CARD_CSS = `.card {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
   font-size: 22px;
@@ -177,7 +134,6 @@ export interface AnkiModelDefinition {
 	cardTemplates: Array<{ Name: string; Front: string; Back: string }>;
 }
 
-/** The four note types, in AnkiConnect `createModel` shape. */
 export function ankiModelDefinitions(): AnkiModelDefinition[] {
 	const card = (Name: string, question: string, answer: string) => ({
 		Name,
@@ -212,8 +168,6 @@ export function ankiModelDefinitions(): AnkiModelDefinition[] {
 	];
 }
 
-// ─── notes ──────────────────────────────────────────────────────────────────
-
 export interface AnkiConnectNote {
 	deckName: string;
 	modelName: string;
@@ -226,9 +180,6 @@ function contextField(record: Pick<AnkiNoteRecord, "deck">, card: AnkiCard): str
 	return `${ankiField(deckTopic(record.deck))}<span class="lh-kind">${KIND_LABEL[card.kind]}</span>`;
 }
 
-/** One record → its AnkiConnect `addNotes` entries, each in its format's
- *  Twig note type. The proposition's name rides on the answer side
- *  only (on the question it would name the target). */
 export function toAnkiConnectNotes(record: AnkiNoteRecord, nodeName: string): AnkiConnectNote[] {
 	return record.cards.map((card) => {
 		const format = cardFormat(card);
@@ -246,10 +197,6 @@ export function toAnkiConnectNotes(record: AnkiNoteRecord, nodeName: string): An
 	});
 }
 
-// ─── the File > Import fallback ─────────────────────────────────────────────
-
-/** An import file cannot create note types, so each format maps onto
- *  Anki's built-in one (two fields each). */
 const BUILT_IN_NOTETYPE: Record<AnkiCardFormat, string> = {
 	basic: "Basic",
 	cloze: "Cloze",
@@ -257,14 +204,10 @@ const BUILT_IN_NOTETYPE: Record<AnkiCardFormat, string> = {
 	reverse: "Basic (and reversed card)",
 };
 
-/** A field inside the tab-separated import file: tabs and newlines would
- *  break the row, so they become spaces / <br> (html is on). */
 function tsvCell(html: string): string {
 	return html.replace(/\t/g, " ").replace(/\r?\n/g, "<br>");
 }
 
-/** The File > Import text file: header lines map the note type, deck and
- *  tag columns so Anki needs no import dialog choices. */
 export function renderAnkiTsv(records: ReadonlyArray<AnkiNoteRecord>, nodeNames: ReadonlyMap<string, string>): string {
 	const lines = ["#separator:tab", "#html:true", "#notetype column:1", "#deck column:2", "#tags column:5"];
 	for (const record of records) {
@@ -283,16 +226,13 @@ export function renderAnkiTsv(records: ReadonlyArray<AnkiNoteRecord>, nodeNames:
 	return `${lines.join("\n")}\n`;
 }
 
-/** Nodes in scope that have no record yet — the only ones that cost a
- *  card-writer call. */
-export function nodesNeedingCards(
-	nodes: ReadonlyArray<GraphNode>,
+export function nodesNeedingCards<T extends { id: string }>(
+	nodes: ReadonlyArray<T>,
 	records: ReadonlyMap<string, AnkiNoteRecord>,
-): GraphNode[] {
+): T[] {
 	return nodes.filter((node) => !records.has(node.id));
 }
 
-/** Records generated but not yet in Anki, oldest first. */
 export function pendingRecords(records: ReadonlyMap<string, AnkiNoteRecord>): AnkiNoteRecord[] {
-	return [...records.values()].filter((r) => !r.deliveredAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+	return [...records.values()].filter((r) => !r.deliveredAt && !r.retiredAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }

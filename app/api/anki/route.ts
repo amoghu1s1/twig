@@ -1,33 +1,50 @@
 /**
- * /api/anki — the graph → Anki channel (src/server/anki-sync.ts).
- *
- *   GET                  status: is Anki reachable, how many propositions
- *                        are carded / waiting / not carded yet
- *   GET ?format=import   every carded proposition as an Anki File > Import
- *                        text file (the no-AnkiConnect fallback)
- *   POST {sourceIds?, nodeIds?, rebuild?}
- *                        card what is in scope (everything when both are
- *                        absent) and send every waiting card to Anki;
- *                        answers the sync result. Unconfigured or keyless
- *                        card writer = the usual 503 refusal envelope.
- *                        rebuild: true first deletes the scope's cards from
- *                        Anki and re-cards them (502 when Anki is closed).
+ * /api/anki — thin bridge delegating to the built-in "anki-obsidian" v2 core plugin.
  */
-import { ankiSync, ankiSyncErrorResponse } from "@/src/server";
+import { getPluginHost, isPluginHostError } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
+const PLUGIN_ID = "anki-obsidian";
+
+function pluginErrorResponse(err: unknown): Response {
+	if (isPluginHostError(err)) {
+		if (err.status === 404 || err.status === 409) {
+			return Response.json(
+				{ error: "Enable the Anki & Obsidian Sync core plugin in Settings to use Anki sync." },
+				{ status: 503 },
+			);
+		}
+		return Response.json({ error: err.message }, { status: err.status });
+	}
+	const message = err instanceof Error ? err.message : String(err);
+	if (/Anki is not reachable|AnkiConnect/i.test(message)) {
+		return Response.json({ error: message }, { status: 502 });
+	}
+	if (/No configured model available/i.test(message)) {
+		return Response.json({ error: message }, { status: 503 });
+	}
+	console.error("[anki] plugin call failed:", err);
+	return Response.json({ error: message }, { status: 500 });
+}
+
 export async function GET(request: Request) {
 	const format = new URL(request.url).searchParams.get("format");
-	if (format === "import") {
-		return new Response(ankiSync.importFile(), {
-			headers: {
-				"Content-Type": "text/plain; charset=utf-8",
-				"Content-Disposition": 'attachment; filename="twig-anki.txt"',
-			},
-		});
+	try {
+		const host = await getPluginHost();
+		if (format === "import") {
+			const res = (await host.call(PLUGIN_ID, "anki.importFile")) as { filename: string; content: string };
+			return new Response(res.content, {
+				headers: {
+					"Content-Type": "text/plain; charset=utf-8",
+					"Content-Disposition": `attachment; filename="${res.filename || "twig-anki.txt"}"`,
+				},
+			});
+		}
+		return Response.json(await host.call(PLUGIN_ID, "anki.status"));
+	} catch (err) {
+		return pluginErrorResponse(err);
 	}
-	return Response.json(await ankiSync.status());
 }
 
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -45,9 +62,13 @@ export async function POST(request: Request) {
 		return Response.json({ error: "Body must be {sourceIds?: string[], nodeIds?: string[]}" }, { status: 400 });
 	}
 	try {
-		const scope = { sourceIds, nodeIds };
-		return Response.json(rebuild === true ? await ankiSync.rebuild(scope) : await ankiSync.sync(scope));
+		const host = await getPluginHost();
+		const payload: Record<string, unknown> = {};
+		if (sourceIds !== undefined) payload.sourceIds = sourceIds;
+		if (nodeIds !== undefined) payload.nodeIds = nodeIds;
+		if (rebuild === true) payload.rebuild = true;
+		return Response.json(await host.call(PLUGIN_ID, "anki.sync", payload));
 	} catch (err) {
-		return ankiSyncErrorResponse(err);
+		return pluginErrorResponse(err);
 	}
 }

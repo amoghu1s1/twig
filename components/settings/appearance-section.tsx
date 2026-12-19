@@ -51,8 +51,6 @@ import { Hint } from "@/components/ui/hint";
 import { BUNDLED_READING_FONTS, useAppearance } from "./appearance.tsx";
 import { FontMenuList } from "./model-menu";
 import { CommitInput, SettingsMenuTrigger, SettingsRow, ThinSelect, Toggle, type SettingsCommitResult } from "./controls.tsx";
-import { AnkiRows } from "./anki-rows.tsx";
-import { ObsidianRows } from "./obsidian-rows.tsx";
 import { ModeCards } from "./mode-cards.tsx";
 import { ThemeCards } from "./theme-cards.tsx";
 
@@ -715,8 +713,6 @@ export function GraphSection({
 					}}
 				/>
 			</SettingsRow>
-			<AnkiRows graph={graph} onSectionChange={onSectionChange} />
-			<ObsidianRows graph={graph} onSectionChange={onSectionChange} />
 		</>
 	);
 }

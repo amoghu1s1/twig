@@ -5,10 +5,18 @@
  *   POST {action: "apply"|"skip", ids}   → TidyResolveResult
  */
 
-import { ankiSyncErrorResponse, graphTidy, TidyBusyError } from "@/src/server";
-import { emit } from "@/src/core";
+import { graphTidy, TidyBusyError } from "@/src/server";
+import { emit, ModelsNotConfiguredError, ProviderKeyMissingError } from "@/src/core";
 
 export const dynamic = "force-dynamic";
+
+function tidyErrorResponse(err: unknown): Response {
+	if (err instanceof ModelsNotConfiguredError || err instanceof ProviderKeyMissingError) {
+		return Response.json(err.envelope, { status: 503 });
+	}
+	console.error("[tidy] run failed:", err);
+	return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
+}
 
 export async function GET() {
 	return Response.json(graphTidy.status());
@@ -27,7 +35,7 @@ export async function POST(request: Request) {
 			emit("activity-changed", {});
 			return Response.json({ started }, { status: started ? 202 : 409 });
 		} catch (err) {
-			return ankiSyncErrorResponse(err);
+			return tidyErrorResponse(err);
 		}
 	}
 	if (body.action === "apply" || body.action === "skip") {

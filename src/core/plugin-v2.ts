@@ -270,6 +270,7 @@ export interface PluginLocalNetworkService {
 export interface PluginVaultFsService {
 	readFile(vaultRoot: string, relativePath: string): Promise<string>;
 	writeFile(vaultRoot: string, relativePath: string, content: string): Promise<void>;
+	deleteFile(vaultRoot: string, relativePath: string): Promise<boolean>;
 	listDir(vaultRoot: string, relativeDir?: string): Promise<string[]>;
 }
 

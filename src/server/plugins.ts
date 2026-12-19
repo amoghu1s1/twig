@@ -125,4 +125,9 @@ export function getPluginMiddlewareSync(): Host["middleware"] | undefined {
 	const global = globalThis as typeof globalThis & PluginGlobal;
 	return global.__lhPlugins?.host.middleware;
 }
+/** Non-blocking event-bus lookup for hot paths; returns undefined if the host has not initialized yet. */
+export function getPluginBusSync(): Host["bus"] | undefined {
+	const global = globalThis as typeof globalThis & PluginGlobal;
+	return global.__lhPlugins?.host.bus;
+}
 export const pluginTransport = createPluginTransport({ getHost: getPluginHost, directory: pluginDirectory });

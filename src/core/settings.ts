@@ -350,7 +350,6 @@ export const ROLE_SLOT: Readonly<Record<ModelRole | BackgroundModelRole, ModelSl
 	demoBuilder: "cheap",
 	extractor: "cheap",
 	auditor: "cheap",
-	cardWriter: "cheap",
 	tidier: "strong",
 	visualMaker: "vision",
 	pdfReader: "vision",
@@ -527,17 +526,6 @@ export interface GraphSettings {
 	 *  delays extraction — the user's stated cost/thoroughness tradeoff,
 	 *  not a misconfiguration to police. */
 	extractionChunkTokens?: number;
-	/** ANKI SYNC: on = after each extraction run that adds propositions,
-	 *  the new propositions are carded (the cheap-slot card writer) and sent
-	 *  to Anki through AnkiConnect (src/server/anki-sync.ts); cards wait in
-	 *  data/anki when Anki is closed. Off = only the explicit Send to Anki
-	 *  actions card anything. Default off: carding costs model money. */
-	ankiSync?: boolean;
-	/** OBSIDIAN SYNC (fork, 2026-11-07): on = after each extraction run or
-	 *  tidy that changes the graph, the Obsidian vault is rewritten
-	 *  (src/server/obsidian-sync.ts). No model cost; off by default because
-	 *  it writes a folder outside the data dir. */
-	obsidianSync?: boolean;
 }
 
 /**
@@ -645,7 +633,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		sessionNameSerif: true,
 		mdRendering: { headingWeight: 900, boldColor: null, italicColor: null },
 	},
-	graph: { enabled: true, rendering: true, extractionChunkTokens: 4096, ankiSync: false, obsidianSync: false },
+	graph: { enabled: true, rendering: true, extractionChunkTokens: 4096 },
 	compaction: { thresholdTokens: 150_000, includeReasoning: false },
 	practice: {
 		defaultCoaching: "balanced",
@@ -963,10 +951,6 @@ function sanitizeGraph(raw: Record<string, unknown>): GraphSettings {
 	if (enabled !== undefined) out.enabled = enabled;
 	const rendering = boolOrDrop(raw.rendering);
 	if (rendering !== undefined) out.rendering = rendering;
-	const ankiSync = boolOrDrop(raw.ankiSync);
-	if (ankiSync !== undefined) out.ankiSync = ankiSync;
-	const obsidianSync = boolOrDrop(raw.obsidianSync);
-	if (obsidianSync !== undefined) out.obsidianSync = obsidianSync;
 	const rawTokens = raw.extractionChunkTokens;
 	if (typeof rawTokens === "number" && Number.isFinite(rawTokens) && rawTokens > 0) {
 		out.extractionChunkTokens = Math.max(EXTRACTION_CHUNK_TOKENS_FLOOR, Math.floor(rawTokens));

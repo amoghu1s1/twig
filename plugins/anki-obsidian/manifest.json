@@ -1,0 +1,19 @@
+{
+  "apiVersion": 2,
+  "id": "anki-obsidian",
+  "name": "Anki & Obsidian Sync",
+  "version": "1.0.0",
+  "minAppVersion": "0.9.0",
+  "description": "Export knowledge-graph propositions to Anki flashcards (AnkiConnect / TSV) and mirror the graph as an Obsidian vault.",
+  "author": "Twig",
+  "main": "main.js",
+  "backend": "backend.cjs",
+  "capabilities": [
+    "learning:read",
+    "inference",
+    "storage:migrate",
+    "network:local",
+    "fs:vault"
+  ],
+  "settingsNamespace": "anki-obsidian"
+}

@@ -1,22 +1,40 @@
 /**
- * The Obsidian vault (src/server/obsidian-sync.ts):
- *   GET   → { vault } where the vault is written
- *   POST  → write it now → VaultWriteResult
+ * /api/obsidian — thin bridge delegating to the built-in "anki-obsidian" v2 core plugin.
  */
-
-import { obsidianSync } from "@/src/server";
+import { getPluginHost, isPluginHostError } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
+const PLUGIN_ID = "anki-obsidian";
+
+function pluginErrorResponse(err: unknown): Response {
+	if (isPluginHostError(err)) {
+		if (err.status === 404 || err.status === 409) {
+			return Response.json(
+				{ error: "Enable the Anki & Obsidian Sync core plugin in Settings to use Obsidian sync." },
+				{ status: 503 },
+			);
+		}
+		return Response.json({ error: err.message }, { status: err.status });
+	}
+	console.error("[obsidian] plugin call failed:", err);
+	return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
+}
+
 export async function GET() {
-	return Response.json({ vault: obsidianSync.vaultPath() });
+	try {
+		const host = await getPluginHost();
+		return Response.json(await host.call(PLUGIN_ID, "obsidian.status"));
+	} catch (err) {
+		return pluginErrorResponse(err);
+	}
 }
 
 export async function POST() {
 	try {
-		return Response.json(await obsidianSync.write());
+		const host = await getPluginHost();
+		return Response.json(await host.call(PLUGIN_ID, "obsidian.write"));
 	} catch (err) {
-		console.error("[obsidian] vault write failed:", err);
-		return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
+		return pluginErrorResponse(err);
 	}
 }

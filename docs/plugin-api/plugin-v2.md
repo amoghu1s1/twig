@@ -1447,6 +1447,7 @@ Scoped external vault filesystem access (requires "fs:vault").
 export interface PluginVaultFsService {
     readFile(vaultRoot: string, relativePath: string): Promise<string>;
     writeFile(vaultRoot: string, relativePath: string, content: string): Promise<void>;
+    deleteFile(vaultRoot: string, relativePath: string): Promise<boolean>;
     listDir(vaultRoot: string, relativeDir?: string): Promise<string[]>;
 }
 ```
@@ -1455,6 +1456,7 @@ export interface PluginVaultFsService {
 
 - [readFile](#pluginvaultfsservice-readfile)
 - [writeFile](#pluginvaultfsservice-writefile)
+- [deleteFile](#pluginvaultfsservice-deletefile)
 - [listDir](#pluginvaultfsservice-listdir)
 
 ### PluginVaultFsService readFile
@@ -1483,6 +1485,19 @@ writeFile(vaultRoot: string, relativePath: string, content: string): Promise<voi
 | `content` | `string` |
 
 **Returns:** `Promise<void>`.
+
+### PluginVaultFsService deleteFile
+
+```ts
+deleteFile(vaultRoot: string, relativePath: string): Promise<boolean>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `vaultRoot` | `string` |
+| `relativePath` | `string` |
+
+**Returns:** `Promise<boolean>`.
 
 ### PluginVaultFsService listDir
 

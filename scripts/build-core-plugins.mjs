@@ -116,7 +116,7 @@ function coreOutputsFresh(root, ids, out) {
 		};
 		for (const filename of [
 			path.join(root, "core-plugins.json"), path.join(root, "package.json"),
-			path.join(root, "scripts", "build-core-plugins.mjs"), path.join(root, "src", "core", "plugins.ts"),
+			path.join(root, "scripts", "build-core-plugins.mjs"), path.join(root, "src", "core", "plugins.ts"), path.join(root, "src", "core", "plugin-v2.ts"),
 		]) if (!consider(filename)) return false;
 		validateCorePackages(root, out);
 		for (const id of ids) {

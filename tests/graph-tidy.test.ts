@@ -22,8 +22,6 @@ import { applyTidyChange, connectionTopics, rehomeTidyConnections, tidyProblem, 
 import { tidierPrompt, tidierProposals } from "../src/agent/subagents/tidier.ts";
 import { createGraphTidy, TidyBusyError, type TidyResolveResult } from "../src/server/graph-tidy.ts";
 import { createTidyStore } from "../src/store/tidy.ts";
-import { createAnkiStore } from "../src/store/anki.ts";
-import { createAnkiSync, type AnkiConnect } from "../src/server/anki-sync.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lh-tidy-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -227,31 +225,5 @@ describe("tidy service", () => {
 		await tidy.settled();
 		assert.ok(tidy.status().error, "the failure is kept for the panel");
 		assert.equal(tidy.status().proposals.length, 0);
-	});
-});
-
-describe("anki retire", () => {
-	it("deletes a retired node's cards from Anki and forgets them", async () => {
-		const notes = [{ id: 5, tags: ["lh::n_abol"] }, { id: 6, tags: ["lh::n_wid"] }];
-		const deleted: number[] = [];
-		const anki: AnkiConnect = {
-			async invoke<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
-				if (action === "version") return 6 as T;
-				if (action === "findNotes") {
-					const tag = /tag:([^"]+)/.exec(params.query as string)?.[1];
-					return notes.filter((n) => n.tags.includes(tag ?? "")).map((n) => n.id) as T;
-				}
-				if (action === "deleteNotes") { deleted.push(...(params.notes as number[])); return null as T; }
-				throw new Error(`unexpected ${action}`);
-			},
-		};
-		const ankiStore = createAnkiStore(tmpFile("cards.json"));
-		const record = (nodeId: string) => ({ nodeId, sourceId: DOCKS, deck: "LearnHarness::Docks", createdAt: "t", deliveredAt: "t", noteIds: [nodeId === "n_abol" ? 5 : 6], cards: [{ kind: "recall" as const, front: "Q", back: "A" }] });
-		ankiStore.upsertRecords([record("n_abol"), record("n_wid")]);
-		const { store } = memoryStore(NODES, CHAINS);
-		const sync = createAnkiSync({ graphStore: store, ankiStore, sourceTitle: () => "Docks", anki });
-		assert.equal(await sync.retire(["n_abol", "n_missing"]), 1);
-		assert.deepEqual(deleted, [5]);
-		assert.deepEqual([...ankiStore.readRecords().keys()], ["n_wid"]);
 	});
 });

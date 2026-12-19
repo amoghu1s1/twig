@@ -62,7 +62,6 @@ export type ModelRole =
 	| "auditor"
 	/** The readings writer (docs/readings.md) — learner-facing documents. */
 	| "writer"
-	| "cardWriter"
 	| "tidier"
 	/** Upstream's side-question companion role; retained for plugin-host types. */
 	| "sideQuestion";
@@ -90,10 +89,6 @@ export const LEDGER_FILES = {
 export const SOURCES_FILE = path.join(/* turbopackIgnore: true */ PATHS.graph, "sources.json");
 /** Presentation-only source names/folder placement; never extraction identity. */
 export const SOURCE_ORGANIZATION_FILE = path.join(/* turbopackIgnore: true */ PATHS.graph, "source-organization.json");
-/** Flashcards made from the graph (core/anki.ts): nodeId → cards + delivery
- *  state. Outside graph/ on purpose: Anki export is not part of the graph
- *  family, so it never touches the graph format stamp. */
-export const ANKI_CARDS_FILE = path.join(/* turbopackIgnore: true */ PATHS.data, "anki", "cards.json");
 /** Tidy-graph proposals (fork, 2026-11-07): a JSON list, not a ledger. */
 export const TIDY_FILE = path.join(/* turbopackIgnore: true */ PATHS.graph, "tidy.json");
 /** The layout ledger (read-modify-write like sources.json): nodeId →

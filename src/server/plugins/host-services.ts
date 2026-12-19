@@ -49,10 +49,14 @@ export function createLocalNetworkService(enforcer: CapabilityAssert, signal: Ab
 	};
 }
 
-function resolveInsideVault(vaultRoot: string, relativePath: string): string {
+function assertVaultRoot(vaultRoot: string): void {
 	if (typeof vaultRoot !== "string" || !vaultRoot.trim() || !path.isAbsolute(vaultRoot)) {
 		throw new Error("vaultRoot must be an absolute directory path");
 	}
+}
+
+function resolveInsideVault(vaultRoot: string, relativePath: string): string {
+	assertVaultRoot(vaultRoot);
 	const realRoot = fs.realpathSync(/* turbopackIgnore: true */ vaultRoot);
 	const normalizedRel = relativePath.replace(/\\/g, "/");
 	if (normalizedRel.includes("\0") || path.isAbsolute(normalizedRel)) {
@@ -75,9 +79,22 @@ export function createVaultFsService(enforcer: CapabilityAssert): PluginVaultFsS
 		},
 		async writeFile(vaultRoot: string, relativePath: string, content: string): Promise<void> {
 			enforcer.assert("fs:vault");
+			assertVaultRoot(vaultRoot);
+			await fs.promises.mkdir(/* turbopackIgnore: true */ vaultRoot, { recursive: true });
 			const target = resolveInsideVault(vaultRoot, relativePath);
 			await fs.promises.mkdir(path.dirname(target), { recursive: true });
 			await fs.promises.writeFile(/* turbopackIgnore: true */ target, content, "utf8");
+		},
+		async deleteFile(vaultRoot: string, relativePath: string): Promise<boolean> {
+			enforcer.assert("fs:vault");
+			const target = resolveInsideVault(vaultRoot, relativePath);
+			try {
+				await fs.promises.unlink(/* turbopackIgnore: true */ target);
+				return true;
+			} catch (err) {
+				if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return false;
+				throw err;
+			}
 		},
 		async listDir(vaultRoot: string, relativeDir = ""): Promise<string[]> {
 			enforcer.assert("fs:vault");
