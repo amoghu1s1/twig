@@ -470,10 +470,17 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 				return found;
 			}),
 		);
-		if (!stored) return "unknown-chat" as const;
-		if (!found) return "unknown-thread" as const;
+		if (!stored) {
+			unsavedSettlementErrors.delete(chatId);
+			return "unknown-chat" as const;
+		}
+		if (!found) {
+			clearSettlementError(chatId, threadId);
+			return "unknown-thread" as const;
+		}
+		const record = unsavedSettlementErrors.has(chatId) ? read(chatId) : null;
 		announce(chatId);
-		return found;
+		return (record && projectThreads(record).find((thread) => thread.id === threadId)) ?? found;
 	}
 
 	function remove(chatId: string, threadId: string) {

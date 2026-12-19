@@ -223,22 +223,29 @@ export interface AgentBuildOptions {
 function makeQuestionStopper(kind: AgentKind) {
 	return (context: {
 		message: { content: Array<{ type: string; id?: string; name?: string }> };
-		toolResults: Array<{ toolCallId: string; isError?: boolean }>;
+		toolResults: Array<{ toolCallId: string; isError?: boolean; details?: unknown }>;
 	}): boolean => {
-		const called = new Set(
-			context.message.content
-				.filter((c) => c.type === "toolCall" && c.name !== undefined && (
-					(QUESTION_TOOLS as readonly string[]).includes(c.name) ||
-					(kind === "practice" && isPracticePoseTool(c.name))
-				))
-				.map((c) => c.id!),
-		);
-		if (called.size === 0) return false;
-		// Stop only when every question/problem pose resolved cleanly.
-		for (const result of context.toolResults) {
-			if (called.has(result.toolCallId) && result.isError) return false;
+		const questionCalled = new Set<string>();
+		const probeDoneCalled = new Set<string>();
+		for (const c of context.message.content) {
+			if (c.type !== "toolCall" || c.name === undefined || c.id === undefined) continue;
+			if ((QUESTION_TOOLS as readonly string[]).includes(c.name) || (kind === "practice" && isPracticePoseTool(c.name))) {
+				questionCalled.add(c.id);
+			} else if (kind === "prober" && c.name === "probe_done") {
+				probeDoneCalled.add(c.id);
+			}
 		}
-		return true;
+		if (questionCalled.size === 0 && probeDoneCalled.size === 0) return false;
+		const resultsById = new Map(context.toolResults.map((result) => [result.toolCallId, result]));
+		const allQuestionsClean = questionCalled.size > 0 && [...questionCalled].every((id) => {
+			const result = resultsById.get(id);
+			return result !== undefined && !result.isError;
+		});
+		const anyProbeDoneClean = [...probeDoneCalled].some((id) => {
+			const result = resultsById.get(id);
+			return result !== undefined && !result.isError && (result.details as { ok?: unknown } | undefined)?.ok !== false;
+		});
+		return allQuestionsClean || anyProbeDoneClean;
 	};
 }
 

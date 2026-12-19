@@ -154,10 +154,13 @@ test("allowed generation settings are forwarded without host sampling defaults; 
 	const f = fixture(t);
 	const options: PluginInferenceOptions = { temperature: 0.7, maxTokens: 128, cacheRetention: "none", reasoning: "medium", thinkingBudgets: { medium: 64 }, toolChoice: "none", timeoutMs: 1000, maxRetries: 0, maxRetryDelayMs: 0, metadata: { request: "plugin-task" } };
 	await f.adapter.inference.complete({ ...request(), options });
-	assert.deepEqual({ ...f.calls[0]?.options, signal: undefined }, { ...options, signal: undefined });
+	assert.match(String(f.calls[0]?.options.sessionId), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+	assert.deepEqual({ ...f.calls[0]?.options, signal: undefined, sessionId: undefined }, { ...options, signal: undefined, sessionId: undefined });
 	await f.adapter.inference.complete(request());
 	assert.equal(f.calls[1]?.options.temperature, undefined);
 	assert.equal(f.calls[1]?.options.maxTokens, undefined);
+	assert.match(String(f.calls[1]?.options.sessionId), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+	assert.notEqual(f.calls[1]?.options.sessionId, f.calls[0]?.options.sessionId);
 });
 
 test("ChatGPT/native subscription admission gates denied usage and preserves background policy with no fallback", async (t) => {

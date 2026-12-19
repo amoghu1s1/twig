@@ -31,6 +31,7 @@ import {
 	failedOutputCallIds,
 	isPracticePoseTool,
 	newMessageId,
+	pluginQuestionCallsOf,
 	PRACTICE_CONCLUDE_TOOL,
 	questionCallsOf,
 	SEND_TO_USER_TOOL,
@@ -281,8 +282,35 @@ function projectSideChatLesson(messages: readonly LhMessage[], markAssessment = 
 		}
 	}
 	const openQuestions = new Set(questionCallsOf(messages).filter((c) => c.status === "answerable").map((c) => c.toolCallId));
+	const openPluginQuestions = new Map(
+		pluginQuestionCallsOf(messages)
+			.filter((c) => c.status === "answerable" && c.snapshot)
+			.map((c) => [c.occurrence.toolCallId, c.snapshot!] as const),
+	);
 	const activeProblem = activeProblemOf(messages)?.toolCallId ?? null;
 	const failedOutputs = failedOutputCallIds(messages);
+
+	// Retain open assessments that predate the active compaction cut without
+	// exposing the private compaction summary or answer key.
+	for (let index = 0; index < start; index++) {
+		const m = messages[index]!;
+		if (m.role === "assistant") {
+			for (const block of (m as AssistantMessage).content) {
+				if (block.type !== "toolCall") continue;
+				if (openQuestions.has(block.id)) {
+					const open = openQuestionMarkdown(block.name, block.arguments);
+					if (open) blocks.push({ index, text: open, assessment: markAssessment });
+				} else if (openPluginQuestions.has(block.id)) {
+					const snap = openPluginQuestions.get(block.id)!;
+					const open = openQuestionMarkdown(block.name, { question: snap.input.question });
+					if (open) blocks.push({ index, text: open, assessment: markAssessment });
+				}
+			}
+		} else if (m.role === "toolResult" && !m.isError && m.toolCallId === activeProblem && isPracticePoseTool(m.toolName)) {
+			const md = problemMarkdown(calls.get(m.toolCallId)?.args, true);
+			if (md) blocks.push({ index, text: md, assessment: markAssessment });
+		}
+	}
 
 	for (let index = start; index < messages.length; index++) {
 		const m = messages[index]!;
@@ -294,6 +322,10 @@ function projectSideChatLesson(messages: readonly LhMessage[], markAssessment = 
 			for (const block of assistant.content) {
 				if (block.type === "toolCall" && openQuestions.has(block.id)) {
 					const open = openQuestionMarkdown(block.name, block.arguments);
+					if (open) blocks.push({ index, text: open, assessment: markAssessment });
+				} else if (block.type === "toolCall" && openPluginQuestions.has(block.id)) {
+					const snap = openPluginQuestions.get(block.id)!;
+					const open = openQuestionMarkdown(block.name, { question: snap.input.question });
 					if (open) blocks.push({ index, text: open, assessment: markAssessment });
 				}
 			}
