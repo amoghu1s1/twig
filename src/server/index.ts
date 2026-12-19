@@ -8,6 +8,7 @@ export * from "./chat-handler.ts";
 export { TidyBusyError, type TidyStatus, type TidyResolveResult } from "./graph-tidy.ts";
 export * from "./events-stream.ts";
 export * from "./chats.ts";
+export { projectNativePoseMessages } from "./antigravity-pose.ts";
 export * from "./attachments.ts";
 export * from "./graph.ts";
 export * from "./source-organization.ts";

@@ -1,4 +1,4 @@
-import { compactionInFlight, deleteChatSession, getChat, isTurnRunning, sessionCoverage, sessionCost, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, type QuestionTypeResolver, getPluginHost, pluginProblemAvailabilityOf, type ProblemTypeResolver } from "@/src/server";
+import { compactionInFlight, deleteChatSession, getChat, isTurnRunning, sessionCoverage, sessionCost, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, type QuestionTypeResolver, getPluginHost, pluginProblemAvailabilityOf, type ProblemTypeResolver, projectNativePoseMessages, sideChats } from "@/src/server";
 import { pendingPluginQuestionOf, activeProblemOf, subscribe } from "@/src/core";
 
 /** `?fields=turns` (stats bar): the record's usage log + read-time pricing,
@@ -59,7 +59,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 		// only read the in-memory packages map — they never touch the record.
 		let questionResolver: QuestionTypeResolver | undefined;
 		let problemResolver: ProblemTypeResolver | undefined;
-		const needsResolvers = pendingPluginQuestionOf(chat.messages) !== undefined || activeProblemOf(chat.messages)?.pluginProblem !== undefined;
+		const initialProjected = projectNativePoseMessages(chat);
+		const needsResolvers = pendingPluginQuestionOf(initialProjected) !== undefined || activeProblemOf(initialProjected)?.pluginProblem !== undefined;
 		if (needsResolvers) {
 			try {
 				const host = await getPluginHost();
@@ -89,12 +90,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 		// (core/view.ts projectView). turnInFlight lets a returning client
 		// re-attach to a running turn; coverage is the chat view's ring meter.
 		// Snapshot bytes have a session-scoped endpoint; do not resend the whole image pool on every poll.
-		const { imageSnapshots: _imageSnapshots, ...record } = chat;
+		const { imageSnapshots: _imageSnapshots, antigravityResume: _nativeSession, ...record } = chat;
+		const projected = { ...record, messages: projectNativePoseMessages(chat), ...(record.sideChats ? { sideChats: sideChats.projectThreads(chat) } : {}) };
 		return Response.json({
-			...record,
-			messages: chat.messages,
-			pluginQuestionAvailability: pluginQuestionAvailabilityOf(chat, questionResolver),
-			pluginProblemAvailability: pluginProblemAvailabilityOf(chat, problemResolver),
+			...projected,
+			pluginQuestionAvailability: pluginQuestionAvailabilityOf(projected, questionResolver),
+			pluginProblemAvailability: pluginProblemAvailabilityOf(projected, problemResolver),
 			pricing: sessionCost(chat),
 			turnInFlight: isTurnRunning(id),
 			// Also reaches idle views that missed the failing turn's stream.

@@ -262,15 +262,15 @@ function problemMarkdown(args: Record<string, unknown> | undefined, open: boolea
  * thinking, answered/open questions and practice problems render; other
  * tool traffic and scaffolding markers do not.
  */
-export function sideChatLessonDocument(messages: readonly LhMessage[]): string {
-	const blocks: string[] = [];
+function projectSideChatLesson(messages: readonly LhMessage[], markAssessment = false) {
+	const blocks: Array<{ index: number; text: string; assessment?: boolean }> = [];
 	let start = 0;
 	const marker = activeCompactionOf(messages);
 	if (marker) {
 		const kept = keptIndexFor(messages, marker);
 		if (kept >= 0) {
 			start = kept;
-			blocks.push(`### Summary of the earlier part of the session\n\n${marker.content}`);
+			blocks.push({ index: -1, text: `### Summary of the earlier part of the session\n\n${marker.content}` });
 		}
 	}
 	const calls = new Map<string, { name: string; args: Record<string, unknown> | undefined }>();
@@ -284,16 +284,17 @@ export function sideChatLessonDocument(messages: readonly LhMessage[]): string {
 	const activeProblem = activeProblemOf(messages)?.toolCallId ?? null;
 	const failedOutputs = failedOutputCallIds(messages);
 
-	for (const m of messages.slice(start)) {
+	for (let index = start; index < messages.length; index++) {
+		const m = messages[index]!;
 		if (m.role === "user") {
-			for (const text of userFacingTextOf(m.content)) blocks.push(`### Learner\n\n${text.trim()}`);
+			for (const text of userFacingTextOf(m.content)) blocks.push({ index, text: `### Learner\n\n${text.trim()}` });
 		} else if (m.role === "assistant") {
 			const assistant = m as AssistantMessage;
-			for (const text of userFacingTextOf(assistant.content, failedOutputs)) blocks.push(`### Teacher\n\n${text.trim()}`);
+			for (const text of userFacingTextOf(assistant.content, failedOutputs)) blocks.push({ index, text: `### Teacher\n\n${text.trim()}` });
 			for (const block of assistant.content) {
 				if (block.type === "toolCall" && openQuestions.has(block.id)) {
 					const open = openQuestionMarkdown(block.name, block.arguments);
-					if (open) blocks.push(open);
+					if (open) blocks.push({ index, text: open, assessment: markAssessment });
 				}
 			}
 		} else if (m.role === "toolResult") {
@@ -301,24 +302,39 @@ export function sideChatLessonDocument(messages: readonly LhMessage[]): string {
 			if (result.isError) continue;
 			if ((QUESTION_TOOLS as readonly string[]).includes(result.toolName)) {
 				const md = answeredQuestionMarkdown(result, calls.get(result.toolCallId)?.args);
-				if (md) blocks.push(md);
+				if (md) blocks.push({ index, text: md });
 			} else if (isPracticePoseTool(result.toolName)) {
-				const md = problemMarkdown(calls.get(result.toolCallId)?.args, result.toolCallId === activeProblem);
-				if (md) blocks.push(md);
+				const active = result.toolCallId === activeProblem;
+				const md = problemMarkdown(calls.get(result.toolCallId)?.args, active);
+				if (md) blocks.push({ index, text: md, assessment: markAssessment && active });
 			} else if (result.toolName === PRACTICE_CONCLUDE_TOOL) {
 				// Concluded: the shared engine reveals the committed solution.
 				const md = messageMarkdown(m, m.id, false, { messages, calls, failedOutputCalls: failedOutputs });
-				if (md) blocks.push(md);
+				if (md) blocks.push({ index, text: md });
 			}
 		} else if (m.role === "custom") {
 			const marker = m as LhMarkerMessage;
 			if (marker.customType === "practice-thinking") {
 				const text = (marker.details as { text?: unknown } | null)?.text;
-				if (typeof text === "string" && text.trim()) blocks.push(`### Learner (thinking on the problem)\n\n${text.trim()}`);
+				if (typeof text === "string" && text.trim()) blocks.push({ index, text: `### Learner (thinking on the problem)\n\n${text.trim()}` });
 			}
 		}
 	}
-	return blocks.join("\n\n");
+	return { start, blocks };
+}
+
+export function sideChatLessonDocument(messages: readonly LhMessage[]): string {
+	return projectSideChatLesson(messages).blocks.map((block) => block.text).join("\n\n");
+}
+
+/** Separate just the safe live assessment state from evictable archived prose. */
+export function sideChatLessonHandoff(messages: readonly LhMessage[]) {
+	const { start, blocks } = projectSideChatLesson(messages, true);
+	return {
+		start,
+		assessment: blocks.filter((block) => block.assessment).map((block) => block.text).join("\n\n"),
+		archive: blocks.flatMap((block) => !block.assessment && block.index >= start ? [{ index: block.index, text: block.text }] : []),
+	};
 }
 
 // ─── the model turns ─────────────────────────────────────────────────────────
@@ -334,6 +350,19 @@ function quoteBlocks(quotes: readonly string[] | undefined): string {
 	return (quotes ?? []).map((q) => `<quote>\n${q}\n</quote>`).join("\n\n");
 }
 
+export function sideQuestionText(message: SideChatMessage): string {
+	const quotes = quoteBlocks(message.quotes);
+	return [quotes ? `The learner highlighted:\n\n${quotes}` : "", `Side question: ${message.text}`].filter(Boolean).join("\n\n");
+}
+
+export function sideAnchorContext(thread: SideChatThread): string {
+	return `The learner opened this side question on the following passage of the lesson:\n\n<passage>\n${thread.anchor.blockText}\n</passage>`;
+}
+
+export function sideInitialContext(thread: SideChatThread, lessonDocument: string): string {
+	return [`<lesson>\n${lessonDocument || "(The session has no teaching content yet.)"}\n</lesson>`, sideAnchorContext(thread)].join("\n\n");
+}
+
 /**
  * The full turn list for answering the thread's LAST (unanswered) user
  * message. The lesson document and the anchor passage ride the first
@@ -345,15 +374,8 @@ export function sideChatModelTurns(thread: SideChatThread, lessonDocument: strin
 	thread.messages.forEach((message, i) => {
 		if (message.role === "user") {
 			const parts: string[] = [];
-			if (i === 0) {
-				parts.push(
-					`<lesson>\n${lessonDocument || "(The session has no teaching content yet.)"}\n</lesson>`,
-					`The learner opened this side question on the following passage of the lesson:\n\n<passage>\n${thread.anchor.blockText}\n</passage>`,
-				);
-			}
-			const quotes = quoteBlocks(message.quotes);
-			if (quotes) parts.push(`The learner highlighted:\n\n${quotes}`);
-			parts.push(`Side question: ${message.text}`);
+			if (i === 0) parts.push(sideInitialContext(thread, lessonDocument));
+			parts.push(sideQuestionText(message));
 			turns.push({ role: "user", text: parts.join("\n\n") });
 		} else {
 			const notes: string[] = [];

@@ -2,14 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ANTIGRAVITY_MINIMUM_VERSION, type AntigravityStatus, type UserSettings } from "@/src/core";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
+import { checkAntigravityStatus } from "@/components/model-catalog";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "./controls";
 
 export function antigravityStatusLabel(status: AntigravityStatus | null): string {
 	switch (status?.state) {
 		case "not-found": return "Not found";
-		case "ready": return `Version ${status.version} · ${status.modelCount} ${status.modelCount === 1 ? "model" : "models"}`;
-		case "not-signed-in": return `Version ${status.version} · sign in via terminal`;
+		case "meets-minimum": return `Version ${status.version} · ${status.modelCount === undefined ? "meets minimum" : `${status.modelCount} ${status.modelCount === 1 ? "model" : "models"} discovered`}`;
 		case "update-required": return `Version ${status.version} · update required`;
 		default: return "Version could not be checked";
 	}
@@ -77,49 +77,31 @@ export function AntigravityInstallationStatus() {
 		}
 	};
 
-	const refresh = useCallback(async (notifyCatalog = false) => {
+	const refresh = useCallback(async (explicit = false) => {
 		if (!enabled) return;
 		request.current?.abort();
 		const controller = new AbortController();
 		request.current = controller;
 		setBusy(true);
 		try {
-			const response = await fetch("/api/antigravity", {
-				cache: "no-store",
-				signal: controller.signal,
-				headers: { "x-learnharness-antigravity": "1" },
-			});
-			if (!response.ok) throw new Error("status unavailable");
-			const value = await response.json() as AntigravityStatus;
-			if (
-				!["not-found", "ready", "not-signed-in", "update-required", "version-unchecked"].includes(value.state)
-				|| value.minimumVersion !== ANTIGRAVITY_MINIMUM_VERSION
-				|| typeof value.modelCount !== "number"
-				|| (value.version !== null && (typeof value.version !== "string" || !/^\d+\.\d+\.\d+$/.test(value.version)))
-			) {
-				throw new Error("invalid status");
-			}
-			if (!controller.signal.aborted) {
-				setStatus(value);
-				if (notifyCatalog) notifySettingsSaved("antigravity");
-			}
+			const value = await checkAntigravityStatus(explicit);
+			if (!controller.signal.aborted) setStatus(value);
 		} catch {
 			if (!controller.signal.aborted) setStatus(null);
 		} finally {
 			if (!controller.signal.aborted) setBusy(false);
 		}
 	}, [enabled]);
-
 	useEffect(() => {
-		if (enabled) void refresh(false);
+		if (enabled) void refresh();
 		else { request.current?.abort(); setStatus(null); setBusy(false); }
 		return () => request.current?.abort();
 	}, [enabled, refresh]);
 
 	return <div className="space-y-2" data-testid="antigravity-installation">
 		<div className="flex items-center gap-3">
-			<span className="font-prose text-(length:--lh-prose-size) text-foreground">Antigravity</span>
-			<Toggle label="Antigravity" checked={enabled} disabled={!loaded || saving} onChange={(next) => void save(next)} />
+			<span className="font-prose text-(length:--lh-prose-size) text-foreground">Antigravity (ACP)</span>
+			<Toggle label="Antigravity (ACP)" checked={enabled} disabled={!loaded || saving} onChange={(next) => void save(next)} />
 		</div>
 		{error && <p role="alert" className="text-xs text-error">{error}</p>}
 		{enabled && <>
@@ -127,9 +109,10 @@ export function AntigravityInstallationStatus() {
 				<span role="status" className="text-xs text-muted-foreground">{busy ? "Checking…" : antigravityStatusLabel(status)}</span>
 				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh(true)} data-testid="antigravity-check-again">Check again</Button>
 			</div>
-			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Install and authenticate the Antigravity CLI (<code className="font-mono">agy</code>) in your terminal, then select an Antigravity model here.</strong> Twig starts <code className="font-mono">agy acp</code> when needed—no background process required.</p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Models are discovered dynamically from your signed-in account. Antigravity controls billing. Requires v{ANTIGRAVITY_MINIMUM_VERSION}+. <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Setup ↗</a></p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Verify AI claims independently—they may be inaccurate, incomplete, misleading, or outdated.</p>
+			{!busy && status?.catalogError && <p role="alert" className="text-xs text-error">{status.catalogError}</p>}
+			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Install and sign in to Antigravity CLI (agy) in your terminal, then select a model in Models.</strong> Twig starts it on demand; no background process required.</p>
+			<p className="text-xs leading-relaxed text-muted-foreground">Checks version and discovers models without inference—not a guarantee of quota or successful inference. Antigravity controls billing. Requires v{ANTIGRAVITY_MINIMUM_VERSION}+. <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Setup ↗</a></p>
+			<p className="text-xs leading-relaxed text-muted-foreground">Antigravity uses its native tool permissions. Actions already allowed by the CLI may not request Twig approval.</p>
 		</>}
 	</div>;
 }

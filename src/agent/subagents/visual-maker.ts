@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
+import type { AgentEvent, AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
+import { createAppAgent } from "../app-agent.ts";
 import type { AssistantMessage, Message, Tool, ToolResultMessage, Usage } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai";
 import { processImage, type ProcessImageResult } from "../image-processing/index.ts";
 import { Type } from "typebox";
-import { piEngineFor, type PiEngine, type ThinkingLevel } from "../models.ts";
+import { APP_IDENTITY, piEngineFor, type PiEngine, type ThinkingLevel } from "../models.ts";
+import { ANTIGRAVITY_PROVIDER } from "../antigravity/constants.ts";
+import { closeLiveAcpSession, commitLiveAcpSession, type RunAcpBinary } from "../antigravity/acp-agent.ts";
 import { providerEventObserver, type ProviderEventObserver } from "../provider-events.ts";
 import { backgroundCaptureStream, createBackgroundCapture, type BackgroundCapture } from "../background-capture.ts";
-import { workerRequestStream } from "../worker-request-admission.ts";
+import { acquireNativeWorkerRequest, createWorkerRequestScope } from "../worker-request-admission.ts";
 import type { VisualResult } from "../../core/contracts.ts";
 import type { LearnerImage } from "../tools/learner-image.ts";
 import { embedLearnerImage, LEARNER_IMAGE_HREF } from "../../core/learner-image-svg.ts";
@@ -66,6 +70,8 @@ export interface VisualMakerOptions {
 	onUsage?: (usage: Usage) => void;
 	/** Debug: raw provider-event recording key (LH_PROVIDER_EVENTS=1). */
 	chatId?: string;
+	/** Test seam for Antigravity ACP visual-maker runs. */
+	runAcp?: RunAcpBinary;
 }
 
 const INSTRUCTIONS = `You are a visual maker — a diagram author + renderer for precise, spatial figures. You
@@ -179,7 +185,8 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	const reasoning = engine.level;
 	const sessionId = randomUUID();
 	const capture = createBackgroundCapture({ role: "visualMaker", runId: sessionId, sourceId: opts.chatId });
-	const streamEngine = { ...engine, streamFn: backgroundCaptureStream(workerRequestStream(engine.streamFn), capture) };
+	const requests = createWorkerRequestScope(engine.streamFn, opts.abortSignal);
+	const streamEngine = { ...engine, streamFn: backgroundCaptureStream(requests.streamFn, capture) };
 	const learnerImage = input.image;
 	const systemPrompt = learnerImage ? `${INSTRUCTIONS}\n\n${IMAGE_INSTRUCTIONS}` : INSTRUCTIONS;
 	const prompt = [
@@ -228,7 +235,169 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	let finalText = "";
 	let captureError: unknown;
 
+	type Preview = Extract<ProcessImageResult, { ok: true }>;
+	type ToolOutcome = { kind: "text"; text: string } | { kind: "render"; image: Preview };
+	const textResult = (text: string): ToolOutcome => ({ kind: "text", text });
+	const previewBlocks = (text: string, image: Preview) => [
+		{ type: "text" as const, text: [text, ...image.hints].join("\n") },
+		{ type: "image" as const, data: image.data, mimeType: image.mimeType },
+	];
+	const executeTool = async (name: string, args: Record<string, unknown>): Promise<ToolOutcome> => {
+		if (name === "write_svg") {
+			const svg = args.svg;
+			if (typeof svg !== "string" || !svg.includes("<svg")) return textResult("ERROR: expected a complete <svg>…</svg> document in the `svg` field.");
+			const problem = placementProblem(svg);
+			if (problem) return textResult(`ERROR: ${problem}.`);
+			currentSvg = svg;
+			opts.onActivity?.(`write_svg: ${(svg.length / 1024).toFixed(1)} KB`);
+			return textResult(`Saved (${svg.length} bytes). Call render_svg to look at it.`);
+		}
+		if (name === "edit_svg") {
+			if (!currentSvg) return textResult("ERROR: nothing to edit — call write_svg first.");
+			if (typeof args.old_text !== "string" || typeof args.new_text !== "string" || !args.old_text) return textResult("ERROR: expected old_text (non-empty) and new_text strings.");
+			const occurrences = currentSvg.split(args.old_text).length - 1;
+			if (occurrences === 0) return textResult(`ERROR: old_text not found. Closest line for reference:\n${snippetAround(currentSvg, args.old_text)}`);
+			if (occurrences > 1) return textResult(`ERROR: old_text appears ${occurrences} times — it must match EXACTLY ONCE. Include more surrounding context to make it unique.`);
+			const edited = currentSvg.replace(args.old_text, args.new_text);
+			const problem = placementProblem(edited);
+			if (problem) return textResult(`ERROR: edit not applied — ${problem}.`);
+			currentSvg = edited;
+			opts.onActivity?.("edit_svg: applied");
+			return textResult("OK — replaced 1 occurrence. Call render_svg to look at the edited SVG.");
+		}
+		if (name === "render_svg") {
+			if (!currentSvg) return textResult("ERROR: nothing to render — call write_svg first.");
+			try {
+				const png = await render(currentSvg);
+				const image = await processImage(png, "image/png", { resizeOptions: engine.model.inputLimits?.images?.resize });
+				opts.abortSignal?.throwIfAborted();
+				if (!image.ok) throw new Error(image.message);
+				renderedSvg = currentSvg;
+				opts.onActivity?.("render_svg: inspecting render");
+				return { kind: "render", image };
+			} catch (err) {
+				const msg = err instanceof Error ? err.message : String(err);
+				opts.onActivity?.("render_svg: render error");
+				return textResult(`RENDER ERROR (the SVG may be malformed): ${msg}. Fix it with write_svg and render again.`);
+			}
+		}
+		return textResult(`ERROR: unknown tool "${name}". Use write_svg, edit_svg, or render_svg.`);
+	};
+
 	try {
+		if (engine.model.provider === ANTIGRAVITY_PROVIDER) {
+			opts.abortSignal?.throwIfAborted();
+			const acpSessionKey = `visual-maker:${sessionId}`;
+			const labels = { write_svg: "Write SVG", edit_svg: "Edit SVG", render_svg: "Render SVG" };
+			const agentTools: AgentTool<any, any>[] = Object.entries(labels).map(([name, label]) => ({
+				...tools[name]!, label,
+				execute: async (_id, args: Record<string, unknown>) => {
+					const outcome = await executeTool(name, args ?? {});
+					opts.abortSignal?.throwIfAborted();
+					if (outcome.kind === "text") return { content: [{ type: "text", text: outcome.text }], details: null, isError: outcome.text.startsWith("ERROR:") || outcome.text.startsWith("RENDER ERROR") };
+					return { content: previewBlocks(LOOK_MESSAGE, outcome.image), details: null };
+				},
+			}));
+			let turns = 0;
+			const agent = createAppAgent({
+				identity: APP_IDENTITY,
+				sessionId,
+				initialState: {
+					systemPrompt,
+					model: engine.model,
+					thinkingLevel: reasoning,
+					tools: agentTools,
+					messages: messages as AgentMessage[],
+				},
+				streamFn: streamEngine.streamFn,
+				...(opts.chatId ? { onProviderStreamEvent: providerEventObserver(opts.chatId, "job:visualMaker") } : {}),
+				prepareRequest: (request) => {
+					opts.abortSignal?.throwIfAborted();
+					capture?.begin(request.model, request.context, request.thinkingLevel);
+				},
+				finishTurn: () => {
+					turns++;
+					if (turns >= maxIterations) return { action: "end" };
+				},
+			}, {
+				chatId: acpSessionKey,
+				acquireRequest: acquireNativeWorkerRequest,
+				onUsage: (usage) => opts.onUsage?.(usage),
+				runAcp: opts.runAcp,
+			});
+			const onAbort = () => agent.abort();
+			opts.abortSignal?.addEventListener("abort", onAbort, { once: true });
+			let errorMessage: string | undefined;
+			let aborted = false;
+			agent.subscribe((event: AgentEvent) => {
+				if (event.type !== "message_end") return;
+				const role = (event.message as { role?: string }).role;
+				if (role === "assistant") {
+					const m = event.message as AssistantMessage;
+					capture?.reply(m);
+					if (m.stopReason === "aborted") aborted = true;
+					else if (m.stopReason === "error") errorMessage = m.errorMessage ?? "the model call failed";
+				} else if (role === "toolResult") {
+					capture?.toolResult(event.message as ToolResultMessage);
+				}
+			});
+			try {
+				await agent.continue();
+				if (aborted || opts.abortSignal?.aborted) {
+					const err = new Error("aborted");
+					err.name = "AbortError";
+					throw err;
+				}
+				if (errorMessage !== undefined) throw new Error(errorMessage);
+				const maxNudges = Math.max(0, maxIterations - 1);
+				for (let nudge = 0; currentSvg && renderedSvg !== currentSvg && nudge < maxNudges && turns < maxIterations; nudge++) {
+					if (!commitLiveAcpSession(acpSessionKey, agent.state.messages)) throw new Error("Antigravity visual maker's native continuation is not synchronized");
+					let png: Buffer;
+					try {
+						png = await render(currentSvg);
+					} catch (err) {
+						const msg = err instanceof Error ? err.message : String(err);
+						return { svg: "", notes: `FAILED: rendering the final SVG failed — ${msg}` };
+					}
+					const image = await processImage(png, "image/png", { resizeOptions: engine.model.inputLimits?.images?.resize });
+					opts.abortSignal?.throwIfAborted();
+					if (!image.ok) return { svg: "", notes: `FAILED: inspecting the final SVG failed — ${image.message}` };
+					opts.onActivity?.("render_svg: inspecting final render");
+					renderedSvg = currentSvg;
+					await agent.prompt({
+						role: "user",
+						content: [
+							{ type: "text", text: [UNLOOKED_FINISH_MESSAGE, ...image.hints].join("\n") },
+							{ type: "image", data: image.data, mimeType: image.mimeType },
+						],
+						timestamp: Date.now(),
+					});
+					if (aborted || opts.abortSignal?.aborted) {
+						const err = new Error("aborted");
+						err.name = "AbortError";
+						throw err;
+					}
+					if (errorMessage !== undefined) throw new Error(errorMessage);
+				}
+				const assistants = agent.state.messages.filter((m) => (m as { role?: string }).role === "assistant") as AssistantMessage[];
+				const last = assistants[assistants.length - 1];
+				finalText = last
+					? last.content
+						.filter((c): c is { type: "text"; text: string } => c.type === "text")
+						.map((c) => c.text)
+						.join("")
+						.trim()
+					: "";
+				if (currentSvg && renderedSvg !== currentSvg) {
+					return { svg: "", notes: `FAILED: iteration limit (${maxIterations}) reached without a verified SVG.` };
+				}
+				return finish(currentSvg, finalText, learnerImage);
+			} finally {
+				opts.abortSignal?.removeEventListener("abort", onAbort);
+				await closeLiveAcpSession(acpSessionKey);
+			}
+		}
+
 		for (let iteration = 0; iteration < maxIterations; iteration++) {
 			// One model call per iteration (streamSimple, no agent loop — this
 			// loop owns tool execution and the image-in-the-loop injection).
@@ -384,6 +553,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 		const msg = err instanceof Error ? err.message : String(err);
 		return { svg: "", notes: `FAILED: the maker crashed — ${msg}` };
 	} finally {
+		requests.close();
 		capture?.finish(captureError);
 	}
 

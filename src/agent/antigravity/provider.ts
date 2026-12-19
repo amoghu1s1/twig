@@ -1,14 +1,8 @@
-import { createProvider, type Api, type Provider, type SimpleStreamOptions, type StreamFunction } from "@earendil-works/pi-ai";
-import { ANTIGRAVITY_LABEL } from "../../core/contracts/antigravity.ts";
-import { ANTIGRAVITY_PROVIDER } from "./constants.ts";
+import type { Api, SimpleStreamOptions, StreamFunction } from "@earendil-works/pi-ai";
+import { lazyStream } from "@earendil-works/pi-ai/api/lazy";
 
-export function createAntigravityProvider(streamSimple: StreamFunction<Api, SimpleStreamOptions>): Provider {
-	return createProvider({
-		id: ANTIGRAVITY_PROVIDER,
-		name: ANTIGRAVITY_LABEL,
-		auth: { apiKey: { name: "Antigravity CLI", resolve: async () => ({ auth: {}, source: "agy CLI" }) } },
-		// Models are discovered dynamically from `agy acp` via catalog.ts (like ChatGPT/subscriptions).
-		models: [],
-		api: { stream: streamSimple, streamSimple },
-	});
-}
+/** Managed ACP tasks own the complete native agent loop. Any accidental
+ * use as an ordinary Pi stream fails without starting the external CLI. */
+export const rejectAntigravityStream: StreamFunction<Api, SimpleStreamOptions> = (model, _context, options) => lazyStream(model, async () => {
+	throw new Error("Antigravity is available only through managed native ACP tasks, not raw model inference.");
+}, undefined, options?.signal);

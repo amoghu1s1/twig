@@ -20,8 +20,7 @@ import { chatGPTStream } from "./chatgpt-stream.ts";
 import type { ChatGPTDispatchLifecycle } from "./chatgpt-request-cycle.ts";
 import { antigravityModel } from "./antigravity/catalog.ts";
 import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
-import { createAntigravityProvider } from "./antigravity/provider.ts";
-import { streamAntigravity } from "./antigravity/stream.ts";
+import { rejectAntigravityStream } from "./antigravity/provider.ts";
 import { createClaudeCodeProvider } from "./claude-code/provider.ts";
 import { streamClaudeCode } from "./claude-code/stream.ts";
 import { nativeSubscriptionId, nativeSubscriptionModel } from "./subscription-bridge.ts";
@@ -96,7 +95,6 @@ export function piModels() {
 				: provider);
 		}
 		collection.setProvider(createClaudeCodeProvider(streamClaudeCode));
-		collection.setProvider(createAntigravityProvider(streamAntigravity));
 	}
 	providerSource?.sync(collection);
 	return collection;
@@ -121,7 +119,7 @@ export interface ResolvedModelSpec {
 /** The first entry of the baked default order the model supports (owner,
  *  2026-09-22). A non-reasoning model reports exactly ["off"], so the
  *  order walk lands there naturally. */
-function defaultThinkingLevel(model: Model<Api>): ThinkingLevel {
+export function defaultThinkingLevel(model: Model<Api>): ThinkingLevel {
 	const supported = getSupportedThinkingLevels(model);
 	for (const level of DEFAULT_THINKING_ORDER) {
 		if (supported.includes(level)) return level;
@@ -159,6 +157,9 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
 	const level = thinkingPreference
 		? clampThinkingLevel(model, thinkingPreference)
 		: defaultThinkingLevel(model);
+	// ACP is an independent managed agent, not a Pi API transport. Keep model
+	// metadata for the app's configuration and refuse accidental raw calls.
+	if (model.provider === ANTIGRAVITY_PROVIDER) return { model, level, streamFn: rejectAntigravityStream };
 	// A lesson's agent loop can stay alive through many tool calls. Remember
 	// only that this is a custom route, never its configuration for that run.
 	return {

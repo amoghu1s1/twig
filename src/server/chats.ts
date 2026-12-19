@@ -12,6 +12,8 @@ import { isTurnRunning } from "./turn-liveness.ts";
 import { clearTurnFailure } from "./turn-runs.ts";
 import { discardChatDeliveries } from "./jobs.ts";
 import { sideChats } from "./side-chat.ts";
+import { closeLiveAcpSession } from "../agent/antigravity/acp-agent.ts";
+import { projectNativePoseMessages } from "./antigravity-pose.ts";
 
 /**
  * Server-side chat entries for the transport layer (app/api/chats*,
@@ -25,7 +27,8 @@ import { sideChats } from "./side-chat.ts";
  * argument.
  */
 
-export const { createChat, getChat, listChats } = stores.chatStore;
+export const { createChat, getChat } = stores.chatStore;
+export const listChats = () => stores.chatStore.listChats(record => projectNativePoseMessages(record));
 export { titleFromPrompt };
 
 /** Update Practice v2 dials on a practice chat and announce record-changed. */
@@ -245,6 +248,9 @@ function finishChatRecordDeletion(chatId: string): number {
 	const jobsRemoved = stores.jobStore.deleteJobsForChat(chatId);
 	const blobs = (stores.chatStore.getChat(chatId)?.attachments ?? []).map((a) => a.file);
 	if (stores.chatStore.deleteChat(chatId)) {
+		// Retire only our local runtime/cache. The native CLI history belongs
+		// to the user's account and is never deleted with a Twig chat.
+		void closeLiveAcpSession(chatId);
 		discardChatDeliveries(chatId);
 		clearTurnFailure(chatId);
 		sideChats.stopAll(chatId); // a running side answer has nowhere left to land

@@ -19,14 +19,15 @@ export function isAntigravitySideContinuationUnavailable(error: string | undefin
 	return error === ANTIGRAVITY_SIDE_UNSYNCHRONIZED || error === ANTIGRAVITY_SIDE_METADATA_UNAVAILABLE;
 }
 
-/** Installation/version and ACP model-catalog probe status. */
+/** Installation/version and optional metadata discovery. Never a quota,
+ * billing, or successful-inference verdict. */
 export interface AntigravityStatus {
-	state: "not-found" | "update-required" | "version-unchecked" | "not-signed-in" | "ready";
+	state: "not-found" | "meets-minimum" | "update-required" | "version-unchecked";
 	version: string | null;
 	minimumVersion: string;
-	modelCount: number;
+	modelCount?: number;
+	catalogError?: string;
 }
 
-// 1.5.18 is the verified baseline supporting `agy acp --stdio --include-default-customizations=false`,
-// loopback HTTP MCP servers, and `_meta.antigravity.systemPrompt.append`.
-export const ANTIGRAVITY_MINIMUM_VERSION = "1.5.18";
+// Minimum supported native default-agent ACP build with HTTP MCP and native resume.
+export const ANTIGRAVITY_MINIMUM_VERSION = "1.5.28";

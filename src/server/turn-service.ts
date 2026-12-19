@@ -23,7 +23,7 @@ import { QUESTION_TOOLS } from "../core/pending.ts";
 import { planBlocksFor } from "../core/plan-blocks.ts";
 import { coverageOf } from "../core/coverage.ts";
 import { foldWarrantLedger } from "../core/warrant.ts";
-import type { ChatStore, GraphStore } from "../core/ports.ts";
+import type { ChatStore, ChatWriteOptions, GraphStore } from "../core/ports.ts";
 import type { TurnUsage } from "../core/contracts.ts";
 import type { ExtractionPipeline } from "../agent/subagents/extraction.ts";
 import { ModelsNotConfiguredError, ProviderKeyMissingError } from "../core/settings.ts";
@@ -73,6 +73,7 @@ export function persistTurn(
 	turnMessages: readonly AgentMessage[],
 	isAborted: boolean,
 	usage?: TurnUsage | ((stamped: LhMessage[]) => TurnUsage | undefined),
+	options?: ChatWriteOptions,
 ): LhMessage[] {
 	try {
 		const record = chatStore.getChat(chatId);
@@ -98,14 +99,14 @@ export function persistTurn(
 		const resolvedUsage = typeof usage === "function" ? usage(stamped) : usage;
 		const allMessages = [...record.messages, ...stamped, ...blocks];
 		if (typeof chatStore.saveMessagesWithUsage === "function") {
-			chatStore.saveMessagesWithUsage(chatId, allMessages, resolvedUsage);
+			chatStore.saveMessagesWithUsage(chatId, allMessages, resolvedUsage, options);
 		} else if (resolvedUsage) {
 			// A store double predating the single-write seam: keep the turn
 			// durable with the old two-write sequence rather than failing it.
-			chatStore.saveMessages(chatId, allMessages);
-			chatStore.appendTurnUsage(chatId, resolvedUsage);
+			chatStore.saveMessages(chatId, allMessages, options);
+			chatStore.appendTurnUsage(chatId, resolvedUsage, options);
 		} else {
-			chatStore.saveMessages(chatId, allMessages);
+			chatStore.saveMessages(chatId, allMessages, options);
 		}
 		return stamped;
 	} catch (err) {

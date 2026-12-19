@@ -1,23 +1,46 @@
 import { retryDrops } from "../core/input-events.ts";
 import { cliContextWindowOf, type LhMessage } from "../core/native-messages.ts";
-import { ANTIGRAVITY_API, ANTIGRAVITY_PROVIDER } from "../agent/antigravity/constants.ts";
 import { CLAUDE_CODE_API, CLAUDE_CODE_PROVIDER } from "../agent/claude-code/constants.ts";
+import { ANTIGRAVITY_API, ANTIGRAVITY_PROVIDER } from "../agent/antigravity/constants.ts";
+import { buildAcpPromptBlocks } from "../agent/antigravity/acp-agent.ts";
+import { asAgentMessages } from "../core/native-messages.ts";
+import { COMPACTION_RESERVE_TOKENS } from "../core/compaction.ts";
+
+export const ANTIGRAVITY_SIDE_CONTEXT_BUDGET_ERROR = "New side-chat exchanges cannot fit within the reported native Antigravity context budget. The tutor paused before sending them. Completed work and pending exchanges have been kept; Twig does not compact the native session.";
+
+/** The latest successful report must belong to the synchronized native prefix
+ * or this run's admitted native prompt. Neither cumulative usage, catalogue
+ * placeholders nor the host's compaction threshold measure native capacity.
+ * The trailing ACP payload is a heuristic (tool results may conservatively
+ * overlap the last report), never a reconstructed history. */
+export function nativeSideBudget(messages: readonly LhMessage[], modelId: string, synchronizedCount: number, nativePromptAdmitted: boolean): "fits" | "over" | "unknown" {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const message = messages[i]!;
+		if (message.role === "custom" && message.customType === "compaction") return "unknown";
+		if (message.role !== "assistant") continue;
+		if (i >= synchronizedCount && !nativePromptAdmitted) continue;
+		if (message.stopReason === "error" || message.stopReason === "aborted") return "unknown";
+		if (message.provider !== ANTIGRAVITY_PROVIDER || message.model !== modelId) return "unknown";
+		const used = message.cliContextUsed, window = message.cliContextWindow;
+		if (typeof used !== "number" || !Number.isSafeInteger(used) || used <= 0 || typeof window !== "number" || !Number.isSafeInteger(window) || window <= 0) return "unknown";
+		const delta = messages.slice(i + 1).filter(entry => entry.role !== "assistant");
+		const blocks = buildAcpPromptBlocks(asAgentMessages(delta));
+		const added = Math.ceil(blocks.reduce((sum, block) => sum + (block.type === "text" ? block.text.length : 4_800), 0) / 4);
+		return used + added <= Math.max(1, window - COMPACTION_RESERVE_TOKENS) ? "fits" : "over";
+	}
+	return "unknown";
+}
 
 export const SIDE_CONTEXT_BUDGET_ERROR = "New side-chat exchanges exceed the selected model's context budget. The tutor paused before sending this request. Completed work and all pending side exchanges have been kept. Retry to let normal compaction free older lesson history, or select a model with a larger context window.";
-
-function isCliProvider(provider: string): boolean {
-	return provider === CLAUDE_CODE_PROVIDER || provider === ANTIGRAVITY_PROVIDER;
-}
 
 /** The CLI catalog contains placeholders, not capacity. Use only the latest
  * genuine session report for the selected identity. A Retry may look through
  * recognizable local pre-dispatch failures, but never through a real response
  * without metadata or a compaction boundary. This does not change UI statistics. */
 export function sideContextWindow(messages: readonly LhMessage[], selected: { provider: string; id: string }, catalogWindow: number | undefined, retry: boolean): number | undefined {
-	if (!isCliProvider(selected.provider)) return catalogWindow;
+	if (selected.provider !== CLAUDE_CODE_PROVIDER && selected.provider !== ANTIGRAVITY_PROVIDER) return catalogWindow;
 	const report = cliContextWindowOf(retry ? messages.filter((message) => !isLocalSideBudgetFailure(message, selected.provider, selected.id)) : messages);
-	if (report?.model === `${selected.provider}:${selected.id}`) return report.tokens;
-	return selected.provider === ANTIGRAVITY_PROVIDER ? catalogWindow : undefined;
+	return report?.model === `${selected.provider}:${selected.id}` ? report.tokens : undefined;
 }
 
 /** Historical local failures have no new persisted discriminator. Require the

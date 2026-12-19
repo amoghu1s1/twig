@@ -28,6 +28,7 @@
  *   {"type":"error","error":"…"}  the run could not start/settle
  */
 
+import { createHash, randomUUID } from "node:crypto";
 import { emit } from "../core/events.ts";
 import type { ChatRecord, SideChatMessage, SideChatThread } from "../core/contracts.ts";
 import type { ChatStore } from "../core/ports.ts";
@@ -45,8 +46,12 @@ import { resolveConversationSpec } from "../core/settings-resolution.ts";
 import { modelsNotConfigured, providerKeyMissing as providerKeyMissingEnvelope } from "../core/settings.ts";
 import { piEngineForSpec, type PiEngine } from "../agent/models.ts";
 import { isSubscriptionProvider } from "../agent/subscription-connections.ts";
-import { composeSideChatInstructions, streamSideAnswer } from "../agent/side-chat.ts";
+import { ANTIGRAVITY_PROVIDER } from "../core/contracts/antigravity.ts";
+import { usageWasAdmitted } from "../agent/subscription-request-cycle.ts";
+import { composeSideChatInstructions, nativeSideLessonHandoff, sideNativeMessages, streamSideAnswer } from "../agent/side-chat.ts";
+import { closeLiveAcpSession, commitLiveAcpSession, verifyAcpResumePrefix, type RunAcpBinary } from "../agent/antigravity/acp-agent.ts";
 import { effectiveSettings, stores } from "./stores.ts";
+import { projectNativePoseMessages } from "./antigravity-pose.ts";
 import { providerKeyPresent } from "./keys.ts";
 import { refreshConnectionCatalog } from "./model-catalog.ts";
 
@@ -56,12 +61,19 @@ export type SideStreamEvent =
 	| { type: "done"; thread: SideChatThread }
 	| { type: "error"; error: string };
 
+type SideEngine = PiEngine & { sideUsageAdmitted?: () => boolean };
+type CachedSideEngine = SideEngine | "metadata-unavailable" | null;
+
 export interface SideChatDeps {
 	chatStore: ChatStore;
 	/** The session's engine through the turn gates, or the refusal response. */
-	engineFor: (record: ChatRecord) => Promise<PiEngine | Response>;
+	engineFor: (record: ChatRecord) => Promise<SideEngine | Response>;
+	/** Pure cached resolution for read projections; never probes a provider. */
+	cachedEngineFor?: (record: ChatRecord) => CachedSideEngine;
 	/** The side model's system prompt (composed fresh per ask). */
 	instructions: () => string;
+	/** Host-only offline transport fixture. */
+	runAcp?: RunAcpBinary;
 }
 
 interface SideRun {
@@ -78,6 +90,8 @@ interface SideRun {
 export interface SideChatService {
 	/** The record's threads plus the ids currently answering. Null = unknown chat. */
 	list(chatId: string): { threads: SideChatThread[]; answering: Record<string, string> } | null;
+	/** Project a record's threads with any in-process unsaved native settlement notices. */
+	projectThreads(record: ChatRecord): SideChatThread[];
 	/** Pure snapshot, including current streamed text, for the plugin host's
 	 *  main-request side-context boundary. */
 	snapshot(chatId: string): SideChatThread[];
@@ -96,23 +110,81 @@ export interface SideChatService {
 }
 
 const runKey = (chatId: string, threadId: string) => `${chatId}\u0000${threadId}`;
+const NATIVE_SIDE_SETTLEMENT_ERROR = "This Antigravity side answer is saved, but its native continuation is not synchronized.";
+const nativeSideOwner = (chatId: string, thread: SideChatThread) => JSON.stringify(["side-thread", chatId, thread.id, thread.createdAt, thread.anchor]);
+const sideSettlementOccurrence = (record: ChatRecord, thread: SideChatThread) => createHash("sha256")
+	.update(JSON.stringify([record.createdAt, nativeSideOwner(record.id, thread), thread.messages])).digest("hex");
+function withNativeSideSettlementError(thread: SideChatThread): SideChatThread {
+	return { ...thread, messages: [...thread.messages.slice(0, -1), { ...thread.messages.at(-1)!, error: NATIVE_SIDE_SETTLEMENT_ERROR }] };
+}
+
+function cachedNativeSideEngine(record: ChatRecord): CachedSideEngine {
+	const spec = resolveConversationSpec(record.settings, effectiveSettings().models.strong);
+	if (spec?.provider !== ANTIGRAVITY_PROVIDER) return null;
+	try { return piEngineForSpec(spec); }
+	catch { return "metadata-unavailable"; }
+}
 
 export function createSideChatService(deps: SideChatDeps): SideChatService {
 	const runs = new Map<string, SideRun>();
+	const unsavedSettlementErrors = new Map<string, Map<string, string>>();
+	const nativeNamespace = randomUUID();
 
 	function announce(chatId: string): void {
 		emit("side-chats-changed", { chatId });
 	}
 
-	function list(chatId: string) {
+	function read(chatId: string): ChatRecord | null {
 		const record = deps.chatStore.getChat(chatId);
+		if (!record) unsavedSettlementErrors.delete(chatId);
+		return record;
+	}
+
+	function clearSettlementError(chatId: string, threadId: string): void {
+		const failures = unsavedSettlementErrors.get(chatId);
+		if (failures?.delete(threadId) && !failures.size) unsavedSettlementErrors.delete(chatId);
+	}
+
+	function projectThreads(record: ChatRecord): SideChatThread[] {
+		const threads = record.sideChats ?? [];
+		const failures = unsavedSettlementErrors.get(record.id);
+		if (!failures) return threads;
+		const matched = new Set<string>();
+		const projected = threads.map((thread) => {
+			const occurrence = failures.get(thread.id);
+			if (!occurrence || sideSettlementOccurrence(record, thread) !== occurrence) return thread;
+			matched.add(thread.id);
+			return withNativeSideSettlementError(thread);
+		});
+		for (const threadId of failures.keys()) if (!matched.has(threadId)) clearSettlementError(record.id, threadId);
+		return projected;
+	}
+
+	function selectionStillCurrent(record: ChatRecord, engine: SideEngine): boolean {
+		if (!deps.cachedEngineFor) return true;
+		const selected = deps.cachedEngineFor(record);
+		return !!selected && selected !== "metadata-unavailable" && selected.model.provider === ANTIGRAVITY_PROVIDER && selected.model.id === engine.model.id && selected.level === engine.level;
+	}
+
+	function saveNativeSideSettlementError(chatId: string, thread: SideChatThread, unavailable: SideChatThread): boolean {
+		try {
+			deps.chatStore.saveSideAntigravityResume(chatId, thread, deps.chatStore.getSideAntigravityResume(chatId, thread.id), undefined, unavailable.messages);
+			return true;
+		} catch (error) {
+			console.error(`[chat ${chatId}] could not save native side continuation error`, error);
+			return false;
+		}
+	}
+
+	function list(chatId: string) {
+		const record = read(chatId);
 		if (!record) return null;
 		const answering: Record<string, string> = {};
 		for (const thread of record.sideChats ?? []) {
 			const run = runs.get(runKey(chatId, thread.id));
 			if (run) answering[thread.id] = run.text;
 		}
-		return { threads: record.sideChats ?? [], answering };
+		return { threads: projectThreads(record), answering };
 	}
 
 	function snapshot(chatId: string): SideChatThread[] {
@@ -152,24 +224,43 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 		const key = runKey(chatId, target.id);
 		if (runs.has(key)) return Response.json({ error: "This side question is still being answered" }, { status: 409 });
 
+		const publicTarget = projectThreads(record).find((entry) => entry.id === target.id) ?? target;
 		let thread: SideChatThread;
+		let modelThread: SideChatThread;
 		if (input.retry) {
 			// Retry re-answers the last question: drop a failed answer, keep
 			// the question. Anything else has nothing to retry.
-			const last = target.messages.at(-1);
+			const last = publicTarget.messages.at(-1);
 			const failed = last?.role === "assistant" && last.error !== undefined;
 			if (!failed && !sideThreadAwaitsAnswer(target)) {
 				return Response.json({ error: "Nothing to retry in this side thread" }, { status: 409 });
 			}
-			thread = { ...target, open: true, messages: failed ? target.messages.slice(0, -1) : target.messages };
+			if (failed && publicTarget !== target) {
+				if (!saveNativeSideSettlementError(chatId, target, publicTarget)) {
+					return Response.json({ error: "Could not save the previous side answer's failure. Try again when storage is available." }, { status: 503 });
+				}
+				clearSettlementError(chatId, target.id);
+			}
+			thread = { ...publicTarget, open: true, messages: failed ? publicTarget.messages.slice(0, -1) : publicTarget.messages };
+			modelThread = thread;
 		} else {
 			thread = { ...target, open: true, messages: [...target.messages, newSideQuestion(input.text, input.quotes)] };
+			modelThread = thread;
 		}
+		const native = engine.model.provider === ANTIGRAVITY_PROVIDER;
+		const writeOptions = native ? { nativeSettlement: true } : undefined;
+		const reference = native ? deps.chatStore.getSideAntigravityResume(chatId, thread.id) : undefined;
+		const inputStart = thread.messages.findLastIndex((message) => message.role === "user");
+		if (native && inputStart < 0) return Response.json({ error: "No side question to answer" }, { status: 409 });
 		const stored = deps.chatStore.updateSideChats(chatId, (current) =>
 			current.some((t) => t.id === thread.id) ? current.map((t) => (t.id === thread.id ? thread : t)) : [...current, thread],
+			writeOptions,
 		);
 		if (!stored) return Response.json({ error: "Unknown chat" }, { status: 404 });
+		clearSettlementError(chatId, thread.id);
 
+		const nativeKey = JSON.stringify(["side-thread", nativeNamespace, chatId, thread.id]);
+		const nativeOwner = nativeSideOwner(chatId, thread);
 		const controller = new AbortController();
 		const listeners = new Set<(event: SideStreamEvent) => void>();
 		const run: SideRun = { controller, text: "", listeners, settled: Promise.resolve(), answerId: newMessageId(), updatedAt: new Date().toISOString() };
@@ -187,9 +278,10 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 
 		const modelId = `${engine.model.provider}:${engine.model.id}`;
 		run.model = modelId;
-		const turns = sideChatModelTurns(thread, sideChatLessonDocument(record.messages));
+		const turns = native ? [] : sideChatModelTurns(modelThread, sideChatLessonDocument(projectNativePoseMessages(record)));
 		run.settled = (async () => {
 			let settledThread: SideChatThread | undefined;
+			let nativePublished = false;
 			try {
 				const result = await streamSideAnswer({
 					engine,
@@ -199,6 +291,31 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 					// identity across its questions and retries. OpenCode Go (and
 					// Zen) REQUIRE it for the x-opencode-session routing header.
 					sessionId: thread.id,
+					chatId,
+					runId: run.answerId,
+					runAcp: deps.runAcp,
+					...(native ? {
+						nativeThread: {
+							messages: thread.messages,
+							answerId: run.answerId,
+							options: {
+								chatId: nativeKey,
+								resumeOwner: nativeOwner,
+								resume: reference,
+								invalidateResume: () => deps.chatStore.saveSideAntigravityResume(chatId, thread, reference),
+								historyHandoff: { inputStart },
+								sidePromptContext: { freshLesson: () => nativeSideLessonHandoff(projectNativePoseMessages(record), thread, inputStart === 0) },
+							},
+							prepare: async () => {
+								const current = deps.chatStore.getChat(chatId);
+								if (!current) throw new Error("The session is gone.");
+								const selected = await deps.engineFor(current);
+								if (selected instanceof Response || selected.model.provider !== engine.model.provider || selected.model.id !== engine.model.id || selected.level !== engine.level) {
+									throw new Error("Native side model selection changed before dispatch");
+								}
+							},
+						},
+					} : {}),
 					signal: controller.signal,
 					onText: (text) => {
 						run.text = text;
@@ -206,7 +323,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 						broadcast({ type: "text", text });
 					},
 				});
-				const at = new Date().toISOString();
+				const at = result.nativeAnswerAt ?? new Date().toISOString();
 				const answer: SideChatMessage = {
 					id: run.answerId,
 					role: "assistant",
@@ -218,15 +335,16 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 				};
 				deps.chatStore.updateSideChats(chatId, (current) =>
 					current.map((t) => {
-						if (t.id !== thread.id) return t;
+						if (t.id !== thread.id || (native && (t.createdAt !== thread.createdAt || JSON.stringify(t.anchor) !== JSON.stringify(thread.anchor) || JSON.stringify(t.messages) !== JSON.stringify(thread.messages)))) return t;
 						settledThread = { ...t, messages: [...t.messages, answer] };
 						return settledThread;
 					}),
+					writeOptions,
 				);
-				if (result.usage) {
+				if (result.usage && usageWasAdmitted(result.usage) && engine.sideUsageAdmitted?.() !== false) {
 					try {
 						deps.chatStore.appendTurnUsage(chatId, {
-							id: crypto.randomUUID(),
+							id: run.answerId,
 							messageId: answer.id,
 							at,
 							model: modelId,
@@ -240,20 +358,51 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 									reasoningTokens: result.usage.reasoning ?? 0,
 								},
 							],
-						});
+						}, writeOptions);
 					} catch {
 						/* the session was deleted mid-answer — nothing to bill against */
+					}
+				}
+				if (native && settledThread && result.outcome === "done") {
+					const current = deps.chatStore.getChat(chatId);
+					const unchanged = current && selectionStillCurrent(current, engine) && current.createdAt === record.createdAt && JSON.stringify(current.settings) === JSON.stringify(record.settings) && JSON.stringify(current.messages.slice(0, record.messages.length)) === JSON.stringify(record.messages) && !current.messages.slice(record.messages.length).some((message) => message.role === "custom" && message.customType === "compaction");
+					try {
+						const synchronized = unchanged ? commitLiveAcpSession(nativeKey, sideNativeMessages(settledThread.messages, engine)) : undefined;
+						if (synchronized) {
+							deps.chatStore.saveSideAntigravityResume(chatId, settledThread, undefined, synchronized);
+							const saved = deps.chatStore.getSideAntigravityResume(chatId, settledThread.id);
+							nativePublished = verifyAcpResumePrefix({ owner: nativeOwner, reference: saved, messages: sideNativeMessages(settledThread.messages, engine), modelId: engine.model.id, thinkingLevel: engine.level ?? "off" });
+						}
+					} catch (error) {
+						console.error(`[chat ${chatId}] could not publish native side reference`, error);
 					}
 				}
 			} catch (err) {
 				console.error(`[chat ${chatId}] side answer failed to settle:`, err);
 				broadcast({ type: "error", error: "The side answer could not be saved." });
 			} finally {
+				if (native) await closeLiveAcpSession(nativeKey);
 				runs.delete(key);
+				const finalParent = native ? read(chatId) : null;
+				const current = finalParent?.sideChats?.find((entry) => entry.id === thread.id);
+				const actualLast = current?.messages.at(-1);
+				let terminal = !native ? settledThread : undefined;
+				if (finalParent && finalParent.createdAt === record.createdAt && settledThread && current && nativeSideOwner(chatId, current) === nativeOwner && actualLast?.id === run.answerId && JSON.stringify(current.messages) === JSON.stringify(settledThread.messages)) {
+					terminal = current;
+					if (actualLast.error === undefined && !actualLast.stopped && (!nativePublished || !selectionStillCurrent(finalParent, engine) || !verifyAcpResumePrefix({ owner: nativeOwner, reference: deps.chatStore.getSideAntigravityResume(chatId, current.id), messages: sideNativeMessages(current.messages, engine), modelId: engine.model.id, thinkingLevel: engine.level ?? "off" }))) {
+						terminal = withNativeSideSettlementError(current);
+						if (!saveNativeSideSettlementError(chatId, current, terminal)) {
+							const failures = unsavedSettlementErrors.get(chatId) ?? new Map<string, string>();
+							failures.set(current.id, sideSettlementOccurrence(finalParent, current));
+							unsavedSettlementErrors.set(chatId, failures);
+						}
+					}
+				}
 				announce(chatId);
 				// The cost meter lives on the record (turns); idle views refetch.
 				emit("record-changed", { chatId });
-				if (settledThread) broadcast({ type: "done", thread: settledThread });
+				if (terminal) broadcast({ type: "done", thread: terminal });
+				else if (native) broadcast({ type: "error", error: "The side conversation changed or was removed." });
 				listeners.clear();
 			}
 		})();
@@ -348,6 +497,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 	}
 
 	function stopAll(chatId: string): void {
+		unsavedSettlementErrors.delete(chatId);
 		const prefix = `${chatId}\u0000`;
 		for (const [key, run] of runs) if (key.startsWith(prefix)) run.controller.abort();
 	}
@@ -356,7 +506,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 		return runs.get(runKey(chatId, threadId))?.settled ?? Promise.resolve();
 	}
 
-	return { list, snapshot, ask, setOpen, remove, stop, stopAll, settled };
+	return { list, projectThreads, snapshot, ask, setOpen, remove, stop, stopAll, settled };
 }
 
 /** The teaching prober slot's retention policy, read fresh per call. */
@@ -366,16 +516,18 @@ function strongRetention() {
 
 /** The production engine resolution: the turn's own gate sequence for the
  *  conversation chain (chat override → strong slot), as a FOREGROUND call. */
-async function productionEngineFor(record: ChatRecord): Promise<PiEngine | Response> {
+async function productionEngineFor(record: ChatRecord): Promise<SideEngine | Response> {
 	const effective = effectiveSettings();
 	const conversation = resolveConversationSpec(record.settings, effective.models.strong);
 	if (!conversation) return Response.json(modelsNotConfigured(["strong"]), { status: 503 });
-	if (isSubscriptionProvider(conversation.provider)) await refreshConnectionCatalog(conversation.provider);
+	if (isSubscriptionProvider(conversation.provider) || conversation.provider === ANTIGRAVITY_PROVIDER) await refreshConnectionCatalog(conversation.provider);
 	if (!providerKeyPresent(conversation.provider)) {
 		return Response.json(providerKeyMissingEnvelope(conversation.provider, ["strong"]), { status: 503 });
 	}
 	try {
-		return piEngineForSpec(conversation, false, undefined, strongRetention);
+		let denied = false;
+		const engine = piEngineForSpec(conversation, false, { captured() {}, beforeDispatch() {}, noDispatch() { denied = true; } }, strongRetention);
+		return { ...engine, sideUsageAdmitted: () => !denied };
 	} catch {
 		return Response.json({ error: "The selected model is unavailable." }, { status: 503 });
 	}
@@ -391,5 +543,6 @@ export const sideChats: SideChatService = ((globalThis as typeof globalThis & Si
 	createSideChatService({
 		chatStore: stores.chatStore,
 		engineFor: productionEngineFor,
+		cachedEngineFor: cachedNativeSideEngine,
 		instructions: () => composeSideChatInstructions(effectiveSettings().agent.prompts),
 	}));

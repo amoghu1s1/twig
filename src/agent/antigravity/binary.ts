@@ -7,7 +7,7 @@ type BinaryLookup = {
 	platform: NodeJS.Platform;
 	homeDir: string;
 	cwd?: string;
-	isExecutable: (filePath: string) => boolean;
+	isExecutable: (path: string) => boolean;
 };
 
 type SearchSpec = {
@@ -18,17 +18,16 @@ type SearchSpec = {
 
 function getWindowsSearchSpec(env: BinaryLookup["env"], homeDir: string): SearchSpec {
 	const paths = path.win32;
-	const appData = env.APPDATA ?? paths.join(homeDir, "AppData", "Roaming");
 	const localAppData = env.LOCALAPPDATA ?? paths.join(homeDir, "AppData", "Local");
+	const appData = env.APPDATA ?? paths.join(homeDir, "AppData", "Roaming");
 
 	return {
 		paths,
-		// Direct spawn deliberately uses no shell. A .cmd wrapper alone does not qualify.
+		// Direct spawn deliberately uses no shell.
 		names: ["agy.exe"],
 		knownDirs: [
+			paths.join(localAppData, "agy", "bin"),
 			paths.join(homeDir, ".local", "bin"),
-			paths.join(localAppData, "Programs", "antigravity"),
-			paths.join(localAppData, "mise", "shims"),
 			env.npm_config_prefix ?? paths.join(appData, "npm"),
 		],
 	};
@@ -45,8 +44,7 @@ function getPosixSearchSpec(env: BinaryLookup["env"], homeDir: string): SearchSp
 		names: ["agy"],
 		knownDirs: [
 			paths.join(homeDir, ".local", "bin"),
-			paths.join(homeDir, ".local", "share", "mise", "shims"),
-			paths.join(homeDir, ".local", "share", "mise", "installs", "antigravity-cli", "latest"),
+			paths.join(homeDir, ".agy", "bin"),
 			npmBin,
 			"/opt/homebrew/bin",
 			"/usr/local/bin",
