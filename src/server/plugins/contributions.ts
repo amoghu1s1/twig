@@ -13,12 +13,14 @@ const MAX_SCHEMA_DEPTH = 32;
 export interface RegisteredRpcEntry {
 	name: string;
 	inputSchema?: TSchema;
+	validator?: ReturnType<typeof validatePluginSchema>;
 	handler(input: unknown, ctx: PluginRpcCallContext): unknown | Promise<unknown>;
 }
 
 export interface RegisteredStreamRpcEntry {
 	name: string;
 	inputSchema?: TSchema;
+	validator?: ReturnType<typeof validatePluginSchema>;
 	stream(input: unknown, ctx: PluginRpcCallContext): AsyncIterable<PluginStreamChunk>;
 }
 
@@ -246,12 +248,76 @@ function validateNode(
 	return null;
 }
 
-/** Recursively validates JSON-compatible input against an optional TypeBox / JSON Schema.
- *  Throws a descriptive validation error with JSON path on schema mismatch. */
-export function validateRpcInput(operation: string, schema: TSchema | undefined, input: unknown): void {
-	if (!schema || !isPlainObject(schema)) return;
-	const error = validateNode(operation, schema, input, "$", 0);
-	if (error) throw new Error(error);
+function checkOwnRequired(
+	operation: string,
+	schema: unknown,
+	value: unknown,
+	path: string,
+	depth: number,
+): void {
+	if (depth > MAX_SCHEMA_DEPTH || !isPlainObject(schema) || value === null || typeof value !== "object") return;
+	if (!Array.isArray(value)) {
+		const obj = value as Record<string, unknown>;
+		if (Array.isArray(schema.required)) {
+			for (const req of schema.required) {
+				if (typeof req === "string" && !Object.hasOwn(obj, req)) {
+					throw new Error(`Invalid input for operation "${operation}" at ${path}.${req}: missing required field "${req}"`);
+				}
+			}
+		}
+		if (isPlainObject(schema.properties)) {
+			for (const [key, propSchema] of Object.entries(schema.properties)) {
+				if (Object.hasOwn(obj, key)) {
+					checkOwnRequired(operation, propSchema, obj[key], `${path}.${key}`, depth + 1);
+				}
+			}
+		}
+	} else if (isPlainObject(schema.items)) {
+		for (let i = 0; i < value.length; i++) {
+			checkOwnRequired(operation, schema.items, value[i], `${path}[${i}]`, depth + 1);
+		}
+	}
+}
+
+/** Validates JSON-compatible input against a compiled TypeBox validator
+ *  (preferred) or compiles on demand. Handles boolean schemas, enforces own-
+ *  property `required` checks, and throws a descriptive error with JSON path. */
+export function validateRpcInput(
+	operation: string,
+	schema: TSchema | undefined,
+	input: unknown,
+	compiledValidator?: ReturnType<typeof validatePluginSchema>,
+): void {
+	if (schema === undefined) return;
+	if (typeof (schema as unknown) === "boolean") {
+		if ((schema as unknown) === false) {
+			throw new Error(`Invalid input for operation "${operation}" at $: schema rejects all values`);
+		}
+		return;
+	}
+	checkOwnRequired(operation, schema, input, "$", 0);
+	const validator = compiledValidator ?? validatePluginSchema(schema);
+	if (validator.Check(input)) return;
+	const first = Array.from(validator.Errors(input))[0];
+	const pointerPath = first?.instancePath
+		? `$${first.instancePath.replace(/\/(\d+)(?=\/|$)/g, "[$1]").replace(/\//g, ".")}`
+		: "$";
+	const params = (first?.params ?? {}) as Record<string, unknown>;
+	const message =
+		first?.keyword === "required"
+			? `missing required field "${String((params.requiredProperties as string[] | undefined)?.[0] ?? "")}"`
+			: first?.keyword === "type"
+				? `expected ${String(params.type ?? "valid type")}`
+				: first?.keyword === "minLength"
+					? `string length must be >= ${String(params.minLength ?? "")}`
+					: first?.keyword === "maxLength"
+						? `string length must be <= ${String(params.maxLength ?? "")}`
+						: first?.keyword === "additionalProperties"
+							? `additional property "${String((params.additionalProperties as string[] | undefined)?.[0] ?? "")}" is not allowed`
+							: first?.message === "schema is false" && first?.instancePath
+								? `additional property "${first.instancePath.split("/").pop() ?? ""}" is not allowed`
+								: first?.message ?? "value did not match schema";
+	throw new Error(`Invalid input for operation "${operation}" at ${pointerPath}: ${message}`);
 }
 
 /** Per-activation typed contribution registry for v2 RPC and streaming RPC.
@@ -265,15 +331,16 @@ export function createContributionRegistry() {
 			if (!definition || !OPERATION_ID.test(definition.name) || typeof definition.handler !== "function") {
 				throw new Error("Invalid plugin RPC definition");
 			}
-			if (definition.inputSchema !== undefined) {
-				validatePluginSchema(definition.inputSchema);
-			}
+			const validator = definition.inputSchema !== undefined
+				? validatePluginSchema(definition.inputSchema)
+				: undefined;
 			if (rpcHandlers.has(definition.name)) {
 				throw new Error(`Duplicate plugin RPC operation: ${definition.name}`);
 			}
 			const entry: RegisteredRpcEntry = {
 				name: definition.name,
 				inputSchema: definition.inputSchema,
+				validator,
 				handler: (input, ctx) => definition.handler(input, ctx),
 			};
 			rpcHandlers.set(definition.name, entry);
@@ -286,15 +353,16 @@ export function createContributionRegistry() {
 			if (!definition || !OPERATION_ID.test(definition.name) || typeof definition.stream !== "function") {
 				throw new Error("Invalid plugin stream RPC definition");
 			}
-			if (definition.inputSchema !== undefined) {
-				validatePluginSchema(definition.inputSchema);
-			}
+			const validator = definition.inputSchema !== undefined
+				? validatePluginSchema(definition.inputSchema)
+				: undefined;
 			if (streamHandlers.has(definition.name)) {
 				throw new Error(`Duplicate plugin stream operation: ${definition.name}`);
 			}
 			const entry: RegisteredStreamRpcEntry = {
 				name: definition.name,
 				inputSchema: definition.inputSchema,
+				validator,
 				stream: (input, ctx) => definition.stream(input, ctx),
 			};
 			streamHandlers.set(definition.name, entry);

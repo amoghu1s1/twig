@@ -9,7 +9,7 @@ import { formatBlockquoteInsertion, type RegisterQuoteTarget } from "@/component
 import { cn } from "@/lib/utils";
 import {
 	gradePracticeMatch,
-	parsePracticeMatchInput,
+	parsePracticeMatchPrompt,
 	type PracticeThinkingAction,
 } from "@/src/core";
 
@@ -48,7 +48,7 @@ export function PracticeMatchDock({
 	disabled = false,
 	registerQuoteTarget,
 }: PracticeMatchDockProps) {
-	const parsed = useMemo(() => parsePracticeMatchInput(input), [input]);
+	const parsed = useMemo(() => parsePracticeMatchPrompt(input), [input]);
 	const [mapping, setMapping] = useState<Record<string, string>>({});
 	const [thinking, setThinking] = useState("");
 	const [lastMissScore, setLastMissScore] = useState<{ right: number; total: number } | null>(null);
@@ -79,23 +79,26 @@ export function PracticeMatchDock({
 
 	const submit = () => {
 		if (!allMatched || isDisabled) return;
-		const grade = gradePracticeMatch(parsed, mapping);
+		const localGrade =
+			parsed.correctMapping !== undefined
+				? gradePracticeMatch({ items: parsed.items, correctMapping: parsed.correctMapping }, mapping)
+				: null;
 		const catLabelById = new Map(parsed.categories.map((c) => [c.id, c.label]));
 		const lines = parsed.items.map((it) => {
 			const catLabel = catLabelById.get(mapping[it.id] ?? "") ?? mapping[it.id] ?? "—";
 			return `${it.prompt} → ${catLabel}`;
 		});
-		const summaryText = `${grade.score.right}/${grade.score.total} matched\n${lines.join("\n")}`;
+		const summaryText = localGrade
+			? `${localGrade.score.right}/${localGrade.score.total} matched\n${lines.join("\n")}`
+			: lines.join("\n");
 		const note = thinkingRef.current.trim();
-		setLastMissScore(grade.correct ? null : grade.score);
+		setLastMissScore(localGrade && !localGrade.correct ? localGrade.score : null);
 		onSubmitStructured({
 			format: "match",
 			payload: {
 				mapping,
-				perItem: grade.perItem,
-				score: grade.score,
 			},
-			passed: grade.correct,
+			passed: localGrade ? localGrade.correct : false,
 			...(note ? { thinking: note } : {}),
 			summaryText,
 		});
@@ -158,7 +161,7 @@ export function PracticeMatchDock({
 													type="button"
 													data-testid={`practice-match-pick-${item.id}-${cat.id}`}
 													aria-pressed={active}
-													disabled={compactionRunning}
+													disabled={isDisabled}
 													onClick={() => assign(item.id, cat.id)}
 													className={cn(
 														"cursor-pointer rounded-md border px-2 py-1 text-xs font-medium transition-colors",

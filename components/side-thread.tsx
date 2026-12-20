@@ -96,15 +96,21 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 		const scroll = scrollRef.current;
 		if (scroll && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 160) scroll.scrollTop = scroll.scrollHeight;
 	}, [state.messages, state.streamText]);
+	const submittingRef = useRef(false);
 	const submit = async () => {
-		if (state.answering || !isInteractionScopeEligible(inputRef.current, controller)) return;
-		if (dictation?.active) await dictation.finish();
-		if (!isInteractionScopeEligible(inputRef.current, controller)) return;
-		// A dictation flush updates the saved draft synchronously, before
-		// React commits its new prop. Never submit the pre-flush local text.
-		const sent = readDraft?.() ?? draftRef.current;
-		if (!sent.trim()) return;
-		if (await onAsk(sent) && (readDraft?.() ?? draftRef.current) === sent) changeDraft("");
+		if (state.answering || submittingRef.current || !isInteractionScopeEligible(inputRef.current, controller)) return;
+		submittingRef.current = true;
+		try {
+			if (dictation?.active) await dictation.finish();
+			if (!isInteractionScopeEligible(inputRef.current, controller)) return;
+			// A dictation flush updates the saved draft synchronously, before
+			// React commits its new prop. Never submit the pre-flush local text.
+			const sent = readDraft?.() ?? draftRef.current;
+			if (!sent.trim()) return;
+			if (await onAsk(sent) && (readDraft?.() ?? draftRef.current) === sent) changeDraft("");
+		} finally {
+			submittingRef.current = false;
+		}
 	};
 	const last = state.messages.at(-1);
 	return (
@@ -265,7 +271,7 @@ export function SideThreadPopover({ state, chatId, composer, ...handlers }: { st
 		chromeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class", "data-lh-platform"] });
 		window.addEventListener("scroll", rePlace, true); window.addEventListener("resize", rePlace);
 		return () => { cancelAnimationFrame(raf); observer.disconnect(); chromeObserver.disconnect(); window.removeEventListener("scroll", rePlace, true); window.removeEventListener("resize", rePlace); };
-	}, [composer]);
+	}, [composer, state.anchor]);
 	const placed = placement !== null;
 	useEffect(() => {
 		if (placed && isInteractionScopeEligible(boxRef.current, controller)) boxRef.current?.querySelector<HTMLElement>('[data-testid="side-thread-input"]')?.focus({ preventScroll: true });

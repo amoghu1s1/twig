@@ -66,20 +66,32 @@ export function parseReadingRequest(body: unknown): { ok: true; value: ReadingRe
 	if (isReadingMode(b.mode)) value.mode = b.mode;
 	const request = str(b.request, MAX_REQUEST_CHARS);
 	if (request) value.request = request;
-	const chatId = str(b.chatId, 200);
+	const SAFE_ID = /^[A-Za-z0-9._:-]+$/;
+	const idStr = (v: unknown, max: number) => {
+		const s = str(v, max);
+		return s && SAFE_ID.test(s) ? s : undefined;
+	};
+	const chatId = idStr(b.chatId, 200);
 	if (chatId) value.chatId = chatId;
-	const planNodeId = str(b.planNodeId, 200);
+	const planNodeId = idStr(b.planNodeId, 200);
 	if (planNodeId) value.planNodeId = planNodeId;
-	const messageId = str(b.messageId, 200);
+	const messageId = idStr(b.messageId, 200);
 	if (messageId) value.messageId = messageId;
 	const passage = str(b.passage, MAX_PASSAGE_CHARS);
 	if (passage) value.passage = passage;
 	const topic = str(b.topic, MAX_TOPIC_CHARS);
 	if (topic) value.topic = topic;
-	const suggestionCallId = str(b.suggestionCallId, 200);
+	const suggestionCallId = idStr(b.suggestionCallId, 200);
 	if (suggestionCallId) value.suggestionCallId = suggestionCallId;
 	if (Array.isArray(b.nodeIds)) {
-		const ids = [...new Set(b.nodeIds.filter((x): x is string => typeof x === "string" && x.length > 0))].slice(0, MAX_NODE_PICKS);
+		const ids = [
+			...new Set(
+				b.nodeIds
+					.filter((x): x is string => typeof x === "string")
+					.map((x) => x.trim())
+					.filter((x) => x.length > 0 && x.length <= 200 && SAFE_ID.test(x)),
+			),
+		].slice(0, MAX_NODE_PICKS);
 		if (ids.length > 0) value.nodeIds = ids;
 	}
 	switch (value.kind) {

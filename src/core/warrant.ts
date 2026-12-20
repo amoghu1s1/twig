@@ -224,8 +224,9 @@ export function foldWarrantLedger(messages: readonly LhMessage[], tree: PlanTree
 							messageNodeId = pluginNodeId;
 							currentNodeId = pluginNodeId;
 							assignPendingProseToNode(pluginNodeId);
+							// Leave node.warrant unchanged until an explicit graded verdict arrives
+							// so ungraded plugin checks never deadlock the node in in_progress.
 							const node = nodes.get(pluginNodeId)!;
-							if (node.warrant === "upcoming") node.warrant = "in_progress";
 							const pluginQuizType =
 								(annotation.snapshot.input as { type?: unknown }).type === "predict" ? "predict" : undefined;
 							node.stepStage = pluginQuizType === "predict" ? "predicted" : "awaiting_check_answer";
@@ -342,9 +343,21 @@ export function foldWarrantLedger(messages: readonly LhMessage[], tree: PlanTree
 					if (runningPhase === "probe" && pluginSnapshot?.variant !== "teach") {
 						probeAnsweredCount += 1;
 					}
-					if (pluginNode) {
+					if (pluginNode && pluginNodeId) {
 						const isPredict = (pluginSnapshot?.input as { type?: unknown } | undefined)?.type === "predict";
 						pluginNode.stepStage = isPredict ? "predicted" : "idle";
+						const outcome = pluginAnswer.grading && "result" in pluginAnswer.grading ? pluginAnswer.grading.result : undefined;
+						if (outcome !== undefined) {
+							let verdict: RecallVerdict | null = null;
+							if (typeof outcome === "boolean") {
+								verdict = outcome ? "solid" : "missed";
+							} else if (outcome && typeof outcome === "object" && !Array.isArray(outcome)) {
+								const rec = outcome as { verdict?: unknown; correct?: unknown };
+								if (isValidRecallVerdict(rec.verdict)) verdict = rec.verdict;
+								else if (typeof rec.correct === "boolean") verdict = rec.correct ? "solid" : "missed";
+							}
+							if (verdict) applyRecallVerdict(nodes, pluginNodeId, verdict);
+						}
 					}
 				} else if (pluginNode) {
 					pluginNode.stepStage = "idle";

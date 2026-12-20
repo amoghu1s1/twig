@@ -136,17 +136,24 @@ function scriptLiteral(value: string): string {
  *  failure. */
 export function buildPythonWorkerSource(indexUrl: string): string {
 	return `import { loadPyodide } from ${scriptLiteral(`${indexUrl}pyodide.mjs`)};
+(function () {
 var MAX = ${PYTHON_MAX_STDOUT_CHARS};
 var current = 0, sent = 0, truncated = false;
+var rawPost = self.postMessage.bind(self);
+try {
+	Object.defineProperty(self, "postMessage", { value: function () {}, writable: false, configurable: false });
+} catch (err) {
+	self.postMessage = function () {};
+}
 function emit(text) {
 	if (truncated) return;
 	if (sent + text.length > MAX) {
 		truncated = true;
-		postMessage({ type: "out", id: current, text: text.slice(0, MAX - sent) + "\\n[output truncated]\\n" });
+		rawPost({ type: "out", id: current, text: text.slice(0, MAX - sent) + "\\n[output truncated]\\n" });
 		return;
 	}
 	sent += text.length;
-	postMessage({ type: "out", id: current, text: text });
+	rawPost({ type: "out", id: current, text: text });
 }
 var pyReady = loadPyodide({ indexURL: ${scriptLiteral(indexUrl)} }).then(function (py) {
 	var decoder = new TextDecoder();
@@ -154,12 +161,13 @@ var pyReady = loadPyodide({ indexURL: ${scriptLiteral(indexUrl)} }).then(functio
 	py.setStdout(sink);
 	py.setStderr(sink);
 	py.setStdin({ error: true });
-	postMessage({ type: "ready" });
+	py.runPython("import sys; _lh_base_modules = frozenset(sys.modules.keys())");
+	rawPost({ type: "ready" });
 	return py;
 }).catch(function (err) {
-	postMessage({ type: "load-error", message: String((err && err.message) || err) });
+	rawPost({ type: "load-error", message: String((err && err.message) || err) });
 });
-onmessage = async function (event) {
+self.onmessage = async function (event) {
 	var m = event.data;
 	var py = await pyReady;
 	if (!py) return;
@@ -175,11 +183,14 @@ onmessage = async function (event) {
 		error = String((err && err.message) || err);
 		if (m.tests !== undefined) passed = false;
 	} finally {
-		try { py.runPython("import sys; sys.stdout.flush(); sys.stderr.flush()"); } catch (e) {}
+		try {
+			py.runPython("import sys; sys.stdout.flush(); sys.stderr.flush(); [sys.modules.pop(k, None) for k in list(sys.modules.keys()) if k not in _lh_base_modules]");
+		} catch (e) {}
 		ns.destroy();
 	}
-	postMessage({ type: "done", id: m.id, error: error, passed: passed });
+	rawPost({ type: "done", id: m.id, error: error, passed: passed });
 };
+})();
 `;
 }
 
@@ -221,8 +232,11 @@ function execute(w, m) {
 		}, m.timeoutMs);
 		w.onmessage = function (e) {
 			var d = e.data;
-			if (d.id !== m.id) return;
-			if (d.type === "out") stdout += d.text;
+			if (!d || d.id !== m.id) return;
+			if (d.type === "out" && typeof d.text === "string" && stdout.length < ${PYTHON_MAX_STDOUT_CHARS}) {
+				var room = ${PYTHON_MAX_STDOUT_CHARS} - stdout.length;
+				stdout += d.text.length > room ? d.text.slice(0, room) + "\\n[output truncated]\\n" : d.text;
+			}
 			else if (d.type === "done") finish({ error: d.error, passed: d.passed });
 		};
 		w.onerror = function (e) {

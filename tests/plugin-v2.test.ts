@@ -407,17 +407,32 @@ describe("v2 host services (network:local, fs:vault, graph:write, warrant:hook, 
 		await assert.rejects(() => net.fetchLocal("file:///etc/passwd"), /unsupported protocol/i);
 	});
 
-	it("enforces fs:vault capability and prevents path traversal outside vaultRoot", async () => {
+	it("enforces fs:vault capability and prevents path traversal and symlink escapes outside vaultRoot", async () => {
 		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "twig-vault-"));
+		const outside = fs.mkdtempSync(path.join(os.tmpdir(), "twig-outside-"));
 		try {
+			const secretPath = path.join(outside, "secret.txt");
+			fs.writeFileSync(secretPath, "secret");
+			fs.symlinkSync(secretPath, path.join(tmp, "link.txt"));
+			fs.symlinkSync(outside, path.join(tmp, "dirlink"));
+
 			const enforcer = createCapabilityEnforcer("p", ["fs:vault"], new Set<PluginCapability>(["fs:vault"]));
 			const vault = createVaultFsService(enforcer);
 			await vault.writeFile(tmp, "notes/intro.md", "# Intro");
 			assert.equal(await vault.readFile(tmp, "notes/intro.md"), "# Intro");
 			assert.deepEqual(await vault.listDir(tmp, "notes"), ["intro.md"]);
 			await assert.rejects(() => vault.readFile(tmp, "../escape.md"), /escapes root/i);
+			await assert.rejects(() => vault.readFile(tmp, "link.txt"), /escapes root/i);
+			await assert.rejects(() => vault.writeFile(tmp, "dirlink/new.txt", "x"), /escapes root/i);
+			await assert.rejects(() => vault.deleteFile(tmp, "link.txt"), /symlink/i);
+			await assert.rejects(() => vault.listDir(tmp, "dirlink"), /escapes root/i);
+			assert.equal(compareSemver("1.0.0-alpha.1", "1.0.0") < 0, true);
+			assert.equal(compareSemver("invalid", "1.0.0") < 0, true);
+			assert.throws(() => validateRpcInput("denyAll", false as unknown as import("typebox").TSchema, {}));
+			assert.throws(() => validateRpcInput("protoReq", { type: "object", required: ["toString"] } as unknown as import("typebox").TSchema, {}));
 		} finally {
 			fs.rmSync(tmp, { recursive: true, force: true });
+			fs.rmSync(outside, { recursive: true, force: true });
 		}
 	});
 

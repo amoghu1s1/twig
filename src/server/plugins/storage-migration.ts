@@ -72,15 +72,23 @@ export async function migrateLegacyPluginData(
 
 	fs.mkdirSync(resolvedPluginRoot, { recursive: true });
 	const filesCopied = copyRecursive(sourcePath, targetPath);
-	fs.writeFileSync(
-		markerPath,
-		JSON.stringify({
-			migratedAt: new Date().toISOString(),
-			sourcePath,
-			targetPath,
-			filesCopied,
-		}, null, 2),
-		"utf8",
-	);
+	const tmpPath = `${markerPath}.${process.pid}.${Date.now()}.tmp`;
+	const fd = fs.openSync(tmpPath, "w");
+	try {
+		fs.writeFileSync(
+			fd,
+			JSON.stringify({
+				migratedAt: new Date().toISOString(),
+				sourcePath,
+				targetPath,
+				filesCopied,
+			}, null, 2),
+			"utf8",
+		);
+		fs.fsyncSync(fd);
+	} finally {
+		fs.closeSync(fd);
+	}
+	fs.renameSync(tmpPath, markerPath);
 	return { status: "migrated", sourcePath, targetPath, filesCopied };
 }

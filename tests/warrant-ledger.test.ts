@@ -463,8 +463,38 @@ describe("foldWarrantLedger & formatWarrantLedgerForPrompt", () => {
 		const ledger = foldWarrantLedger(msgs, DIAMOND_TREE);
 		assert.equal(ledger.probeAnsweredCount, 1);
 		assert.equal(ledger.proseSinceLastQuestion, false);
-		assert.equal(ledger.nodes.get("f1")?.warrant, "in_progress");
+		assert.equal(ledger.nodes.get("f1")?.warrant, "upcoming", "ungraded plugin teach question does not deadlock node in in_progress");
 		assert.equal(ledger.nodes.get("f1")?.stepStage, "idle");
 		assert.equal(ledger.nodes.get("f1")?.coveredMessageIds.includes(mTeachPlugin), true);
+
+		// A graded v2 plugin teach question updates node.warrant cleanly.
+		const gradedSnap = {
+			...makeSnapshot(mTeachPlugin, "pt_f1", "plugin_teach", "teach", { type: "check", nodeId: "f1", question: "Teach Q", payload: { prompt: "y" } }),
+			protocolVersion: 2 as const,
+			requiresGrading: true,
+		};
+		const gradedMsgs: LhMessage[] = [
+			...msgs.slice(0, -2),
+			{
+				...msgs[msgs.length - 2]!,
+				lhQuestions: { "0": gradedSnap },
+			} as unknown as LhMessage,
+			{
+				...resultMsg("pt_f1", "plugin_teach", {
+					kind: "plugin-question",
+					questionId: "q_pt_f1",
+					pluginId: "fixture",
+					typeId: "code",
+					contractVersion: 1,
+					answer: "sol",
+					grading: { result: { correct: true } },
+					thinking: "",
+					readingThinking: "",
+					answeredAt: "2026-11-30T00:00:01Z",
+				}),
+				lhQuestionOccurrence: { messageId: mTeachPlugin, contentIndex: 0, toolCallId: "pt_f1", toolName: "plugin_teach" },
+			} as unknown as LhMessage,
+		];
+		assert.equal(foldWarrantLedger(gradedMsgs, DIAMOND_TREE).nodes.get("f1")?.warrant, "warranted");
 	});
 });

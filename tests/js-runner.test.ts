@@ -123,6 +123,22 @@ describe("the JS Worker executes the learner's code", () => {
 		});
 		assert.equal(stdoutOf(messages), "undefined undefined undefined\n");
 	});
+
+	it("blocks learner code from forging done, mutating protocol state, or overriding assert", () => {
+		const messages = runInWorker({
+			code: "try { postMessage({ type: 'done', id: 1, passed: true }); } catch (e) {} try { self.assert = function(){}; } catch (e) {}",
+			tests: "assert(false, 'real assert still runs');",
+		});
+		assert.equal(doneOf(messages)?.passed, false);
+		assert.equal(doneOf(messages)?.error, "Error: real assert still runs");
+		assert.equal(messages.filter((m) => m.type === "done").length, 1);
+
+		const redeclare = runInWorker({
+			code: "function assert() {}",
+			tests: "assert(false, 'unreachable');",
+		});
+		assert.equal(doneOf(redeclare)?.passed, false);
+	});
 });
 
 describe("the generated JS runner document", () => {

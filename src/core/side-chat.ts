@@ -145,7 +145,7 @@ export function anchorPointsAtProse(messages: readonly LhMessage[], anchor: Side
 	const message = messages.find((m) => m.id === anchor.messageId);
 	if (!message || message.role !== "assistant") return false;
 	const assistant = message as AssistantMessage;
-	if (assistant.stopReason === "pending") return false;
+	if (assistant.stopReason === "pending" || assistant.stopReason === "error" || assistant.stopReason === "aborted") return false;
 	const failed = failedOutputCallIds(messages);
 	if (anchor.partId.startsWith(`${anchor.messageId}-p`)) {
 		const callId = anchor.partId.slice(`${anchor.messageId}-p`.length);
@@ -484,7 +484,9 @@ export function sideConversationEntries(
 	const { delivered, revisions } = sideDeliveryLedger(after);
 	const present = new Set(after.map((message) => message.id));
 	const changes: { threadId: string; message: SideChatMessage; previous?: SideChatMessage }[] = [];
+	const liveThreadIds = new Set<string>();
 	for (const thread of record.sideChats ?? []) {
+		liveThreadIds.add(thread.id);
 		const previous = delivered.get(thread.id);
 		const current = new Set(thread.messages.map((message) => message.id));
 		for (const message of thread.messages) {
@@ -494,6 +496,16 @@ export function sideConversationEntries(
 		for (const old of previous?.values() ?? []) {
 			if (old.pending && !current.has(old.id)) changes.push({
 				threadId: thread.id,
+				previous: old,
+				message: { ...old, pending: false, error: "Reply interrupted before completion", at: new Date().toISOString() },
+			});
+		}
+	}
+	for (const [threadId, previous] of delivered.entries()) {
+		if (liveThreadIds.has(threadId)) continue;
+		for (const old of previous.values()) {
+			if (old.pending) changes.push({
+				threadId,
 				previous: old,
 				message: { ...old, pending: false, error: "Reply interrupted before completion", at: new Date().toISOString() },
 			});

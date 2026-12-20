@@ -186,7 +186,15 @@ export function discussionActivity(): Array<RunningAnswer & { costUsd: number | 
  * {"type":"settled"} and close — the client refetches the record, which
  * holds the final answer. Not live here → settled at once.
  */
-export function discussionAnswerResponse(exchangeId: string): Response {
+export function discussionAnswerResponse(exchangeId: string, readingId?: string): Response {
+	if (readingId !== undefined) {
+		const d = stores.readingDiscussionStore.getDiscussion(readingId);
+		const owns = d ? discussionThreads(d).some((t) => t.exchanges.some((e) => e.id === exchangeId)) : false;
+		const liveOwner = answerRunStatuses().find((row) => row.id === exchangeId)?.readingId;
+		if (!owns && liveOwner !== readingId) {
+			return Response.json({ error: "Exchange not found for this reading" }, { status: 404 });
+		}
+	}
 	const encoder = new TextEncoder();
 	let teardown: (() => void) | undefined;
 	const stream = new ReadableStream<Uint8Array>({

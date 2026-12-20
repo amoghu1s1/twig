@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import {
 	gradePracticeCheck,
 	normalizeOptions,
-	parsePracticeCheckInput,
+	parsePracticeCheckPrompt,
 	seededRandom,
 	shuffleOptions,
 	type PracticeThinkingAction,
@@ -53,7 +53,7 @@ export function PracticeCheckDock({
 	disabled = false,
 	registerQuoteTarget,
 }: PracticeCheckDockProps) {
-	const parsed = useMemo(() => parsePracticeCheckInput(input), [input]);
+	const parsed = useMemo(() => parsePracticeCheckPrompt(input), [input]);
 	const options = useMemo(() => {
 		if (!parsed) return [];
 		return shuffleOptions(normalizeOptions(parsed.options), seededRandom(problemCallId));
@@ -94,12 +94,15 @@ export function PracticeCheckDock({
 
 	const submit = () => {
 		if (selected.length === 0 || isDisabled) return;
-		const grade = gradePracticeCheck(parsed, selected);
+		const localGrade =
+			parsed.correctAnswer !== undefined
+				? gradePracticeCheck({ options: parsed.options, correctAnswer: parsed.correctAnswer }, selected)
+				: null;
 		const labelByVal = new Map(options.map((o) => [o.value, o.label]));
 		const chosenLabels = selected.map((v) => labelByVal.get(v) ?? v);
 		const summaryText = chosenLabels.join(", ");
 		const note = thinkingRef.current.trim();
-		if (!grade.correct) {
+		if (localGrade && !localGrade.correct) {
 			setMissedBanner("Not quite — review your choice or ask for a hint.");
 		} else {
 			setMissedBanner(null);
@@ -109,11 +112,8 @@ export function PracticeCheckDock({
 			payload: {
 				selected,
 				selectedLabels: chosenLabels,
-				expectedValues: grade.expectedValues,
-				missedValues: grade.missedValues,
-				extraValues: grade.extraValues,
 			},
-			passed: grade.correct,
+			passed: localGrade ? localGrade.correct : false,
 			...(note ? { thinking: note } : {}),
 			summaryText,
 		});
@@ -165,7 +165,7 @@ export function PracticeCheckDock({
 									type="button"
 									data-testid={`practice-check-option-${idx}`}
 									aria-pressed={active}
-									disabled={compactionRunning}
+									disabled={isDisabled}
 									onClick={() => toggle(opt.value)}
 									className={cn(
 										"flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors",

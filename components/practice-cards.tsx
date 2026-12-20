@@ -14,9 +14,9 @@ import { useInteractionLayers } from "@/components/interaction-layers";
 import { getSwrJson } from "@/components/swr-cache";
 import {
 	CODE_LANGUAGE_LABELS,
-	parsePracticeCheckInput,
-	parsePracticeCodeInput,
-	parsePracticeMatchInput,
+	parsePracticeCheckPrompt,
+	parsePracticeCodePrompt,
+	parsePracticeMatchPrompt,
 	type ArtifactPartProps,
 	type PracticeStructuredSubmitDetails,
 	type PracticeThinkingAction,
@@ -73,7 +73,7 @@ export function ProblemCard({ part }: ArtifactPartProps) {
 }
 
 export function PracticeCheckCard({ part }: ArtifactPartProps) {
-	const parsed = parsePracticeCheckInput(part.input);
+	const parsed = parsePracticeCheckPrompt(part.input);
 	if (!parsed) {
 		const fallback = typeof (part.input as { statement?: unknown } | undefined)?.statement === "string"
 			? (part.input as { statement: string }).statement
@@ -112,7 +112,7 @@ export function PracticeCheckCard({ part }: ArtifactPartProps) {
 }
 
 export function PracticeMatchCard({ part }: ArtifactPartProps) {
-	const parsed = parsePracticeMatchInput(part.input);
+	const parsed = parsePracticeMatchPrompt(part.input);
 	if (!parsed) {
 		const fallback = typeof (part.input as { statement?: unknown } | undefined)?.statement === "string"
 			? (part.input as { statement: string }).statement
@@ -155,7 +155,7 @@ export function PracticeMatchCard({ part }: ArtifactPartProps) {
 }
 
 export function PracticeCodeCard({ part }: ArtifactPartProps) {
-	const parsed = parsePracticeCodeInput(part.input);
+	const parsed = parsePracticeCodePrompt(part.input);
 	const raw = (part.input ?? {}) as { statement?: string; language?: string; starterCode?: string };
 	const statement = parsed?.statement ?? (typeof raw.statement === "string" ? raw.statement : "");
 	const language = parsed?.language ?? "python";

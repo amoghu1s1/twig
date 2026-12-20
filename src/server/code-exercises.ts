@@ -136,6 +136,7 @@ function runProcess(
 				cwd: options.cwd,
 				env: options.env,
 				shell: false,
+				detached: process.platform !== "win32",
 				stdio: ["ignore", "pipe", "pipe"],
 				windowsHide: true,
 			});
@@ -152,6 +153,20 @@ function runProcess(
 			return;
 		}
 
+		const killGroup = (): void => {
+			if (process.platform !== "win32" && child.pid) {
+				try {
+					process.kill(-child.pid, "SIGKILL");
+				} catch {
+					child.kill("SIGKILL");
+				}
+			} else {
+				child.kill("SIGKILL");
+			}
+			child.stdout?.destroy();
+			child.stderr?.destroy();
+		};
+
 		const sink = (target: { text: string; truncated: boolean }) => (chunk: Buffer | string) => {
 			if (target.truncated) return;
 			const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
@@ -159,7 +174,7 @@ function runProcess(
 			if (text.length > room) {
 				target.text += text.slice(0, Math.max(0, room)) + "\n[output truncated]\n";
 				target.truncated = true;
-				child.kill("SIGKILL");
+				killGroup();
 				return;
 			}
 			target.text += text;
@@ -183,7 +198,7 @@ function runProcess(
 		};
 		const timer = setTimeout(() => {
 			timedOut = true;
-			child.kill("SIGKILL");
+			killGroup();
 		}, options.timeoutMs);
 		child.on("error", (error) => finish(null, null, error));
 		child.on("close", (code, signal) => finish(code, signal));
@@ -225,12 +240,33 @@ export interface CppRunOptions {
 	tempRoot?: string;
 }
 
+/** Locate bubblewrap (bwrap) on PATH or /usr/bin/bwrap. */
+async function findBwrapSandbox(): Promise<string | null> {
+	if (process.platform !== "linux") return null;
+	const dirs = (process.env.PATH ?? "/usr/bin:/bin").split(path.delimiter).filter(Boolean);
+	for (const candidate of [...dirs.map((d) => path.join(d, "bwrap")), "/usr/bin/bwrap"]) {
+		try {
+			await fs.access(candidate, fs.constants.X_OK);
+			return candidate;
+		} catch {
+			/* try next */
+		}
+	}
+	return null;
+}
+
 /** Compile + run one C++ exercise/tests translation unit. */
 export async function runCpp(request: CppRunRequest, options: CppRunOptions = {}): Promise<CodeRunResult> {
 	const compiler = options.compiler ?? (await findCppCompiler(options.envPath, options.platform));
 	if (!compiler) {
 		throw new CodeExerciseUnavailableError(
 			"No C++ compiler was found on PATH — install clang++ or g++ to run C++ exercises.",
+		);
+	}
+	const bwrap = await findBwrapSandbox();
+	if (!bwrap) {
+		throw new CodeExerciseUnavailableError(
+			"No OS sandbox (bubblewrap/bwrap) was found — refusing to run untrusted C++ code unsandboxed.",
 		);
 	}
 
@@ -278,7 +314,23 @@ export async function runCpp(request: CppRunRequest, options: CppRunOptions = {}
 			};
 		}
 
-		const run = await runProcess(binaryPath, [], { cwd: directory, timeoutMs, env: childEnvironment(directory) });
+		const sandboxArgs = [
+			"--unshare-all",
+			"--die-with-parent",
+			"--new-session",
+			"--ro-bind", "/usr", "/usr",
+			"--ro-bind-try", "/lib", "/lib",
+			"--ro-bind-try", "/lib64", "/lib64",
+			"--ro-bind-try", "/bin", "/bin",
+			"--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
+			"--dev", "/dev",
+			"--proc", "/proc",
+			"--bind", directory, directory,
+			"--chdir", directory,
+			"--",
+			binaryPath,
+		];
+		const run = await runProcess(bwrap, sandboxArgs, { cwd: directory, timeoutMs, env: childEnvironment(directory) });
 		if (run.spawnError) {
 			throw new CodeExerciseUnavailableError(`The compiled C++ program could not start: ${run.spawnError.message}`);
 		}

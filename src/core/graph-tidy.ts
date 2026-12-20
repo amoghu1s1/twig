@@ -69,13 +69,36 @@ export interface TidyApplyResult {
 
 const birth = (node: GraphNode | undefined): string | undefined => node?.provenance[0]?.chatId;
 
+function hasIndirectPath(from: string, target: string, chains: ReadonlyArray<GraphChain>): boolean {
+	const visited = new Set<string>();
+	const stack: Array<{ id: string; depth: number }> = [{ id: from, depth: 0 }];
+	while (stack.length > 0) {
+		const { id: curr, depth } = stack.pop()!;
+		for (const c of chains) {
+			if (!c.premises.includes(curr)) continue;
+			if (c.conclusion === target && depth >= 1) return true;
+			if (c.conclusion !== from && !visited.has(c.conclusion)) {
+				visited.add(c.conclusion);
+				stack.push({ id: c.conclusion, depth: depth + 1 });
+			}
+		}
+	}
+	return false;
+}
+
 /** The proposal's law against the CURRENT graph: null when applicable. */
 export function tidyProblem(change: TidyChange, nodes: ReadonlyMap<string, GraphNode>, chains: ReadonlyArray<GraphChain>): string | null {
 	const missing = (id: string) => (nodes.has(id) ? null : `node ${id} no longer exists`);
 	switch (change.kind) {
-		case "merge":
+		case "merge": {
 			if (change.keep === change.drop) return "a node cannot merge with itself";
-			return missing(change.keep) ?? missing(change.drop);
+			const gone = missing(change.keep) ?? missing(change.drop);
+			if (gone) return gone;
+			if (hasIndirectPath(change.keep, change.drop, chains) || hasIndirectPath(change.drop, change.keep, chains)) {
+				return "merging these nodes would create a cycle in the reasoning graph";
+			}
+			return null;
+		}
 		case "split": {
 			const gone = missing(change.node);
 			if (gone) return gone;
@@ -94,6 +117,9 @@ export function tidyProblem(change: TidyChange, nodes: ReadonlyMap<string, Graph
 				const gone = missing(change.conclusion);
 				if (gone) return gone;
 				if (change.premises.includes(change.conclusion)) return "a conclusion cannot be its own premise";
+				if (change.premises.some((p) => change.conclusion === p || hasIndirectPath(change.conclusion!, p, chains) || chains.some((c) => c.premises.includes(change.conclusion!) && c.conclusion === p))) {
+					return "this connection would create a cycle in the reasoning graph";
+				}
 				const key = chainKey([...new Set(change.premises)], change.conclusion);
 				if (chains.some((c) => chainKey(c.premises, c.conclusion) === key)) return "the graph already holds this chain";
 			} else if (change.newIdea!.name.trim() === "" || change.newIdea!.statement.trim() === "") {
@@ -180,11 +206,18 @@ export function applyTidyChange(graphStore: GraphStore, change: TidyChange, now 
 				const premises = [...new Set(line.premises.map(rewire))].filter((p) => p !== conclusion);
 				return premises.length === 0 ? [] : [{ ...line, premises, conclusion }];
 			});
-			graphStore.rewriteLedgers({ nodes: [...kept, ...moved], chains: simplifyChains(chainLines) });
+			const simplified = simplifyChains(chainLines);
+			graphStore.rewriteLedgers({ nodes: [...kept, ...moved], chains: simplified });
+			const survivingChainIds = new Set(simplified.map((c) => c.id));
 			const positions = graphStore.readPositions();
-			if (positions[change.drop] !== undefined) {
-				const { [change.drop]: _gone, ...rest } = positions;
-				graphStore.writePositions(rest);
+			const deadArgIds = new Set(
+				Object.keys(positions).filter((id) => id.startsWith("arg_") && !survivingChainIds.has(id)),
+			);
+			if (positions[change.drop] !== undefined || deadArgIds.size > 0) {
+				const pruned = Object.fromEntries(
+					Object.entries(positions).filter(([id]) => id !== change.drop && !deadArgIds.has(id)),
+				);
+				graphStore.writePositions(pruned);
 			}
 			return { removedNodeIds: [change.drop], createdNodeIds: [], chainsAdded: 0 };
 		}
@@ -199,14 +232,18 @@ export function applyTidyChange(graphStore: GraphStore, change: TidyChange, now 
 				createdAt: now,
 				provenance,
 			}));
-			for (const part of parts) graphStore.appendNode(part);
-			graphStore.appendChain({ id: newGraphChainId(), premises: parts.map((p) => p.id), conclusion: change.node, createdAt: now, provenance });
+			const chain: GraphChain = { id: newGraphChainId(), premises: parts.map((p) => p.id), conclusion: change.node, createdAt: now, provenance };
+			graphStore.rewriteLedgers({
+				nodes: [...graphStore.readNodes(), ...parts],
+				chains: [...graphStore.readChains(), chain],
+			});
 			return { removedNodeIds: [], createdNodeIds: parts.map((p) => p.id), chainsAdded: 1 };
 		}
 		case "connect": {
 			const provenance = connectionTopics(change.premises, nodes);
 			let conclusion = change.conclusion;
 			const created: string[] = [];
+			const newNodes: GraphNode[] = [];
 			if (conclusion === undefined) {
 				const idea: GraphNode = {
 					id: newGraphNodeId(),
@@ -216,11 +253,15 @@ export function applyTidyChange(graphStore: GraphStore, change: TidyChange, now 
 					createdAt: now,
 					provenance,
 				};
-				graphStore.appendNode(idea);
+				newNodes.push(idea);
 				conclusion = idea.id;
 				created.push(idea.id);
 			}
-			graphStore.appendChain({ id: newGraphChainId(), premises: [...new Set(change.premises)], conclusion, createdAt: now, provenance });
+			const chain: GraphChain = { id: newGraphChainId(), premises: [...new Set(change.premises)], conclusion, createdAt: now, provenance };
+			graphStore.rewriteLedgers({
+				nodes: [...graphStore.readNodes(), ...newNodes],
+				chains: [...graphStore.readChains(), chain],
+			});
 			return { removedNodeIds: [], createdNodeIds: created, chainsAdded: 1 };
 		}
 	}

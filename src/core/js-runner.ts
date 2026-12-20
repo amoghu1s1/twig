@@ -93,9 +93,16 @@ function scriptLiteral(value: string): string {
  *  Indirect eval is deliberate: a top-level `return` is a SyntaxError there
  *  (as it is in a normal script), so it cannot silently skip the tests. */
 export function buildJsWorkerSource(): string {
-	return `var MAX = ${JS_MAX_STDOUT_CHARS};
+	return `(function () {
+"use strict";
+var MAX = ${JS_MAX_STDOUT_CHARS};
 var current = 0, sent = 0, truncated = false;
 var rawPost = self.postMessage.bind(self);
+try {
+	Object.defineProperty(self, "postMessage", { value: function () {}, writable: false, configurable: false });
+} catch (err) {
+	self.postMessage = function () {};
+}
 function emit(text) {
 	if (truncated) return;
 	if (sent + text.length > MAX) {
@@ -126,9 +133,14 @@ function describeError(err) {
 	}
 	return "Thrown: " + show(err);
 }
-self.assert = function (condition, message) {
+var strictAssert = Object.freeze(function (condition, message) {
 	if (!condition) throw new Error(message || "Assertion failed");
-};
+});
+try {
+	Object.defineProperty(self, "assert", { value: strictAssert, writable: false, configurable: false });
+} catch (err) {
+	self.assert = strictAssert;
+}
 try {
 	self.fetch = function () { return Promise.reject(new Error("Network access is disabled in code exercises.")); };
 	self.XMLHttpRequest = undefined;
@@ -141,7 +153,9 @@ function run(message) {
 	var error, passed = message.tests === undefined ? undefined : true;
 	try {
 		var source = message.code;
-		if (message.tests !== undefined) source += "\\n;\\n" + message.tests;
+		if (message.tests !== undefined) {
+			source += "\\n;\\n(function (assert) {\\n" + message.tests + "\\n})(self.assert);";
+		}
 		(0, eval)(source);
 	} catch (err) {
 		error = describeError(err);
@@ -154,6 +168,7 @@ self.onmessage = function (event) {
 	if (!message || message.type !== "run") return;
 	run(message);
 };
+})();
 `;
 }
 
@@ -188,7 +203,10 @@ function execute(message) {
 		worker.onmessage = function (event) {
 			var d = event.data;
 			if (!d || d.id !== message.id) return;
-			if (d.type === "out") stdout += d.text;
+			if (d.type === "out" && typeof d.text === "string" && stdout.length < ${JS_MAX_STDOUT_CHARS}) {
+				var room = ${JS_MAX_STDOUT_CHARS} - stdout.length;
+				stdout += d.text.length > room ? d.text.slice(0, room) + "\\n[output truncated]\\n" : d.text;
+			}
 			else if (d.type === "done") finish({ error: d.error, passed: d.passed });
 		};
 		worker.onerror = function (event) {

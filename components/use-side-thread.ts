@@ -102,7 +102,21 @@ export function useSideThread(chatId: string, messages: readonly LhMessage[], ge
 				answering: Object.hasOwn(payload.answering, thread.id), text: payload.answering[thread.id] ?? "" });
 		} catch { /* a later change/resync retries a detached view's read */ }
 	}, [chatId]);
-	useEffect(() => { void refresh(); return () => { refreshSerial.current++; connection.current?.controller.abort(); }; }, [refresh]);
+	useEffect(() => {
+		connection.current?.controller.abort();
+		connection.current = null;
+		uncertain.current = null;
+		drafts.current.clear();
+		revision.current++;
+		setThreads([]);
+		dispatch({ type: "close" });
+		void refresh();
+		return () => {
+			refreshSerial.current++;
+			connection.current?.controller.abort();
+			connection.current = null;
+		};
+	}, [chatId, refresh]);
 	useServerEvent("side-chats-changed", (event) => { if (event.chatId === chatId) void refresh(); });
 	useServerEvent("record-changed", (event) => { if (event.chatId === chatId) void refresh(); });
 	useServerResync(() => { void refresh(); });
@@ -128,7 +142,7 @@ export function useSideThread(chatId: string, messages: readonly LhMessage[], ge
 				revision.current++; // an older GET must not rewind a newer stream tail
 				dispatch({ type: "text", threadId, text: event.text ?? "" });
 			}
-			else if (event.type === "error") throw new Error(event.error ?? "The side answer failed.");
+			if (event.type === "error") throw new Error(event.error ?? "The side answer failed.");
 		};
 		try {
 			for (;;) {

@@ -58,6 +58,8 @@ import {
 	type PracticeThinkingAction,
 } from "./contracts/practice.ts";
 import { foldPracticeLedger } from "./practice-ledger.ts";
+import { gradePracticeCheck, gradePracticeMatch } from "./practice-formats.ts";
+import { parsePracticeCheckInput, parsePracticeCodeInput, parsePracticeMatchInput } from "./tool-parts.ts";
 import { QUESTION_TOOLS, toolQuestionKind } from "./pending.ts";
 import { ChatInputError } from "./input-error.ts";
 import { parseComposerImages, type ComposerImage } from "./images.ts";
@@ -468,17 +470,53 @@ export function inputAppends(
 			if (occurrence.toolName !== expectedTool) {
 				throw new ChatInputError("structured submission format does not match the active problem");
 			}
+			let verifiedPassed = input.passed;
+			let sanitizedPayload: Record<string, unknown> = input.payload;
+			let isRunOnlyCode = false;
+			if (input.format === "check") {
+				const pose = parsePracticeCheckInput(active.input);
+				if (!pose) throw new ChatInputError("active check problem is missing grading data");
+				const selected = Array.isArray(input.payload.selected)
+					? input.payload.selected.filter((x): x is string => typeof x === "string")
+					: [];
+				const grade = gradePracticeCheck(pose, selected);
+				verifiedPassed = grade.correct;
+				const { expectedValues: _e, missedValues: _m, extraValues: _x, ...safePayload } = input.payload;
+				void _e; void _m; void _x;
+				sanitizedPayload = { ...safePayload, selected };
+			} else if (input.format === "match") {
+				const pose = parsePracticeMatchInput(active.input);
+				if (!pose) throw new ChatInputError("active match problem is missing grading data");
+				const rawMapping = input.payload.mapping;
+				const mapping: Record<string, string> = {};
+				if (rawMapping && typeof rawMapping === "object" && !Array.isArray(rawMapping)) {
+					for (const [k, v] of Object.entries(rawMapping)) {
+						if (typeof v === "string") mapping[k] = v;
+					}
+				}
+				const grade = gradePracticeMatch(pose, mapping);
+				verifiedPassed = grade.correct;
+				sanitizedPayload = {
+					mapping,
+					perItem: grade.perItem,
+					score: grade.score,
+				};
+			} else {
+				const pose = parsePracticeCodeInput(active.input);
+				if (!pose || pose.tests === undefined) isRunOnlyCode = true;
+			}
 			const marker = newPracticeStructuredSubmitMessage({
 				problemCallId: input.problemCallId,
 				format: input.format,
-				payload: input.payload,
-				passed: input.passed,
+				payload: sanitizedPayload,
+				passed: verifiedPassed,
 				...(input.thinking ? { thinking: input.thinking } : {}),
 				summaryText: input.summaryText,
 			});
 			const ledger = foldPracticeLedger(record.messages);
 			const cleanFirstPass =
-				input.passed === true &&
+				!isRunOnlyCode &&
+				verifiedPassed === true &&
 				!(input.thinking?.trim()) &&
 				(ledger.activeProblem?.attempts ?? 0) === 0 &&
 				(ledger.activeProblem?.hints ?? 0) === 0;

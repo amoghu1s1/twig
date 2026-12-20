@@ -16,12 +16,44 @@ interface CapabilityAssert {
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+
+function parseSemver(raw: string): { major: number; minor: number; patch: number; pre: string[] } | null {
+	const m = SEMVER_RE.exec(raw.trim());
+	if (!m) return null;
+	return {
+		major: Number(m[1]),
+		minor: Number(m[2]),
+		patch: Number(m[3]),
+		pre: m[4] ? m[4].split(".") : [],
+	};
+}
+
+/** SemVer 2.0.0 comparator. Returns -1 when unparseable so dependency gates
+ *  fail closed instead of silently passing via NaN. */
 export function compareSemver(actual: string, required: string): number {
-	const a = actual.split(".").map(Number);
-	const b = required.split(".").map(Number);
-	for (let i = 0; i < 3; i++) {
-		const diff = (a[i] ?? 0) - (b[i] ?? 0);
+	const a = parseSemver(actual);
+	const b = parseSemver(required);
+	if (!a || !b) return -1;
+	for (const diff of [a.major - b.major, a.minor - b.minor, a.patch - b.patch]) {
 		if (diff !== 0) return diff;
+	}
+	if (a.pre.length === 0 && b.pre.length === 0) return 0;
+	if (a.pre.length === 0) return 1;
+	if (b.pre.length === 0) return -1;
+	const len = Math.max(a.pre.length, b.pre.length);
+	for (let i = 0; i < len; i++) {
+		const ai = a.pre[i];
+		const bi = b.pre[i];
+		if (ai === undefined) return -1;
+		if (bi === undefined) return 1;
+		if (ai === bi) continue;
+		const aNum = /^\d+$/.test(ai);
+		const bNum = /^\d+$/.test(bi);
+		if (aNum && bNum) return Number(ai) - Number(bi);
+		if (aNum) return -1;
+		if (bNum) return 1;
+		return ai < bi ? -1 : 1;
 	}
 	return 0;
 }
@@ -44,7 +76,7 @@ export function createLocalNetworkService(enforcer: CapabilityAssert, signal: Ab
 				throw new Error(`network:local only permits loopback hosts (127.0.0.1, localhost, ::1); got "${parsed.hostname}"`);
 			}
 			const combinedSignal = init?.signal ? AbortSignal.any([signal, init.signal]) : signal;
-			return fetch(parsed.toString(), { ...init, signal: combinedSignal });
+			return fetch(parsed.toString(), { ...init, redirect: "error", signal: combinedSignal });
 		},
 	};
 }
@@ -55,7 +87,13 @@ function assertVaultRoot(vaultRoot: string): void {
 	}
 }
 
-function resolveInsideVault(vaultRoot: string, relativePath: string): string {
+function assertInsideRoot(realRoot: string, resolved: string, relativePath: string): void {
+	if (resolved !== realRoot && !resolved.startsWith(realRoot + path.sep)) {
+		throw new Error(`Vault path escapes root: ${relativePath}`);
+	}
+}
+
+function normalizeVaultCandidate(vaultRoot: string, relativePath: string): { realRoot: string; candidate: string } {
 	assertVaultRoot(vaultRoot);
 	const realRoot = fs.realpathSync(/* turbopackIgnore: true */ vaultRoot);
 	const normalizedRel = relativePath.replace(/\\/g, "/");
@@ -63,10 +101,60 @@ function resolveInsideVault(vaultRoot: string, relativePath: string): string {
 		throw new Error(`Invalid vault relative path: ${relativePath}`);
 	}
 	const candidate = path.resolve(realRoot, normalizedRel);
-	if (candidate !== realRoot && !candidate.startsWith(realRoot + path.sep)) {
-		throw new Error(`Vault path escapes root: ${relativePath}`);
+	assertInsideRoot(realRoot, candidate, relativePath);
+	return { realRoot, candidate };
+}
+
+function assertLexicalVaultPath(vaultRoot: string, relativePath: string): string {
+	assertVaultRoot(vaultRoot);
+	const normalizedRel = relativePath.replace(/\\/g, "/");
+	if (normalizedRel.includes("\0") || path.isAbsolute(normalizedRel)) {
+		throw new Error(`Invalid vault relative path: ${relativePath}`);
 	}
+	const resolvedRoot = path.resolve(vaultRoot);
+	const candidate = path.resolve(resolvedRoot, normalizedRel);
+	assertInsideRoot(resolvedRoot, candidate, relativePath);
 	return candidate;
+}
+
+function resolveInsideVault(
+	vaultRoot: string,
+	relativePath: string,
+	opts: { allowMissing?: boolean; rejectLeafSymlink?: boolean } = {},
+): string {
+	const { realRoot, candidate } = normalizeVaultCandidate(vaultRoot, relativePath);
+	if (opts.rejectLeafSymlink) {
+		try {
+			if (fs.lstatSync(/* turbopackIgnore: true */ candidate).isSymbolicLink()) {
+				throw new Error(`Vault symlink path is not permitted: ${relativePath}`);
+			}
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
+		}
+	}
+	if (!opts.allowMissing) {
+		const realTarget = fs.realpathSync(/* turbopackIgnore: true */ candidate);
+		assertInsideRoot(realRoot, realTarget, relativePath);
+		return realTarget;
+	}
+	// Walk up to the deepest existing ancestor and verify its realpath stays inside realRoot.
+	let probe = candidate;
+	const suffix: string[] = [];
+	for (;;) {
+		try {
+			const realAncestor = fs.realpathSync(/* turbopackIgnore: true */ probe);
+			assertInsideRoot(realRoot, realAncestor, relativePath);
+			const resolved = suffix.length > 0 ? path.join(realAncestor, ...suffix.reverse()) : realAncestor;
+			assertInsideRoot(realRoot, resolved, relativePath);
+			return resolved;
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") throw err;
+			const parent = path.dirname(probe);
+			if (parent === probe) throw new Error(`Vault path escapes root: ${relativePath}`);
+			suffix.push(path.basename(probe));
+			probe = parent;
+		}
+	}
 }
 
 /** External vault filesystem service gated by the "fs:vault" capability. */
@@ -79,17 +167,23 @@ export function createVaultFsService(enforcer: CapabilityAssert): PluginVaultFsS
 		},
 		async writeFile(vaultRoot: string, relativePath: string, content: string): Promise<void> {
 			enforcer.assert("fs:vault");
-			assertVaultRoot(vaultRoot);
+			assertLexicalVaultPath(vaultRoot, relativePath);
 			await fs.promises.mkdir(/* turbopackIgnore: true */ vaultRoot, { recursive: true });
-			const target = resolveInsideVault(vaultRoot, relativePath);
+			const target = resolveInsideVault(vaultRoot, relativePath, { allowMissing: true, rejectLeafSymlink: true });
 			await fs.promises.mkdir(path.dirname(target), { recursive: true });
 			await fs.promises.writeFile(/* turbopackIgnore: true */ target, content, "utf8");
 		},
 		async deleteFile(vaultRoot: string, relativePath: string): Promise<boolean> {
 			enforcer.assert("fs:vault");
-			const target = resolveInsideVault(vaultRoot, relativePath);
+			const { realRoot, candidate } = normalizeVaultCandidate(vaultRoot, relativePath);
 			try {
-				await fs.promises.unlink(/* turbopackIgnore: true */ target);
+				const stat = fs.lstatSync(/* turbopackIgnore: true */ candidate);
+				if (stat.isSymbolicLink()) {
+					throw new Error(`Vault symlink path is not permitted: ${relativePath}`);
+				}
+				const realTarget = fs.realpathSync(/* turbopackIgnore: true */ candidate);
+				assertInsideRoot(realRoot, realTarget, relativePath);
+				await fs.promises.unlink(/* turbopackIgnore: true */ realTarget);
 				return true;
 			} catch (err) {
 				if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return false;

@@ -55,7 +55,13 @@ export function commitPositions(input: unknown): Record<string, Position> {
 	}
 	if (Object.keys(positions).length === 0) return {};
 
-	stores.graphStore.writePositions(positions);
+	const existing = stores.graphStore.readPositions();
+	const merged: Record<string, Position> = {};
+	for (const [id, pos] of Object.entries(existing)) {
+		if (known.has(id)) merged[id] = pos;
+	}
+	Object.assign(merged, positions);
+	stores.graphStore.writePositions(merged);
 
 	// The graph grew past what the client knew (a merge landed mid-drag):
 	// absorb the new nodes with the client's rest state as anchors. The

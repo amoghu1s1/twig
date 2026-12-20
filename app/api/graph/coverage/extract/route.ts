@@ -10,7 +10,8 @@
  * flight (the dock is the source of truth for that); failures are logged
  * by the pipeline and leave coverage untouched — the button stays honest.
  */
-import { extraction, extractionStatuses } from "@/src/server";
+import { foldWarrantLedger } from "@/src/core";
+import { extraction, extractionStatuses, getChat } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
@@ -28,9 +29,17 @@ export async function POST(request: Request) {
 	if (extractionStatuses().some((run) => run.kind === "chat" && run.chatId === chatId)) {
 		return Response.json({ error: "An extraction run is already in flight for this session" }, { status: 409 });
 	}
+	const record = getChat(chatId);
+	if (!record) {
+		return Response.json({ error: "Chat not found" }, { status: 404 });
+	}
+	const eligibleMessageIds =
+		record.tree && record.tree.nodes.length > 0
+			? foldWarrantLedger(record.messages, record.tree).warrantedMessageIds
+			: undefined;
 	// Fire-and-forget, like the trigger: the dock + the coverage panel's
 	// running flags track progress; the promise never blocks the response.
-	void extraction.runExtraction(chatId).catch((err: unknown) => {
+	void extraction.runExtraction(chatId, { eligibleMessageIds }).catch((err: unknown) => {
 		console.error(`[chat ${chatId}] manual extraction failed:`, err);
 	});
 	return Response.json({ started: true }, { status: 202 });

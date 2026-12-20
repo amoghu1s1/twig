@@ -626,6 +626,7 @@ export function DockOverlay({
 										/>
 									) : practice && activeProblemToolName === PRACTICE_CHECK_TOOL ? (
 										<PracticeCheckDock
+											key={practice.toolCallId}
 											problemCallId={practice.toolCallId}
 											input={practice.input}
 											expanded={expanded}
@@ -639,6 +640,7 @@ export function DockOverlay({
 										/>
 									) : practice && activeProblemToolName === PRACTICE_MATCH_TOOL ? (
 										<PracticeMatchDock
+											key={practice.toolCallId}
 											problemCallId={practice.toolCallId}
 											input={practice.input}
 											expanded={expanded}
@@ -652,6 +654,7 @@ export function DockOverlay({
 										/>
 									) : practice && activeProblemToolName === PRACTICE_CODE_TOOL ? (
 										<PracticeCodeDock
+											key={practice.toolCallId}
 											problemCallId={practice.toolCallId}
 											input={practice.input}
 											expanded={expanded}
@@ -665,6 +668,7 @@ export function DockOverlay({
 										/>
 									) : practice ? (
 										<PracticeDock
+											key={practice.toolCallId}
 											viewReader={practiceViewReader}
 											problemCallId={practice.toolCallId}
 											input={practice.input as { statement: string }}

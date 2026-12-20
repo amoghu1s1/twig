@@ -2,7 +2,7 @@ import { findMistakes, mergeMistakes, type MistakeRecord } from "../core/mistake
 import type { PiEngine } from "../agent/models.ts";
 import { readMistakes, updateMistakes, writeMistakes } from "../store/mistakes.ts";
 import { effectiveSettings, stores } from "./stores.ts";
-import { analyzeMistake } from "./mistake-analysis.ts";
+import { AnalysisUnavailable, analyzeMistake } from "./mistake-analysis.ts";
 
 /**
  * Finding and analyzing the learner's mistakes (mistakes fork, 2026-11-08 —
@@ -131,22 +131,24 @@ function patch(id: string, fields: Partial<MistakeRecord>): void {
 
 /** Queue analyses for these mistakes (pending ones not already running),
  *  honoring the settings' rolling-24h attempt cap. */
-export function enqueueAnalyses(ids: readonly string[]): void {
-	if (ids.length === 0) return;
+export function enqueueAnalyses(ids: readonly string[]): { enqueued: number; rateLimited: number } {
+	if (ids.length === 0) return { enqueued: 0, rateLimited: 0 };
 	const s = state();
 	const records = readMistakes();
 	const byId = new Map(records.map((r) => [r.id, r]));
 	const fresh = ids.filter((id) => !s.running.has(id) && byId.has(id));
-	if (fresh.length === 0) return;
+	if (fresh.length === 0) return { enqueued: 0, rateLimited: 0 };
 	const cap = effectiveSettings().agent.mistakeAnalysis.dailyCap;
 	// In-flight calls have not stamped `analyzedAt` yet — count them too so
 	// two near-simultaneous scans cannot both spend the last permit.
 	let used = analysesInLastDay(Date.now(), records) + s.running.size;
 	const allowed: string[] = [];
+	let rateLimited = 0;
 	for (const id of fresh) {
 		if (used >= cap) {
 			// No call, no `analyzedAt` (that would count this non-attempt
 			// against tomorrow's budget too). The tab explains and retries.
+			rateLimited += 1;
 			patch(id, {
 				status: "failed",
 				analysis: undefined,
@@ -157,7 +159,7 @@ export function enqueueAnalyses(ids: readonly string[]): void {
 		used += 1;
 		allowed.push(id);
 	}
-	if (allowed.length === 0) return;
+	if (allowed.length === 0) return { enqueued: 0, rateLimited };
 	if (s.running.size === 0) {
 		s.total = 0;
 		s.done = 0;
@@ -174,10 +176,11 @@ export function enqueueAnalyses(ids: readonly string[]): void {
 				patch(id, { status: "ready", analysis, error: undefined, analyzedAt: new Date().toISOString() });
 			} catch (err) {
 				const aborted = err instanceof Error && err.name === "AbortError";
+				const unavailable = err instanceof AnalysisUnavailable;
 				patch(id, {
 					status: "failed",
 					error: aborted ? "Cancelled." : err instanceof Error ? err.message : "Analysis failed.",
-					analyzedAt: new Date().toISOString(),
+					...(!aborted && !unavailable ? { analyzedAt: new Date().toISOString() } : {}),
 				});
 			} finally {
 				s.running.delete(id);
@@ -186,6 +189,7 @@ export function enqueueAnalyses(ids: readonly string[]): void {
 			}
 		})();
 	}
+	return { enqueued: allowed.length, rateLimited };
 }
 
 /** After a turn settles: record the session's new misses and analyze them
@@ -201,11 +205,11 @@ export function mistakesAfterTurn(chatId: string): void {
 }
 
 /** Re-run one mistake's analysis (a failed or stale one). */
-export function retryMistake(id: string): boolean {
-	if (!readMistakes().some((r) => r.id === id)) return false;
+export function retryMistake(id: string): "ok" | "not_found" | "rate_limited" {
+	if (!readMistakes().some((r) => r.id === id)) return "not_found";
 	patch(id, { status: "pending", error: undefined });
-	enqueueAnalyses([id]);
-	return true;
+	const res = enqueueAnalyses([id]);
+	return res.rateLimited > 0 && res.enqueued === 0 ? "rate_limited" : "ok";
 }
 
 /** Abort every queued/running analysis (they land as failed: Cancelled). */

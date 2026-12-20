@@ -1,8 +1,9 @@
 /**
  * Opt-in pre-pose verifier for Practice v2 (`verifySolutions: true`):
- * solves the posed problem blind (without seeing `modelSolution`) on the
- * configured Cheap model slot (or runs a two-pass consistency check) before
- * the learner sees it. Capped at 1 retry per turn by PracticeGate.
+ * runs a single-pass consistency check comparing the problem statement
+ * (and options/items/tests) against the committed `modelSolution` / answer
+ * key on the configured Cheap model slot before the learner sees it.
+ * Capped at 1 retry per turn by PracticeGate.
  */
 
 import { Type } from "typebox";

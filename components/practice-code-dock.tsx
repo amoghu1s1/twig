@@ -20,7 +20,7 @@ import {
 	insertIndent,
 	isRunShortcut,
 	lastRunIsCurrent,
-	parsePracticeCodeInput,
+	parsePracticeCodePrompt,
 	restoreLiteralNewlines,
 	type CodeRuntime,
 	type PracticeThinkingAction,
@@ -63,7 +63,7 @@ export function PracticeCodeDock({
 	runtimeOverride,
 	registerQuoteTarget,
 }: PracticeCodeDockProps) {
-	const parsed = useMemo(() => parsePracticeCodeInput(input), [input]);
+	const parsed = useMemo(() => parsePracticeCodePrompt(input), [input]);
 	const starter = parsed?.starterCode ?? "";
 	const [state, dispatch] = useReducer(exerciseReducer, starter, initialExerciseState);
 	const [thinking, setThinking] = useState("");
@@ -100,7 +100,7 @@ export function PracticeCodeDock({
 	const current = lastRunIsCurrent(state);
 
 	const run = async () => {
-		if (!canRun(state)) return;
+		if (!canRun(state) || isDisabled) return;
 		const code = state.code;
 		dispatch({ type: "run-start" });
 		try {
@@ -121,9 +121,7 @@ export function PracticeCodeDock({
 	const submit = () => {
 		if (!submittable || !state.lastRun) return;
 		const lastRun = state.lastRun;
-		const passed = graded
-			? lastRun.passed === true
-			: !lastRun.error && !lastRun.timedOut;
+		const passed = graded ? lastRun.passed === true : false;
 		const note = thinkingRef.current.trim();
 		const statusLabel = lastRun.timedOut
 			? "Timed out"
@@ -237,7 +235,7 @@ export function PracticeCodeDock({
 							variant="secondary"
 							size="sm"
 							data-testid="practice-code-run"
-							disabled={!canRun(state)}
+							disabled={!canRun(state) || isDisabled}
 							onClick={() => void run()}
 						>
 							<PlayIcon />

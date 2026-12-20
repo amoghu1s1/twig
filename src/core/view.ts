@@ -34,7 +34,7 @@
 
 import type { AssistantMessage, ImageContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { LhMarkerMessage, LhMessage } from "./native-messages.ts";
-import { isPracticePoseTool, modelSolutionForConclude, nativePoseBlocked, PRACTICE_CONCLUDE_TOOL, problemInputForConclude, SEND_TO_USER_TOOL, sendToUserText, pluginQuestionResultMatches } from "./native-messages.ts";
+import { activeProblemOf, isPracticePoseTool, modelSolutionForConclude, nativePoseBlocked, PRACTICE_CONCLUDE_TOOL, problemInputForConclude, SEND_TO_USER_TOOL, sendToUserText, pluginQuestionResultMatches } from "./native-messages.ts";
 import { readPluginQuestionMessageAnnotation, readPluginQuestionCancellation, type PluginQuestionAnnotationRead } from "./plugin-questions.ts";
 import { pluginProblemForCall, type PluginProblemSnapshot } from "./plugin-problems.ts";
 import { activeCompactionOf, type CompactionDetails } from "./compaction.ts";
@@ -236,6 +236,7 @@ function projectRange(
 		return last && last.role === "assistant" ? last : undefined;
 	};
 
+	const activePoseId = activeProblemOf(messages)?.toolCallId ?? null;
 	for (let mi = startIndex; mi < messages.length; mi++) {
 		const m = messages[mi]!;
 		const role = (m as { role?: string }).role;
@@ -342,6 +343,11 @@ function projectRange(
 						continue;
 					}
 					const part = toolPartOf(block, live, streamingMessage);
+					if (isPracticePoseTool(block.name) && block.id === activePoseId && part.input && typeof part.input === "object" && !Array.isArray(part.input)) {
+						const { modelSolution: _m, correctAnswer: _a, correctMapping: _cm, ...stripped } = part.input as Record<string, unknown>;
+						void _m; void _a; void _cm;
+						part.input = stripped;
+					}
 					const pluginProblem = pluginProblemForCall(messages, { messageId: m.id, contentIndex, toolCallId: block.id, toolName: block.name });
 					if (pluginProblem) { part.pluginProblem = pluginProblem; part.input = pluginProblem.input; }
 					if (

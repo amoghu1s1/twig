@@ -777,7 +777,7 @@ export function createPluginHost(deps: PluginHostDependencies) {
 			if (!operationId.test(operation)) throw new PluginHostError(400, "Invalid plugin operation id");
 			const rpcEntry = activation.contributions.getRpc(operation);
 			if (rpcEntry) {
-				try { validateRpcInput(operation, rpcEntry.inputSchema, input); }
+				try { validateRpcInput(operation, rpcEntry.inputSchema, input, rpcEntry.validator); }
 				catch (err) { throw new PluginHostError(400, errorText(err)); }
 				return rpcEntry.handler(input, { pluginId: id, signal: activation.controller.signal });
 			}
@@ -792,7 +792,7 @@ export function createPluginHost(deps: PluginHostDependencies) {
 			if (!operationId.test(operation)) throw new PluginHostError(400, "Invalid plugin operation id");
 			const streamEntry = activation.contributions.getStream(operation);
 			if (!streamEntry) throw new PluginHostError(404, `Unknown plugin stream operation: ${operation}`);
-			try { validateRpcInput(operation, streamEntry.inputSchema, input); }
+			try { validateRpcInput(operation, streamEntry.inputSchema, input, streamEntry.validator); }
 			catch (err) { throw new PluginHostError(400, errorText(err)); }
 			const combined = callerSignal ? AbortSignal.any([activation.controller.signal, callerSignal]) : activation.controller.signal;
 			for await (const chunk of streamEntry.stream(input, { pluginId: id, signal: combined })) {

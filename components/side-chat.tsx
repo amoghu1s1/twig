@@ -492,8 +492,11 @@ function SideComposer({
 		const sent = text;
 		setText("");
 		const accepted = await store.ask(view.key);
-		// Refused: put the question back (the store kept its copy).
-		if (!accepted) setText(store.composerText.get(view.key) ?? sent);
+		// Refused: put the question back only if the user hasn't typed something new.
+		if (!accepted) {
+			const fallback = store.composerText.get(view.key) ?? sent;
+			setText((curr) => (curr.length === 0 ? fallback : curr));
+		}
 	};
 	const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
 		// The side composer owns its keys: the question dock's Tab walk, the
@@ -692,7 +695,7 @@ export function SideSelectionAsk({
 			const inSettledPractice = Boolean(startPractice && startPractice.hasAttribute("data-side-enabled"));
 
 			const anchor = end ? store.blocks.get(end.getAttribute("data-side-block") ?? "") : undefined;
-			const askable = !!(anchor && start && end?.hasAttribute("data-side-enabled"));
+			const askable = !!(anchor && start && start.hasAttribute("data-side-enabled") && end?.hasAttribute("data-side-enabled"));
 			const scopeEl = scopeRef?.current ?? document.body;
 			const highlightTarget = highlights && (inSettledTutor || inSettledSide) ? captureHighlightTarget(scopeEl, range) : null;
 

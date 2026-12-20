@@ -151,7 +151,15 @@ export const backend: PluginBackendModuleV2 = {
 				// Ignore malformed or absent legacy settings.json
 			}
 			fs.mkdirSync(ctx.dataDirectory, { recursive: true });
-			fs.writeFileSync(settingsMarker, JSON.stringify({ migratedAt: new Date().toISOString() }), "utf8");
+			const tmpMarker = `${settingsMarker}.${process.pid}.${Date.now()}.tmp`;
+			const fd = fs.openSync(tmpMarker, "w");
+			try {
+				fs.writeFileSync(fd, JSON.stringify({ migratedAt: new Date().toISOString() }), "utf8");
+				fs.fsyncSync(fd);
+			} finally {
+				fs.closeSync(fd);
+			}
+			fs.renameSync(tmpMarker, settingsMarker);
 		}
 
 		const cardsFile = path.join(ctx.dataDirectory, "anki", "cards.json");
@@ -285,7 +293,9 @@ export const backend: PluginBackendModuleV2 = {
 					noteIds = ids.filter((id): id is number => typeof id === "number");
 					added += noteIds.length;
 				}
-				store.upsertRecords([{ ...record, deliveredAt: now(), noteIds }]);
+				if (noteIds.length > 0) {
+					store.upsertRecords([{ ...record, deliveredAt: now(), noteIds }]);
+				}
 			}
 			return { added, alreadyInAnki, waiting: 0, ankiReachable: true };
 		}

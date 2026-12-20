@@ -220,10 +220,7 @@ export function createMiddlewarePipeline(opts: MiddlewarePipelineOptions = {}) {
 			};
 			for (const entry of [...promptHooks]) {
 				if (entry.signal.aborted) continue;
-				const snapshot: PromptMiddlewareContext = {
-					...current,
-					...(current.metadata ? { metadata: { ...current.metadata } } : {}),
-				};
+				const snapshot: PromptMiddlewareContext = structuredClone(current);
 				try {
 					const result = (await runWithTimeout(
 						(sig) => entry.fn(snapshot, sig),
@@ -235,22 +232,19 @@ export function createMiddlewarePipeline(opts: MiddlewarePipelineOptions = {}) {
 						recordWarning(entry.pluginId, "prompt", entry.id, "invalid-result", "Middleware returned non-object result");
 						continue;
 					}
-					if (result.systemPrompt !== undefined) {
-						if (typeof result.systemPrompt !== "string") {
-							recordWarning(entry.pluginId, "prompt", entry.id, "invalid-result", "systemPrompt must be a string");
-							continue;
-						}
-						current = { ...current, systemPrompt: result.systemPrompt };
+					if (result.systemPrompt !== undefined && typeof result.systemPrompt !== "string") {
+						recordWarning(entry.pluginId, "prompt", entry.id, "invalid-result", "systemPrompt must be a string");
+						continue;
 					}
-					if (result.append !== undefined) {
-						if (typeof result.append !== "string") {
-							recordWarning(entry.pluginId, "prompt", entry.id, "invalid-result", "append must be a string");
-							continue;
-						}
-						if (result.append.trim()) {
-							current = { ...current, systemPrompt: `${current.systemPrompt}\n\n${result.append}` };
-						}
+					if (result.append !== undefined && typeof result.append !== "string") {
+						recordWarning(entry.pluginId, "prompt", entry.id, "invalid-result", "append must be a string");
+						continue;
 					}
+					let nextPrompt = result.systemPrompt !== undefined ? result.systemPrompt : current.systemPrompt;
+					if (result.append !== undefined && result.append.trim()) {
+						nextPrompt = `${nextPrompt}\n\n${result.append}`;
+					}
+					current = { ...current, systemPrompt: nextPrompt };
 				} catch (err) {
 					recordWarning(
 						entry.pluginId,
@@ -271,10 +265,7 @@ export function createMiddlewarePipeline(opts: MiddlewarePipelineOptions = {}) {
 			};
 			for (const entry of [...turnBeforeHooks]) {
 				if (entry.signal.aborted) continue;
-				const snapshot: TurnBeforeMiddlewareContext = {
-					...current,
-					...(current.metadata ? { metadata: { ...current.metadata } } : {}),
-				};
+				const snapshot: TurnBeforeMiddlewareContext = structuredClone(current);
 				try {
 					const result = (await runWithTimeout(
 						(sig) => entry.fn(snapshot, sig),
@@ -286,20 +277,19 @@ export function createMiddlewarePipeline(opts: MiddlewarePipelineOptions = {}) {
 						recordWarning(entry.pluginId, "turn-before", entry.id, "invalid-result", "Middleware returned non-object result");
 						continue;
 					}
-					if (result.userInput !== undefined) {
-						if (typeof result.userInput !== "string") {
-							recordWarning(entry.pluginId, "turn-before", entry.id, "invalid-result", "userInput must be a string");
-							continue;
-						}
-						current = { ...current, userInput: result.userInput };
+					if (result.userInput !== undefined && typeof result.userInput !== "string") {
+						recordWarning(entry.pluginId, "turn-before", entry.id, "invalid-result", "userInput must be a string");
+						continue;
 					}
-					if (result.metadata !== undefined) {
-						if (!result.metadata || typeof result.metadata !== "object" || Array.isArray(result.metadata)) {
-							recordWarning(entry.pluginId, "turn-before", entry.id, "invalid-result", "metadata must be an object");
-							continue;
-						}
-						current = { ...current, metadata: { ...current.metadata, ...result.metadata } };
+					if (result.metadata !== undefined && (!result.metadata || typeof result.metadata !== "object" || Array.isArray(result.metadata))) {
+						recordWarning(entry.pluginId, "turn-before", entry.id, "invalid-result", "metadata must be an object");
+						continue;
 					}
+					current = {
+						...current,
+						...(result.userInput !== undefined ? { userInput: result.userInput } : {}),
+						...(result.metadata !== undefined ? { metadata: structuredClone({ ...current.metadata, ...result.metadata }) } : {}),
+					};
 				} catch (err) {
 					recordWarning(
 						entry.pluginId,
@@ -317,7 +307,8 @@ export function createMiddlewarePipeline(opts: MiddlewarePipelineOptions = {}) {
 			for (const entry of [...turnAfterHooks]) {
 				if (entry.signal.aborted) continue;
 				try {
-					await runWithTimeout((sig) => entry.fn(context, sig), entry.signal, entry.timeoutMs);
+					const snapshot = structuredClone(context);
+					await runWithTimeout((sig) => entry.fn(snapshot, sig), entry.signal, entry.timeoutMs);
 				} catch (err) {
 					recordWarning(
 						entry.pluginId,
@@ -336,8 +327,9 @@ export function createMiddlewarePipeline(opts: MiddlewarePipelineOptions = {}) {
 			for (const entry of [...graphWriteHooks]) {
 				if (entry.signal.aborted) continue;
 				try {
+					const snapshot = { operation: initial.operation, payload: structuredClone(payload) };
 					const result = (await runWithTimeout(
-						(sig) => entry.fn({ operation: initial.operation, payload }, sig),
+						(sig) => entry.fn(snapshot, sig),
 						entry.signal,
 						entry.timeoutMs,
 					)) as GraphWriteMiddlewareResult | void;
@@ -346,7 +338,7 @@ export function createMiddlewarePipeline(opts: MiddlewarePipelineOptions = {}) {
 						recordWarning(entry.pluginId, "graph-write", entry.id, "invalid-result", "Middleware returned non-object result");
 						continue;
 					}
-					if (result.payload !== undefined) payload = result.payload;
+					if (result.payload !== undefined) payload = structuredClone(result.payload);
 					if (result.skip === true) {
 						skip = true;
 						break;
@@ -370,8 +362,9 @@ export function createMiddlewarePipeline(opts: MiddlewarePipelineOptions = {}) {
 			for (const entry of [...warrantHooks]) {
 				if (entry.signal.aborted) continue;
 				try {
+					const snapshot = structuredClone(context);
 					const result = (await runWithTimeout(
-						(sig) => entry.fn(context, sig),
+						(sig) => entry.fn(snapshot, sig),
 						entry.signal,
 						entry.timeoutMs,
 					)) as WarrantHookResult | void;

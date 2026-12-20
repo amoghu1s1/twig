@@ -44,14 +44,17 @@ export function parseDiscussionAsk(body: unknown): { ok: true; value: Discussion
 	if (!question) return { ok: false, error: "question is required" };
 	if (!isReadingMode(b.mode)) return { ok: false, error: "mode must be researched or model" };
 	const value: DiscussionAsk = { question, mode: b.mode };
-	const threadId = str(b.threadId, 200);
+	const SAFE_ID = /^[A-Za-z0-9._:-]+$/;
+	const rawThreadId = str(b.threadId, 200);
+	if (rawThreadId !== undefined && !SAFE_ID.test(rawThreadId)) return { ok: false, error: "Invalid threadId" };
+	const threadId = rawThreadId;
 	const passage = typeof b.passage === "string" ? b.passage.replace(/\s+/g, " ").trim().slice(0, MAX_PASSAGE_CHARS) : "";
 	if (threadId && passage) return { ok: false, error: "Give a threadId (continue) or a passage (new thread), not both" };
 	if (threadId) value.threadId = threadId;
 	if (passage) {
 		value.passage = passage;
 		const blockKey = str(b.blockKey, 200);
-		if (blockKey) value.blockKey = blockKey;
+		if (blockKey && SAFE_ID.test(blockKey)) value.blockKey = blockKey;
 	}
 	return { ok: true, value };
 }

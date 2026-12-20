@@ -74,19 +74,6 @@ function normalizeTargets(raw: unknown): string[] {
 	return [...new Set(raw.filter((t): t is string => typeof t === "string" && t.length > 0))];
 }
 
-function isPluginPoseTool(
-	m: LhMessage,
-	contentIndex: number,
-	block: { id: string; name: string },
-	cleanIds: Set<string>,
-): boolean {
-	if (!cleanIds.has(block.id)) return false;
-	if (isPracticePoseTool(block.name)) return true;
-	// Also detect persisted plugin problem pose acks on toolResult details, or
-	// fall back cleanly when caller only has native pose tools.
-	return false;
-}
-
 export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedger {
 	const cleanIds = cleanToolCallIds(messages);
 
@@ -181,7 +168,10 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 				continue;
 			}
 			if (marker.customType === "plugin-problem-submission" && activePose) {
-				activePose.attempts += 1;
+				const details = marker.details as { problemCallId?: string } | undefined;
+				if (!details?.problemCallId || details.problemCallId === activePose.toolCallId) {
+					activePose.attempts += 1;
+				}
 				continue;
 			}
 			continue;
@@ -192,7 +182,7 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 		for (let bi = 0; bi < assistant.content.length; bi++) {
 			const block = assistant.content[bi]!;
 			if (block.type !== "toolCall") continue;
-			if (isPluginPoseTool(m, bi, block, cleanIds) || (cleanIds.has(block.id) && pluginPoseIds.has(block.id))) {
+			if (cleanIds.has(block.id) && (isPracticePoseTool(block.name) || pluginPoseIds.has(block.id))) {
 				const args = (block.arguments ?? {}) as Record<string, unknown>;
 				const targets = normalizeTargets(args.target);
 				const topic = typeof args.topic === "string" && args.topic.trim().length > 0 ? args.topic.trim() : undefined;
@@ -249,7 +239,6 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 						}
 					} else if (outcome === "solved" || outcome === "solvedWithHints") {
 						if (t.status !== "missed") t.status = "shaky";
-						else t.status = "shaky";
 						if (!wantsRetest) {
 							t.needsRetest = false;
 							clearedTargets.add(tid);
@@ -288,7 +277,7 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 					}
 				}
 
-				if (wantsRetest) {
+				if (wantsRetest && !retestQueue.some((item) => item.problemCallId === pose.toolCallId)) {
 					retestQueue.push({
 						problemCallId: pose.toolCallId,
 						statement: pose.statement.replace(/\s+/g, " ").trim().slice(0, 120),

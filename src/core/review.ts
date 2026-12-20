@@ -265,6 +265,7 @@ function reviewStamp(summary: ChatSummary): string | null {
 	if (typeof summary.updatedAt !== "string" || summary.updatedAt.length === 0) return null;
 	if (typeof summary.messageCount !== "number" || !Number.isFinite(summary.messageCount)) return null;
 	return [
+		summary.id,
 		summary.updatedAt,
 		summary.messageCount,
 		summary.phase ?? "",

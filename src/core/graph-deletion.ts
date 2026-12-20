@@ -233,9 +233,10 @@ export function deleteSourcesTraces(graphStore: GraphStore, sourceIds: ReadonlyS
 	//    implication node carries the chain's arg_ id — stale resting spots
 	//    would pin nothing; pruning keeps the ledger honest and the
 	//    revision moving for exactly the right reason).
+	const survivingChainIds = new Set(outChains.map((line) => line.id));
 	const deadChainIds = new Set(
 		chainLines
-			.filter((line) => !outChains.includes(line))
+			.filter((line) => !survivingChainIds.has(line.id))
 			.map((line) => line.id),
 	);
 	const positions = graphStore.readPositions();

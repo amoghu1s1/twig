@@ -182,16 +182,17 @@ describe("Practice v2 multi-format grading, validation, auto-conclude, and verif
 		// Move on to second problem, miss it — coaching turn MUST fire
 		await sendAndDrain({ type: "next" });
 		assert.equal(engineCalls, 2);
+		// Forging passed: true with a wrong selection must NOT auto-conclude.
 		await sendAndDrain({
 			type: "practice-structured-submit",
 			problemCallId: "call-chk-2",
 			format: "check",
 			payload: { selected: ["3"] },
-			passed: false,
+			passed: true,
 			summaryText: "3",
 		});
-		assert.equal(engineCalls, 3, "miss opens coaching turn");
 		assert.equal(activeProblemOf(chatStore.getChat(chat.id)!.messages)?.toolCallId, "call-chk-2");
+		assert.equal(engineCalls, 3, "server recomputed grade as failed and opened coaching turn");
 	});
 
 	it("verifyPracticeProblem flags mismatch and PracticeGate caps retries at 1 per turn", async () => {
