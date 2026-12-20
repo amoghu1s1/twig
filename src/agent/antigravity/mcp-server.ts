@@ -199,7 +199,7 @@ function readBody(req: http.IncomingMessage): Promise<string> {
 	return new Promise((resolve, reject) => {
 		req.on("error", reject);
 		if (Number(req.headers["content-length"]) > MAX_REQUEST_BODY_BYTES) {
-			req.resume();
+			req.pause();
 			reject(new RequestBodyTooLarge());
 			return;
 		}
@@ -212,6 +212,7 @@ function readBody(req: http.IncomingMessage): Promise<string> {
 			if (bytes > MAX_REQUEST_BODY_BYTES) {
 				exceeded = true;
 				chunks.length = 0;
+				req.pause();
 				reject(new RequestBodyTooLarge());
 				return;
 			}
@@ -410,6 +411,7 @@ export async function createDirectMcpServer(tools: readonly AgentTool<any, any>[
 				reject("bodyLimit");
 				failTransport("Antigravity MCP request body too large");
 				res.setHeader("Connection", "close");
+				res.once("finish", () => { req.destroy(); });
 				sendJson(res, 413, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request body too large" } });
 				return;
 			}
@@ -565,6 +567,8 @@ export async function createDirectMcpServer(tools: readonly AgentTool<any, any>[
 		try {
 			await work;
 		} finally {
+			res.off("close", onDisconnect);
+			res.off("error", onDisconnect);
 			turn.requests.delete(id);
 		}
 	}

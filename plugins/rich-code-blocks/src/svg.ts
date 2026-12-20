@@ -88,7 +88,9 @@ export function sanitizeSvg(source: string, label: string, language?: Language):
     return ENUMS[name]?.includes(value) ? value : undefined;
   }
   const assignedIds = new Set<string>();
-  function copy(element: Element): SVGElement | undefined {
+  const MAX_SVG_DEPTH = 64;
+  function copy(element: Element, depth = 0): SVGElement | undefined {
+    if (depth > MAX_SVG_DEPTH) return undefined;
     if (element.namespaceURI !== NS || !ELEMENTS.has(element.localName)) return undefined;
     const output = document.createElementNS(NS, element.localName);
     for (const attribute of element.attributes) {
@@ -120,7 +122,7 @@ export function sanitizeSvg(source: string, label: string, language?: Language):
     }
     for (const child of element.childNodes) {
       if (child.nodeType === Node.TEXT_NODE && ["text", "tspan", "title", "desc"].includes(element.localName)) output.append(document.createTextNode(child.textContent ?? ""));
-      else if (child.nodeType === Node.ELEMENT_NODE) { const safe = copy(child as Element); if (safe) output.append(safe); }
+      else if (child.nodeType === Node.ELEMENT_NODE) { const safe = copy(child as Element, depth + 1); if (safe) output.append(safe); }
     }
     return output;
   }

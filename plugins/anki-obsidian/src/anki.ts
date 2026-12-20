@@ -54,8 +54,18 @@ export function deckTopic(deck: string): string {
 	return deck.startsWith(`${ANKI_DECK_ROOT}::`) ? deck.slice(ANKI_DECK_ROOT.length + 2) : deck;
 }
 
+const SAFE_NODE_ID_RE = /^[A-Za-z0-9._-]+$/;
+
 export function nodeTag(nodeId: string): string {
 	return `lh::${nodeId}`;
+}
+
+export function ankiFindTagQuery(nodeId: string): string {
+	if (!SAFE_NODE_ID_RE.test(nodeId)) {
+		throw new Error(`Invalid nodeId for AnkiConnect search query: ${JSON.stringify(nodeId)}`);
+	}
+	const escaped = nodeTag(nodeId).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+	return `"tag:${escaped}"`;
 }
 
 export function cardTags(record: Pick<AnkiNoteRecord, "nodeId">, card: Pick<AnkiCard, "kind" | "format">): string[] {

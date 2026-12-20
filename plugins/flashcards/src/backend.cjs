@@ -106,6 +106,18 @@ function activate(ctx) {
   if (!ctx.workers?.register || !ctx.learning?.graph) fail('This app build does not provide the plugin capabilities required by Flashcards.');
   const store = openStore(ctx.dataDirectory);
   const preflights = new Map(), tickets = new Map(), observers = new Map(), applicationErrors = new Map();
+  const TICKET_TTL_MS = 30 * 60_000;
+  const MAX_TICKETS = 500;
+  function pruneTickets(now) {
+    for (const [key, entry] of tickets) {
+      if (typeof entry.createdAt === 'number' && now - entry.createdAt > TICKET_TTL_MS) tickets.delete(key);
+    }
+    while (tickets.size >= MAX_TICKETS) {
+      const oldest = tickets.keys().next().value;
+      if (oldest === undefined) break;
+      tickets.delete(oldest);
+    }
+  }
   let disposed = false, sourceCleanupError = null;
   const alive = () => { if (disposed || ctx.signal.aborted) fail('Flashcards is disabled.'); };
   const notify = (topic = 'changed') => { if (!disposed && !ctx.signal.aborted) ctx.events.emit(topic); };
@@ -550,7 +562,8 @@ function activate(ctx) {
     const active = reviewCues(p, scope);
     const chosen = ([1, 3].includes(p.schedule.state) && active.find(c => c.id === p.learningCueId)) || scheduler.chooseCue(active);
     const id = randomUUID();
-    tickets.set(id, { id, propositionId: p.id, cueId: chosen.id, version: p.version, settingsHash: reviewConfiguration(s.settings), day: scheduler.studyDay(now, s.settings.dayStart), scope: structuredClone(scope), admittingDeckId, revealed: false });
+    pruneTickets(now);
+    tickets.set(id, { id, createdAt: now, propositionId: p.id, cueId: chosen.id, version: p.version, settingsHash: reviewConfiguration(s.settings), day: scheduler.studyDay(now, s.settings.dayStart), scope: structuredClone(scope), admittingDeckId, revealed: false });
     return { ticket: { id, propositionId: p.id, cueId: chosen.id, question: chosen.question, propositionName: p.name }, remaining };
   });
   register('reveal-review', ({ ticketId }) => {

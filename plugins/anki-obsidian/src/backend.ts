@@ -9,6 +9,7 @@
  *   - fs:vault        (scoped Obsidian vault Markdown writer)
  */
 
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -16,6 +17,7 @@ import type { PluginBackendContextV2, PluginBackendModuleV2, PluginCallPurpose }
 type RpcInputSchema = NonNullable<Parameters<PluginBackendContextV2["rpc"]["register"]>[0]["inputSchema"]>;
 import {
 	DEFAULT_ANKICONNECT_URL,
+	ankiFindTagQuery,
 	ankiModelDefinitions,
 	birthSource,
 	deckName,
@@ -118,6 +120,50 @@ const ankiRetireSchema = {
 		nodeIds: { type: "array", items: { type: "string" } },
 	},
 } as unknown as RpcInputSchema;
+
+function sha256Hex(content: string): string {
+	return createHash("sha256").update(content, "utf8").digest("hex");
+}
+
+function validateAnkiUrl(value: string): string {
+	const trimmed = value.trim();
+	if (trimmed === "") return "";
+	let parsed: URL;
+	try { parsed = new URL(trimmed); } catch { throw new Error("ankiUrl must be a valid loopback http(s) URL"); }
+	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+		throw new Error("ankiUrl must use http:// or https://");
+	}
+	const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+	if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1") {
+		throw new Error("ankiUrl must point to a loopback address (127.0.0.1, localhost, or ::1)");
+	}
+	return trimmed;
+}
+
+function validateObsidianVaultDir(value: string): string {
+	const trimmed = value.trim();
+	if (trimmed === "") return "";
+	if (trimmed.includes("\0")) throw new Error("obsidianVaultDir must not contain NUL bytes");
+	if (trimmed.split(/[\\/]+/).includes("..")) throw new Error("obsidianVaultDir must not contain path traversal segments (..)");
+	return trimmed;
+}
+
+async function readObsidianManifestMap(ctx: PluginBackendContextV2, vault: string): Promise<Map<string, string | null>> {
+	const map = new Map<string, string | null>();
+	try {
+		const parsed: unknown = JSON.parse(await ctx.vault.readFile(vault, OBSIDIAN_MANIFEST));
+		if (Array.isArray(parsed)) {
+			for (const entry of parsed) if (typeof entry === "string") map.set(entry, null);
+		} else if (parsed && typeof parsed === "object") {
+			for (const [entry, hash] of Object.entries(parsed)) {
+				if (typeof hash === "string" || hash === null) map.set(entry, hash);
+			}
+		}
+	} catch {
+		// Absent or corrupt manifest
+	}
+	return map;
+}
 
 export const backend: PluginBackendModuleV2 = {
 	async activate(ctx: PluginBackendContextV2) {
@@ -253,7 +299,7 @@ export const backend: PluginBackendModuleV2 = {
 			const noteIds = new Set<number>();
 			for (const record of retired) {
 				for (const id of record.noteIds ?? []) noteIds.add(id);
-				for (const id of await invokeAnki<number[]>("findNotes", { query: `"tag:${nodeTag(record.nodeId)}"` })) {
+				for (const id of await invokeAnki<number[]>("findNotes", { query: ankiFindTagQuery(record.nodeId) })) {
 					noteIds.add(id);
 				}
 			}
@@ -283,7 +329,7 @@ export const backend: PluginBackendModuleV2 = {
 			let alreadyInAnki = 0;
 			for (const deck of new Set(pending.map((r) => r.deck))) await invokeAnki("createDeck", { deck });
 			for (const record of pending) {
-				const existing = await invokeAnki<number[]>("findNotes", { query: `"tag:${nodeTag(record.nodeId)}"` });
+				const existing = await invokeAnki<number[]>("findNotes", { query: ankiFindTagQuery(record.nodeId) });
 				let noteIds = existing;
 				if (existing.length > 0) {
 					alreadyInAnki++;
@@ -344,7 +390,7 @@ export const backend: PluginBackendModuleV2 = {
 			const noteIds = new Set<number>();
 			for (const record of records) {
 				for (const id of record.noteIds ?? []) noteIds.add(id);
-				for (const id of await invokeAnki<number[]>("findNotes", { query: `"tag:${nodeTag(record.nodeId)}"` })) {
+				for (const id of await invokeAnki<number[]>("findNotes", { query: ankiFindTagQuery(record.nodeId) })) {
 					noteIds.add(id);
 				}
 			}
@@ -359,41 +405,56 @@ export const backend: PluginBackendModuleV2 = {
 			return run;
 		}
 
-		async function readObsidianManifest(vault: string): Promise<string[]> {
-			try {
-				const parsed: unknown = JSON.parse(await ctx.vault.readFile(vault, OBSIDIAN_MANIFEST));
-				return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : [];
-			} catch {
-				return [];
-			}
-		}
-
 		async function writeObsidianNow(): Promise<VaultWriteResult> {
 			const vault = resolveVaultPath();
 			const { nodes, chains, titleOf } = readGraphPropositions();
 			const files = renderVault({ nodes, chains, topicTitle: titleOf });
+			const previousManifest = await readObsidianManifestMap(ctx, vault);
+			const nextManifest: Record<string, string | null> = {};
 			let written = 0;
 			for (const [relative, content] of files) {
+				const contentHash = sha256Hex(content);
 				let current: string | null = null;
 				try {
 					current = await ctx.vault.readFile(vault, relative);
 				} catch {
 					// New note
 				}
-				if (current === content) continue;
+				if (current === content) {
+					nextManifest[relative] = contentHash;
+					continue;
+				}
+				const lastHash = previousManifest.get(relative);
+				if (current !== null && typeof lastHash === "string" && sha256Hex(current) !== lastHash) {
+					// Local edit detected: preserve the user's file and recorded hash.
+					nextManifest[relative] = lastHash;
+					continue;
+				}
 				await ctx.vault.writeFile(vault, relative, content);
+				nextManifest[relative] = contentHash;
 				written++;
 			}
 			let removed = 0;
-			for (const relative of await readObsidianManifest(vault)) {
+			for (const [relative, lastHash] of previousManifest) {
 				if (files.has(relative)) continue;
+				if (typeof lastHash === "string") {
+					try {
+						const current = await ctx.vault.readFile(vault, relative);
+						if (sha256Hex(current) !== lastHash) {
+							nextManifest[relative] = lastHash;
+							continue;
+						}
+					} catch {
+						continue;
+					}
+				}
 				try {
 					if (await ctx.vault.deleteFile(vault, relative)) removed++;
 				} catch {
 					// Outside vault or already gone
 				}
 			}
-			await ctx.vault.writeFile(vault, OBSIDIAN_MANIFEST, JSON.stringify([...files.keys()].sort(), null, "\t"));
+			await ctx.vault.writeFile(vault, OBSIDIAN_MANIFEST, JSON.stringify(nextManifest, null, "\t"));
 			return { vault, notes: files.size, written, removed };
 		}
 
@@ -424,7 +485,10 @@ export const backend: PluginBackendModuleV2 = {
 			name: "config.patch",
 			inputSchema: configPatchSchema,
 			handler(input) {
-				const next = ctx.config.patch<AnkiObsidianConfig>(input as Partial<AnkiObsidianConfig>);
+				const patch = { ...(input as Partial<AnkiObsidianConfig>) };
+				if (typeof patch.ankiUrl === "string") patch.ankiUrl = validateAnkiUrl(patch.ankiUrl);
+				if (typeof patch.obsidianVaultDir === "string") patch.obsidianVaultDir = validateObsidianVaultDir(patch.obsidianVaultDir);
+				const next = ctx.config.patch<AnkiObsidianConfig>(patch);
 				return {
 					ankiAutoSync: next.ankiAutoSync === true,
 					obsidianAutoSync: next.obsidianAutoSync === true,

@@ -288,8 +288,8 @@ function writeLogLine(stamp, line) {
 	if (typeof fs.createWriteStream !== "function") {
 		try {
 			const dir = path.join(app.getPath("userData"), "logs");
-			fs.mkdirSync(dir, { recursive: true });
-			fs.appendFileSync(path.join(dir, "main.log"), text);
+			fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+			fs.appendFileSync(path.join(dir, "main.log"), text, { mode: 0o600 });
 		} catch {
 			/* best effort */
 		}
@@ -299,8 +299,8 @@ function writeLogLine(stamp, line) {
 	try {
 		if (!logStream) {
 			const dir = path.join(app.getPath("userData"), "logs");
-			fs.mkdirSync(dir, { recursive: true });
-			logStream = fs.createWriteStream(path.join(dir, "main.log"), { flags: "a" });
+			fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+			logStream = fs.createWriteStream(path.join(dir, "main.log"), { flags: "a", mode: 0o600 });
 			logStream.on("error", () => {
 				logStream = null;
 				logStreamFailed = true;
@@ -419,23 +419,6 @@ function killServer() {
 	}, 3000);
 }
 
-/** Links leaving the app window may open only in a browser or mail client:
- *  the same schemes chat markdown makes clickable. Other schemes (smb:,
- *  file:, search-ms:, any app's custom handler) are dropped, and only the
- *  scheme is logged. */
-const EXTERNAL_LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
-function openExternalLink(target) {
-	let scheme = "unparseable";
-	try {
-		scheme = new URL(target).protocol;
-	} catch { /* logged below */ }
-	if (EXTERNAL_LINK_SCHEMES.has(scheme)) {
-		void shell.openExternal(target);
-		return;
-	}
-	log(`external link blocked (scheme ${scheme.slice(0, 40)})`);
-}
-
 /** Security posture (all defaults asserted explicitly; the guards are the
  *  checklist's own recommendations for localhost-app shells):
  *  - deny-by-default permission handler allowing only our loopback origin
@@ -443,7 +426,7 @@ function openExternalLink(target) {
  *    default, we do not);
  *  - will-navigate pinned to the app origin; window.open always denied —
  *    external links go to the real browser via shell.openExternal, for
- *    http, https and mailto only (openExternalLink). */
+ *    http, https and mailto only (safeOpenExternal). */
 function createWindow(url) {
 	const win = new BrowserWindow({
 		width: 1440,
@@ -512,13 +495,19 @@ function createWindow(url) {
 	const fromOwnOrigin = (origin, permission) =>
 		origin === allowedOrigin() && allowedPermissions.has(permission);
 	session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
-		const requestOrigin = details.requestingUrl ? new URL(details.requestingUrl).origin : null;
+		let requestOrigin = null;
+		if (details.requestingUrl) {
+			try { requestOrigin = new URL(details.requestingUrl).origin; } catch { requestOrigin = null; }
+		}
 		callback(fromOwnOrigin(requestOrigin, permission));
 	});
 	session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => {
 		return fromOwnOrigin(origin, permission);
 	});
 
+	win.webContents.on("will-attach-webview", (event) => {
+		event.preventDefault();
+	});
 	win.webContents.on("will-navigate", (event, target) => {
 		let sameOrigin = false;
 		try { sameOrigin = new URL(target).origin === allowedOrigin(); } catch { /* unparseable: never navigate */ }

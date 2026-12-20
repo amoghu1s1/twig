@@ -9,6 +9,7 @@ import { graphRevision } from "./graph.ts";
 import { removeBlobsUnreferenced } from "../store/attachments.ts";
 import { stores } from "./stores.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
+import { compactionInFlight } from "./compaction.ts";
 import { clearTurnFailure } from "./turn-runs.ts";
 import { discardChatDeliveries } from "./jobs.ts";
 import { sideChats } from "./side-chat.ts";
@@ -124,7 +125,7 @@ const WIND_DOWN_POLL_MS = 50;
 /** What deleteChatSession did — the route maps it straight to HTTP. */
 export type ChatDeleteOutcome =
 	| { ok: false; status: 404; code: "not_found"; error: string }
-	| { ok: false; status: 409; code: "turn_in_flight" | "jobs_running"; error: string; jobIds: string[] }
+	| { ok: false; status: 409; code: "turn_in_flight" | "jobs_running" | "compaction_running"; error: string; jobIds: string[] }
 	| { ok: false; status: 503; code: "extraction_winding_down"; error: string }
 	| {
 			ok: true;
@@ -172,6 +173,15 @@ export function runningWorkBlocker(chatId: string): Extract<ChatDeleteOutcome, {
 	// deletion must not depend on a prior recovery poll to recognize it.
 	const runningJobs = stores.jobStore.listJobs(chatId).filter((job) =>
 		job.status === "running" && (!job.result || isJobLive(job.id)));
+	if (compactionInFlight(chatId)) {
+		return {
+			ok: false,
+			status: 409,
+			code: "compaction_running",
+			error: "A compaction is running in this session — try again when it finishes",
+			jobIds: [],
+		};
+	}
 	if (runningJobs.length > 0) {
 		return {
 			ok: false,

@@ -264,12 +264,12 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 			onFinish(questions?.settled(settled_, mapped) ?? mapped, sawAbort);
 		} catch (err) {
 			console.error("[turn] settlement failed:", err);
-			try { onSettleFailure?.(err, reportedErrorText); }
-			catch (cleanupError) { console.error("[turn] settlement cleanup failed:", cleanupError); }
 			if (reportedErrorText === undefined) {
 				reportedErrorText = onSettleError?.(err) ?? "An error occurred.";
 				send({ type: "error", errorText: reportedErrorText });
 			}
+			try { onSettleFailure?.(err, reportedErrorText); }
+			catch (cleanupError) { console.error("[turn] settlement cleanup failed:", cleanupError); }
 		}
 	};
 
@@ -347,11 +347,13 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 							} catch {
 								/* reader cancelled — stop emitting, keep running */
 								closed = true;
+								if (sub) subscribers.delete(sub);
 							}
 						},
 						done() {
 							if (closed) return;
 							closed = true;
+							if (sub) subscribers.delete(sub);
 							try {
 								controller.enqueue(DONE_FRAME);
 								controller.close();

@@ -88,13 +88,19 @@ export class RegexScanner {
 				cleanup();
 				reject(err);
 			};
+			const onExit = (code: number) => {
+				cleanup();
+				reject(new Error(`Regex worker exited unexpectedly with code ${code}`));
+			};
 			const cleanup = () => {
 				clearTimeout(timer);
 				this.#worker.off("message", onMessage);
 				this.#worker.off("error", onError);
+				this.#worker.off("exit", onExit);
 			};
 			this.#worker.on("message", onMessage);
 			this.#worker.on("error", onError);
+			this.#worker.once("exit", onExit);
 			this.#worker.postMessage({ id, lines });
 		});
 	}

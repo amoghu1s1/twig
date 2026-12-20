@@ -25,16 +25,18 @@ function wireFrames(wire: string): string[] {
 }
 
 describe("turn settlement recovery", () => {
-	it("reports a failed canonical save before DONE and cleans up before reporting", async () => {
+	it("reports a failed canonical save before DONE and formats the error before cleanup", async () => {
 		const order: string[] = [];
+		let seenErrorText: string | undefined;
 		const handle = runPiTurn({
 			agent: agentEndingWith(),
 			onFinish() { order.push("save"); throw new Error("synthetic disk failure"); },
-			onSettleFailure() { order.push("cleanup"); },
+			onSettleFailure(_err, errorText) { order.push("cleanup"); seenErrorText = errorText; },
 			onSettleError() { order.push("report"); return "The reply could not be saved."; },
 		});
 		const frames = wireFrames(await new Response(handle.subscribe()).text());
-		assert.deepEqual(order, ["save", "cleanup", "report"]);
+		assert.deepEqual(order, ["save", "report", "cleanup"]);
+		assert.equal(seenErrorText, "The reply could not be saved.");
 		assert.equal(frames.at(-1), "[DONE]");
 		assert.equal(frames.filter(f => f.includes('"type":"error"')).length, 1);
 		assert.ok(frames.at(-2)?.includes("The reply could not be saved."));

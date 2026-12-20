@@ -99,8 +99,10 @@ function shortStability(stability, rating) {
 }
 
 function reviewStability(schedule, rating, elapsed) {
-  const { difficulty: d, stability: s } = schedule;
-  const r = round8(Math.pow(1 + FACTOR * elapsed / s, DECAY));
+  const s = Number.isFinite(schedule.stability) && schedule.stability > 0 ? schedule.stability : 0.001;
+  const d = clamp(Number.isFinite(schedule.difficulty) ? schedule.difficulty : 5, 1, 10);
+  const e = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
+  const r = round8(Math.pow(1 + FACTOR * e / s, DECAY));
   if (rating === 1) {
     const forgotten = round8(clamp(W[11] * Math.pow(d, -W[12]) *
       (Math.pow(s + 1, W[13]) - 1) * Math.exp((1 - r) * W[14]), 0.001, 36500));
@@ -126,6 +128,7 @@ function learningInfo(schedule, rating, settings) {
   if (schedule.state === 2) return { minutes: steps[step], step: 0 };
   if (rating === 1) return { minutes: steps[0], step: 0 };
   if (rating === 2) {
+    if (step > 0) return { minutes: Math.round(steps[step] * 1.5), step };
     return { minutes: Math.round(steps.length === 1 ? steps[0] * 1.5 : (steps[0] + steps[1]) / 2), step };
   }
   if (rating === 3 && steps[step + 1]) return { minutes: Math.round(steps[step + 1]), step: step + 1 };
@@ -178,8 +181,8 @@ function rate(schedule, rating, now = Date.now(), settings = {}) {
     // Compute all passing intervals together to preserve the reference ordering.
     const hard = Math.min(interval(reviewStability(schedule, 2, elapsed), options),
       interval(reviewStability(schedule, 3, elapsed), options));
-    const good = Math.max(interval(reviewStability(schedule, 3, elapsed), options), hard + 1);
-    const easy = Math.max(interval(reviewStability(schedule, 4, elapsed), options), good + 1);
+    const good = Math.min(36500, Math.max(interval(reviewStability(schedule, 3, elapsed), options), hard + 1));
+    const easy = Math.min(36500, Math.max(interval(reviewStability(schedule, 4, elapsed), options), good + 1));
     next.scheduled_days = { 2: hard, 3: good, 4: easy }[rating];
     next.state = 2;
     next.learning_steps = 0;

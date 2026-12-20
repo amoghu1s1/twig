@@ -123,21 +123,62 @@ export type DiscoverResult =
 	| { ok: true; models: CustomModel[] }
 	| { ok: false; error: string; status?: number; fatal?: boolean };
 
+import { lookup as dnsLookup, type LookupAddress } from "node:dns";
+import { BlockList, isIP } from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
+
+const METADATA_V4 = new BlockList();
+METADATA_V4.addSubnet("169.254.0.0", 16, "ipv4");
+const METADATA_V6 = new BlockList();
+METADATA_V6.addSubnet("fe80::", 10, "ipv6");
+METADATA_V6.addSubnet("::ffff:169.254.0.0", 112, "ipv6");
+
+function isMetadataAddress(address: string): boolean {
+	const unbracketed = address.replace(/^\[|\]$/g, "");
+	const family = isIP(unbracketed);
+	if (family === 4) return METADATA_V4.check(unbracketed, "ipv4");
+	if (family === 6) return METADATA_V6.check(unbracketed, "ipv6");
+	return false;
+}
+
+const discoveryAgent = new Agent({
+	connect: {
+		lookup: ((hostname: string, options: { all?: boolean; family?: number } | undefined, callback: (err: Error | null, address?: string | LookupAddress[], family?: number) => void) => {
+			dnsLookup(hostname, { family: options?.family ?? 0, all: true, verbatim: true }, (err, addresses) => {
+				if (err) return callback(err);
+				const list = addresses as LookupAddress[];
+				if (list.some((a) => isMetadataAddress(a.address))) {
+					callback(Object.assign(new Error("Discovery to link-local metadata addresses is not allowed"), { code: "EBLOCKED" }));
+					return;
+				}
+				if (options?.all) callback(null, list);
+				else callback(null, list[0]!.address, list[0]!.family);
+			});
+		}) as never,
+	},
+});
+
 /** Probe GET {baseUrl}/models for model ids. Scheme validated (http/https
  *  only); keyless endpoints answer without a bearer. Non-2xx or unparseable
  *  body → honest error, never a silent empty list. */
 export async function discoverModels(baseUrl: string, apiKey?: string): Promise<DiscoverResult> {
 	const base = normalizeBaseUrl(baseUrl);
 	if (!base) return { ok: false, error: "Base URL must be a valid http(s) URL" };
+	const parsed = new URL(base);
+	const literalHost = parsed.hostname.replace(/^\[|\]$/g, "");
+	if (isIP(literalHost) && isMetadataAddress(literalHost)) {
+		return { ok: false, error: "Discovery to link-local metadata addresses is not allowed", fatal: true };
+	}
 	const key = apiKey?.trim();
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), 15_000);
 	try {
-		const res = await fetch(`${base}/models`, {
+		const res = (await undiciFetch(`${base}/models`, {
 			headers: key ? { authorization: `Bearer ${key}` } : {},
 			signal: controller.signal,
 			redirect: "manual",
-		});
+			dispatcher: discoveryAgent,
+		})) as unknown as Response;
 		if (res.status >= 300 && res.status < 400) {
 			await res.body?.cancel();
 			return { ok: false, error: "Discovery redirects are not allowed", fatal: true };
@@ -148,6 +189,8 @@ export async function discoverModels(baseUrl: string, apiKey?: string): Promise<
 		if (list === null) return { ok: false, error: "Endpoint response was not a model list" };
 		return { ok: true, models: list };
 	} catch (err) {
+		const cause = (err as { cause?: { code?: string; message?: string } })?.cause;
+		if (cause?.code === "EBLOCKED") return { ok: false, error: cause.message ?? "Discovery to link-local metadata addresses is not allowed", fatal: true };
 		return { ok: false, error: err instanceof CustomBodyLimitError ? err.message : controller.signal.aborted ? "Endpoint timed out" : "Discovery request failed", fatal: err instanceof CustomBodyLimitError };
 	} finally {
 		clearTimeout(timer);

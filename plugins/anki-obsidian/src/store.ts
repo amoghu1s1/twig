@@ -53,14 +53,17 @@ function writeAtomicSync(file: string, content: string): void {
 
 function readMap(file: string): Map<string, AnkiNoteRecord> {
 	const out = new Map<string, AnkiNoteRecord>();
+	let text: string;
 	try {
-		const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-		if (!isRecord(parsed)) return out;
-		for (const [id, value] of Object.entries(parsed)) {
-			if (isNoteRecord(value) && value.nodeId === id) out.set(id, value);
-		}
-	} catch {
-		// Absent or corrupt — start empty
+		text = fs.readFileSync(file, "utf8");
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return out;
+		throw err;
+	}
+	const parsed: unknown = JSON.parse(text);
+	if (!isRecord(parsed)) throw new Error("Invalid card store format: expected JSON object");
+	for (const [id, value] of Object.entries(parsed)) {
+		if (isNoteRecord(value) && value.nodeId === id) out.set(id, value);
 	}
 	return out;
 }

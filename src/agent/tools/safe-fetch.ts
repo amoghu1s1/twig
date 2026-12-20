@@ -1,3 +1,4 @@
+import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { BlockList, isIP } from "node:net";
 import { Agent, buildConnector, fetch as undiciFetch } from "undici";
 
@@ -12,7 +13,8 @@ import { Agent, buildConnector, fetch as undiciFetch } from "undici";
  * DNS rebinding all go through it.
  */
 
-const NON_PUBLIC = new BlockList();
+const NON_PUBLIC_V4 = new BlockList();
+const NON_PUBLIC_V6 = new BlockList();
 for (const [network, prefix] of [
 	["0.0.0.0", 8], // "this network"
 	["10.0.0.0", 8], // private
@@ -29,10 +31,11 @@ for (const [network, prefix] of [
 	["203.0.113.0", 24], // documentation
 	["224.0.0.0", 4], // multicast
 	["240.0.0.0", 4], // reserved, broadcast
-] as const) NON_PUBLIC.addSubnet(network, prefix, "ipv4");
+] as const) NON_PUBLIC_V4.addSubnet(network, prefix, "ipv4");
 for (const [network, prefix] of [
 	["::", 128], // unspecified
 	["::1", 128], // loopback
+	["::ffff:0:0", 96], // IPv4-mapped (covers hex, expanded, and dotted-quad forms)
 	["64:ff9b::", 96], // NAT64
 	["64:ff9b:1::", 48], // local-use NAT64
 	["100::", 64], // discard-only
@@ -41,33 +44,88 @@ for (const [network, prefix] of [
 	["fc00::", 7], // unique local
 	["fe80::", 10], // link-local
 	["ff00::", 8], // multicast
-] as const) NON_PUBLIC.addSubnet(network, prefix, "ipv6");
+] as const) NON_PUBLIC_V6.addSubnet(network, prefix, "ipv6");
 
-/** True when an IP address is on the public internet. IPv4-mapped IPv6
- *  (::ffff:a.b.c.d) is judged as the IPv4 address it carries. */
+/** Extract embedded IPv4 address from any valid IPv4-mapped IPv6 spelling
+ *  (::ffff:a.b.c.d, ::ffff:7f00:1, 0:0:0:0:0:ffff:a9fe:a9fe, etc.). */
+function extractMappedIpv4(address: string): string | null {
+	const dotted = address.match(/^(?:0{0,4}:){0,5}:?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i)?.[1];
+	if (dotted && isIP(dotted) === 4) return dotted;
+	const parts = address.split("::");
+	if (parts.length > 2) return null;
+	const left = parts[0] ? parts[0].split(":") : [];
+	const right = parts[1] ? parts[1].split(":") : [];
+	const missing = parts.length === 2 ? 8 - (left.length + right.length) : 0;
+	if (missing < 0) return null;
+	const groups = parts.length === 2 ? [...left, ...Array<string>(missing).fill("0"), ...right] : left;
+	if (groups.length !== 8) return null;
+	const values = groups.map((g) => (/^[0-9a-f]{1,4}$/i.test(g) ? parseInt(g, 16) : NaN));
+	if (values.some(Number.isNaN)) return null;
+	if (values[0] === 0 && values[1] === 0 && values[2] === 0 && values[3] === 0 && values[4] === 0 && values[5] === 0xffff) {
+		return `${values[6]! >> 8}.${values[6]! & 0xff}.${values[7]! >> 8}.${values[7]! & 0xff}`;
+	}
+	return null;
+}
+
+/** True when an IP address is on the public internet. All IPv4-mapped IPv6
+ *  representations (dotted-quad, hex, and expanded) are judged as the IPv4
+ *  address they carry. */
 export function isPublicAddress(address: string): boolean {
 	const unbracketed = address.replace(/^\[|\]$/g, "");
-	const mapped = unbracketed.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i)?.[1];
-	const ip = mapped ?? unbracketed;
-	const family = isIP(ip);
-	if (family === 4) return !NON_PUBLIC.check(ip, "ipv4");
-	if (family === 6) return !NON_PUBLIC.check(ip, "ipv6");
+	const family = isIP(unbracketed);
+	if (family === 4) return !NON_PUBLIC_V4.check(unbracketed, "ipv4");
+	if (family === 6) {
+		const mapped = extractMappedIpv4(unbracketed);
+		if (mapped) return !NON_PUBLIC_V4.check(mapped, "ipv4");
+		return !NON_PUBLIC_V6.check(unbracketed, "ipv6");
+	}
 	return false;
 }
 
 export class BlockedAddressError extends Error {}
 
+type SafeLookup = (
+	hostname: string,
+	options: { all?: boolean; family?: number } | undefined,
+	callback: (err: Error | null, address?: string | LookupAddress[], family?: number) => void,
+) => void;
+
 /** An undici Agent whose connections may only reach addresses `allowed`
- *  accepts (exported with the check injectable, for tests). */
+ *  accepts, checked pre-connect inside the lookup hook (exported with the
+ *  check injectable, for tests). */
 export function createAddressCheckedAgent(
 	allowed: (address: string) => boolean = isPublicAddress,
 	connectorOptions: Parameters<typeof buildConnector>[0] = {},
 ): Agent {
-	// Optional connector settings let offline tests supply deterministic DNS and
-	// a synthetic TLS CA. Production uses the standard connector unchanged.
-	const connect = buildConnector({ autoSelectFamily: false, ...connectorOptions });
+	const baseLookup = ((connectorOptions as { lookup?: SafeLookup }).lookup ?? dnsLookup) as SafeLookup;
+	const guardedLookup: SafeLookup = (hostname, options, callback) => {
+		baseLookup(hostname, { family: options?.family ?? 0, all: true }, (err, addresses) => {
+			if (err) return callback(err);
+			const list: LookupAddress[] = Array.isArray(addresses)
+				? addresses
+				: typeof addresses === "string"
+					? [{ address: addresses, family: isIP(addresses) || 4 }]
+					: [];
+			if (list.length === 0 || list.some((entry) => !allowed(entry.address))) {
+				callback(new BlockedAddressError(`refusing to connect to a private or local address (${hostname})`));
+				return;
+			}
+			if (options?.all) callback(null, list);
+			else callback(null, list[0]!.address, list[0]!.family);
+		});
+	};
+	const connect = buildConnector({
+		autoSelectFamily: false,
+		...connectorOptions,
+		lookup: guardedLookup as never,
+	});
 	return new Agent({
 		connect: (options, callback) => {
+			const host = options.hostname.replace(/^\[|\]$/g, "");
+			if (isIP(host) && !allowed(host)) {
+				callback(new BlockedAddressError(`refusing to connect to a private or local address (${options.hostname})`), null);
+				return;
+			}
 			connect(options, (error, socket) => {
 				if (error || !socket) {
 					callback(error ?? new Error("connection failed"), null);

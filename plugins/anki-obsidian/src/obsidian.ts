@@ -13,23 +13,37 @@ export const VAULT_IDEAS_DIR = "Ideas";
 export const VAULT_TOPICS_DIR = "Topics";
 export const VAULT_HOME = "Home.md";
 
+const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
 export function vaultFileName(text: string): string {
-	const cleaned = text
+	let cleaned = text
 		.replace(/[\\/:*?"<>|#^[\]]/g, " ")
 		.replace(/\s+/g, " ")
 		.trim()
 		.replace(/^\.+/, "")
 		.slice(0, 100)
+		.replace(/[.\s]+$/g, "")
 		.trim();
-	return cleaned === "" ? "Untitled" : cleaned;
+	if (cleaned === "") return "Untitled";
+	if (WINDOWS_RESERVED_NAME_RE.test(cleaned)) cleaned = `_${cleaned}`;
+	return cleaned;
 }
 
 function uniqueNames<T>(items: ReadonlyArray<T>, key: (item: T) => string, base: (item: T) => string): Map<string, string> {
 	const out = new Map<string, string>();
 	const taken = new Set<string>();
 	for (const item of items) {
-		let name = vaultFileName(base(item));
-		if (taken.has(name.toLowerCase())) name = `${name} (${key(item).slice(-4)})`;
+		const stem = vaultFileName(base(item));
+		let name = stem;
+		if (taken.has(name.toLowerCase())) {
+			const suffix = key(item).slice(-4);
+			name = `${stem} (${suffix})`;
+			let counter = 2;
+			while (taken.has(name.toLowerCase())) {
+				name = `${stem} (${suffix}-${counter})`;
+				counter++;
+			}
+		}
 		taken.add(name.toLowerCase());
 		out.set(key(item), name);
 	}
@@ -68,10 +82,10 @@ export function renderVault(input: VaultInput): Map<string, string> {
 		const topics = topicsOf(node);
 		const lines = [
 			"---",
-			`id: ${node.id}`,
+			`id: ${yamlString(node.id)}`,
 			`topics: [${topics.map((t) => yamlString(`[[${VAULT_TOPICS_DIR}/${topicName.get(t)}|${topicName.get(t)}]]`)).join(", ")}]`,
 			"tags: [learnharness]",
-			`created: ${node.createdAt}`,
+			`created: ${yamlString(node.createdAt)}`,
 			"---",
 			"",
 			node.statement,

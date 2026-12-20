@@ -2,7 +2,6 @@ import { type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -30,7 +29,7 @@ import { ClaudeLaunchError, createClaudeLauncher } from "./launch.ts";
 import { parseCliLine, type CliBlock, type CliEvent, type CliUsage } from "./cli-events.ts";
 import { ClaudeCodeError } from "./constants.ts";
 import { ContextWindowProbe } from "./context-window.ts";
-import { addLiveProcess, getLiveProcess, removeLiveProcess, type LiveProcess } from "./live-processes.ts";
+import { addFailureTombstone, addLiveProcess, consumeFailureTombstone, getLiveProcess, removeLiveProcess, type LiveProcess } from "./live-processes.ts";
 import { configurationForReuse, conversationForReuse } from "./reuse-context.ts";
 import { BRIDGE_SERVER_NAME, createToolBridge, toolNameFromMcp, type PendingToolCall, type ToolBridge } from "./tool-bridge.ts";
 import { toClaudeInput, toStreamJsonLine } from "./transcript.ts";
@@ -477,9 +476,40 @@ class ClaudeProcess implements LiveProcess {
 			() => { if (!this.stopping) this.child.stdin.write(`${stdinLine}\n`); },
 			(tokens) => { this.contextWindow = tokens; this.turn.setContextWindow(tokens); },
 		);
-		createInterface({ input: this.child.stdout }).on("line", (line) => {
-			try { this.handleLine(line); }
-			catch { this.fail("claude CLI emitted malformed stream output"); }
+		const MAX_CLAUDE_LINE_BYTES = 16 * 1024 * 1024;
+		let stdoutRemainder = Buffer.alloc(0);
+		this.child.stdout.on("data", (chunk: Buffer) => {
+			if (this.stopping || this.closed) return;
+			const combined = stdoutRemainder.length > 0 ? Buffer.concat([stdoutRemainder, chunk]) : chunk;
+			let start = 0;
+			let newline: number;
+			while ((newline = combined.indexOf(0x0a, start)) !== -1) {
+				if (newline - start > MAX_CLAUDE_LINE_BYTES) {
+					stdoutRemainder = Buffer.alloc(0);
+					this.fail("claude CLI emitted an oversized stdout line");
+					return;
+				}
+				const line = combined.subarray(start, newline).toString("utf8").replace(/\r$/, "");
+				start = newline + 1;
+				try { this.handleLine(line); }
+				catch { this.fail("claude CLI emitted malformed stream output"); return; }
+				if (this.stopping || this.closed) { stdoutRemainder = Buffer.alloc(0); return; }
+			}
+			const tail = combined.subarray(start);
+			if (tail.length > MAX_CLAUDE_LINE_BYTES) {
+				stdoutRemainder = Buffer.alloc(0);
+				this.fail("claude CLI emitted an oversized stdout line");
+				return;
+			}
+			stdoutRemainder = tail.length > 0 ? Buffer.from(tail) : Buffer.alloc(0);
+		});
+		this.child.stdout.on("end", () => {
+			if (!this.stopping && !this.closed && stdoutRemainder.length > 0) {
+				const line = stdoutRemainder.toString("utf8").replace(/\r$/, "");
+				stdoutRemainder = Buffer.alloc(0);
+				try { this.handleLine(line); }
+				catch { this.fail("claude CLI emitted malformed stream output"); }
+			}
 		});
 		this.setSignal(signal);
 		if (!this.stopping) this.contextProbe.start();
@@ -513,13 +543,29 @@ class ClaudeProcess implements LiveProcess {
 		this.flushAdmissions();
 	}
 
+	private signalProcess(signal?: NodeJS.Signals): void {
+		const pid = this.child.pid;
+		if (process.platform !== "win32" && typeof pid === "number") {
+			try {
+				process.kill(-pid, signal ?? "SIGTERM");
+				return;
+			} catch (err) {
+				if ((err as NodeJS.ErrnoException).code !== "ESRCH") {
+					try { this.child.kill(signal); } catch { /* already gone */ }
+				}
+				return;
+			}
+		}
+		try { this.child.kill(signal); } catch { /* already gone */ }
+	}
+
 	kill(): void {
 		removeLiveProcess(this);
 		if (this.stopping || this.closed) return;
 		this.stopping = true;
 		this.contextProbe?.close();
-		this.child.kill();
-		this.killTimer = setTimeout(() => this.child.kill("SIGKILL"), 1000);
+		this.signalProcess();
+		this.killTimer = setTimeout(() => this.signalProcess("SIGKILL"), 1000);
 		this.killTimer.unref();
 	}
 
@@ -591,7 +637,9 @@ class ClaudeProcess implements LiveProcess {
 
 	private handleLine(line: string): void {
 		if (this.stopping || !line.trim()) return;
-		if (this.contextProbe?.handle(JSON.parse(line))) return;
+		let parsed: unknown;
+		try { parsed = JSON.parse(line); } catch { return; }
+		if (this.contextProbe?.handle(parsed)) return;
 		const event = parseCliLine(line);
 		if (!event) return;
 		if (event.type === "toolResults") {
@@ -633,7 +681,10 @@ class ClaudeProcess implements LiveProcess {
 		this.contextProbe?.close();
 		clearTimeout(this.killTimer);
 		removeLiveProcess(this);
-		if (this.pendingError) addLiveProcess(this);
+		if (this.pendingError && this.sessionId) {
+			addFailureTombstone(this.owner, this.sessionId, this.toolCallIds, this.pendingError);
+			this.pendingError = undefined;
+		}
 		this.signal?.removeEventListener("abort", this.abort);
 		if (this.stderr.trim()) console.error("claude CLI stderr:", this.stderr.trim());
 		this.turn.fail(message, "error");
@@ -648,6 +699,11 @@ function continueLiveProcess(turn: ClaudeTurn, owner: symbol, sessionId: string 
 	const assistant = messages[assistantIndex];
 	if (assistant?.role !== "assistant") return false;
 	const ids = assistant.content.flatMap((block) => block.type === "toolCall" ? [block.id] : []);
+	const tombstoneError = consumeFailureTombstone(ids, owner, sessionId);
+	if (tombstoneError) {
+		turn.fail(tombstoneError, "error");
+		return true;
+	}
 	const process = getLiveProcess(ids, owner, sessionId);
 	if (!(process instanceof ClaudeProcess)) return false;
 	if (process.consumeFailure(owner, turn)) return true;

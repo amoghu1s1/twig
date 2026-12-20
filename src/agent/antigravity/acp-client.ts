@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { createInterface } from "node:readline";
 import { agyDiagnostic, agyDiagnosticEnabled } from "./diagnostics.ts";
+
+const MAX_ACP_LINE_BYTES = 16 * 1024 * 1024;
 
 export type AcpContentBlock =
 	| { type: "text"; text: string }
@@ -32,7 +33,9 @@ export class AcpClient {
 	private readonly pending = new Map<number, PendingRequest>();
 	private readonly updateListeners = new Set<(update: AcpSessionUpdate, sessionId?: string) => void>();
 	private readonly closeListeners = new Set<(error: Error | null) => void>();
-	private readonly rl: ReturnType<typeof createInterface>;
+	private stdoutRemainder: Buffer = Buffer.alloc(0);
+	private readonly onStdoutData: (chunk: Buffer) => void;
+	private readonly onStdoutEnd: () => void;
 	private closed = false;
 	private readonly permissionDiagnostics = agyDiagnosticEnabled() ? { callbacks: 0, allowed: 0, rejected: 0, selectedAllow: 0, selectedReject: 0, cancelled: 0 } : undefined;
 	private exited = false;
@@ -52,9 +55,40 @@ export class AcpClient {
 			// Spawn failure has no live process to wait for.
 			child.once("error", () => { if (child.pid === undefined) exited(); });
 		});
-		this.rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
-		this.rl.on("line", (line) => this.handleLine(line));
-		this.rl.on("close", () => this.handleClose(new Error("agy acp output closed")));
+		this.onStdoutData = (chunk: Buffer) => {
+			if (this.closed) return;
+			const combined = this.stdoutRemainder.length > 0 ? Buffer.concat([this.stdoutRemainder, chunk]) : chunk;
+			let start = 0;
+			let newline: number;
+			while ((newline = combined.indexOf(0x0a, start)) !== -1) {
+				if (newline - start > MAX_ACP_LINE_BYTES) {
+					this.stdoutRemainder = Buffer.alloc(0);
+					this.handleClose(new Error("agy acp stdout line exceeded size limit"));
+					return;
+				}
+				const line = combined.subarray(start, newline).toString("utf8").replace(/\r$/, "");
+				start = newline + 1;
+				this.handleLine(line);
+				if (this.closed) { this.stdoutRemainder = Buffer.alloc(0); return; }
+			}
+			const tail = combined.subarray(start);
+			if (tail.length > MAX_ACP_LINE_BYTES) {
+				this.stdoutRemainder = Buffer.alloc(0);
+				this.handleClose(new Error("agy acp stdout line exceeded size limit"));
+				return;
+			}
+			this.stdoutRemainder = tail.length > 0 ? Buffer.from(tail) : Buffer.alloc(0);
+		};
+		this.onStdoutEnd = () => {
+			if (!this.closed && this.stdoutRemainder.length > 0) {
+				const line = this.stdoutRemainder.toString("utf8").replace(/\r$/, "");
+				this.stdoutRemainder = Buffer.alloc(0);
+				this.handleLine(line);
+			}
+			this.handleClose(new Error("agy acp output closed"));
+		};
+		child.stdout.on("data", this.onStdoutData);
+		child.stdout.on("end", this.onStdoutEnd);
 		// Drain stderr; native sign-in diagnostics may contain authorization URLs.
 		child.stderr.resume();
 		child.on("error", (error) => this.handleClose(error));
@@ -219,7 +253,9 @@ export class AcpClient {
 		if (this.closed) return;
 		this.closed = true;
 		if (this.permissionDiagnostics) agyDiagnostic("acp.permissions", this.permissionDiagnostics);
-		this.rl.close();
+		this.child.stdout.off("data", this.onStdoutData);
+		this.child.stdout.off("end", this.onStdoutEnd);
+		this.stdoutRemainder = Buffer.alloc(0);
 		try { this.child.stdin.end(); } catch { /* already closed */ }
 		this.signalProcess("SIGTERM");
 		for (const entry of this.pending.values()) entry.reject(error ?? new Error("agy acp connection closed"));

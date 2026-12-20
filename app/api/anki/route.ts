@@ -1,11 +1,18 @@
 /**
  * /api/anki — thin bridge delegating to the built-in "anki-obsidian" v2 core plugin.
  */
-import { getPluginHost, isPluginHostError } from "@/src/server";
+import path from "node:path";
+import { CustomBodyLimitError, getPluginHost, isPluginHostError, readBoundedJson } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
 const PLUGIN_ID = "anki-obsidian";
+const MAX_ANKI_BODY_BYTES = 1024 * 1024;
+
+function sanitizeDownloadFilename(name: string | undefined): string {
+	const base = path.basename(name ?? "").replace(/["\\\r\n]/g, "").trim();
+	return base || "twig-anki.txt";
+}
 
 function pluginErrorResponse(err: unknown): Response {
 	if (isPluginHostError(err)) {
@@ -25,7 +32,7 @@ function pluginErrorResponse(err: unknown): Response {
 		return Response.json({ error: message }, { status: 503 });
 	}
 	console.error("[anki] plugin call failed:", err);
-	return Response.json({ error: message }, { status: 500 });
+	return Response.json({ error: "Anki sync request failed" }, { status: 500 });
 }
 
 export async function GET(request: Request) {
@@ -37,7 +44,7 @@ export async function GET(request: Request) {
 			return new Response(res.content, {
 				headers: {
 					"Content-Type": "text/plain; charset=utf-8",
-					"Content-Disposition": `attachment; filename="${res.filename || "twig-anki.txt"}"`,
+					"Content-Disposition": `attachment; filename="${sanitizeDownloadFilename(res.filename)}"`,
 				},
 			});
 		}
@@ -52,9 +59,11 @@ const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every
 export async function POST(request: Request) {
 	let body: unknown = {};
 	try {
-		const text = await request.text();
-		if (text.trim() !== "") body = JSON.parse(text);
-	} catch {
+		body = await readBoundedJson(request, MAX_ANKI_BODY_BYTES, true);
+	} catch (err) {
+		if (err instanceof CustomBodyLimitError) {
+			return Response.json({ error: err.message }, { status: 413 });
+		}
 		return Response.json({ error: "Invalid JSON body" }, { status: 400 });
 	}
 	const { sourceIds, nodeIds, rebuild } = (body ?? {}) as { sourceIds?: unknown; nodeIds?: unknown; rebuild?: unknown };

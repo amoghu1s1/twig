@@ -47,7 +47,13 @@ export function writeBlob(bytes: Uint8Array, ext: string): string {
 	fs.mkdirSync(PATHS.attachments, { recursive: true });
 	const tmp = `${target}.tmp-${crypto.randomUUID()}`;
 	try {
-		fs.writeFileSync(tmp, bytes);
+		const fd = fs.openSync(tmp, "wx", 0o600);
+		try {
+			fs.writeFileSync(fd, bytes);
+			fs.fsyncSync(fd);
+		} finally {
+			fs.closeSync(fd);
+		}
 		fs.renameSync(tmp, target);
 	} catch (err) {
 		fs.rmSync(tmp, { force: true });

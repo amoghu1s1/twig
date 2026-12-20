@@ -36,6 +36,28 @@ function readMap(): Record<string, string> {
 	}
 }
 
+/** Strict read for mutators: returns {} ONLY on ENOENT and throws on all
+ *  other I/O, JSON parse, or non-plain-object root errors so unknown keys
+ *  and existing credentials are never wiped on a transient/corrupt read. */
+function readMapStrict(): Record<string, unknown> {
+	let text: string;
+	try {
+		text = fs.readFileSync(AUTH_FILE, "utf-8");
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+		throw new Error("Authorization storage unavailable");
+	}
+	let raw: unknown;
+	try {
+		raw = JSON.parse(text);
+	} catch {
+		throw new Error("Authorization storage is corrupt");
+	}
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+		throw new Error("Authorization storage is corrupt");
+	}
+	return raw as Record<string, unknown>;
+}
 /** Write the map atomically at mode 0600: a partial write must never
  *  leave a 0644 file (secrets) or a truncated JSON (looks like "no keys").
  *  atomic-write.ts sets the mode on the temp file before the rename, so
@@ -51,14 +73,14 @@ export const authStore: AuthStore = {
 	},
 	setAuthVar(name, value) {
 		assertOrdinaryVar(name);
-		const map = readMap();
-		map[name] = value;
+		const map = readMapStrict();
+		Object.defineProperty(map, name, { value, enumerable: true, configurable: true, writable: true });
 		writeMap(map);
 	},
 	deleteAuthVar(name) {
 		assertOrdinaryVar(name);
-		const map = readMap();
-		if (!(name in map)) return; // absent = silent success, idempotent
+		const map = readMapStrict();
+		if (!Object.hasOwn(map, name)) return; // absent = silent success, idempotent
 		delete map[name];
 		writeMap(map);
 	},

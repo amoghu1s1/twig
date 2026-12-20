@@ -108,8 +108,17 @@ export function subscriptionScope(providerId: NativeSubscriptionProviderId, sele
 	if (!state?.connectionId || !nativeSubscriptionConnected(providerId) || !nativeSubscriptionModel(logicalId, selectedModelId)) throw new Error("Subscription model catalog unavailable");
 	return { providerId, connectionId: state.connectionId, epoch: state.epoch, authorityRevision: state.authorityRevision, selectedModelId };
 }
+function sameSubscriptionScope(a: NativeSubscriptionScope | undefined, b: NativeSubscriptionScope | undefined): boolean {
+	if (!a || !b) return false;
+	return a.providerId === b.providerId &&
+		a.connectionId === b.connectionId &&
+		a.epoch === b.epoch &&
+		a.authorityRevision === b.authorityRevision &&
+		a.selectedModelId === b.selectedModelId;
+}
+
 export function subscriptionScopeCurrent(scope: NativeSubscriptionScope): boolean {
-	try { return JSON.stringify(subscriptionScope(scope.providerId, scope.selectedModelId)) === JSON.stringify(scope); } catch { return false; }
+	try { return sameSubscriptionScope(subscriptionScope(scope.providerId, scope.selectedModelId), scope); } catch { return false; }
 }
 /** Compatibility shape for the shared admission cycle; accountId is a local connection ID here. */
 export function subscriptionAdmissionScope(scope: NativeSubscriptionScope): AdmissionScope {
@@ -121,7 +130,7 @@ export function nativeAdmissionCurrent(providerId: NativeSubscriptionProviderId,
 export async function subscriptionLease(scope: NativeSubscriptionScope, background: boolean): Promise<ModelAuth> {
 	if (!subscriptionScopeCurrent(scope)) throw new Error("Subscription connection changed");
 	const result = await subscriptionRequest<{ scope: NativeSubscriptionScope; auth: ModelAuth }>("lease", { scope, background });
-	if (!result?.auth || !subscriptionScopeCurrent(scope) || JSON.stringify(result.scope) !== JSON.stringify(scope) || (!result.auth.apiKey && !Object.values(result.auth.headers ?? {}).some((value) => !!value))) throw new Error("Subscription lease is stale");
+	if (!result?.auth || !subscriptionScopeCurrent(scope) || !sameSubscriptionScope(result.scope, scope) || (!result.auth.apiKey && !Object.values(result.auth.headers ?? {}).some((value) => !!value))) throw new Error("Subscription lease is stale");
 	return result.auth;
 }
 export function subscriptionAbortController(providerId: NativeSubscriptionProviderId, background: boolean) {

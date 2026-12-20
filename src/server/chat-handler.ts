@@ -805,7 +805,6 @@ export async function handleChatInput(
 	// An automatic batch has not been admitted; refuse it without persisting
 	// its markers. Its existing caller retains/restores the queued work.
 	if (sideContextBlocked && isSubscriptionProvider(conversation.provider) && input.type === "steers") {
-		endTurn(chatId);
 		return new Response(sideBudgetError().message, { status: 400 });
 	}
 	// Only the learner/automatic input is write-ahead. Raw exchanges are
@@ -1273,7 +1272,7 @@ export async function handleChatInput(
 								fresh.compaction?.thresholdTokens,
 								catalogContextLimits().get(kickModelId),
 							),
-			systemPromptTokens: systemPromptTokens(record),
+			systemPromptTokens: systemPromptTokens(freshRecord),
 						};
 					}, chatId);
 			},

@@ -1244,6 +1244,10 @@ export function Chat({
 	// server's registry mutex is the structural gate; this is the
 	// affordance).
 	const [compacting, setCompacting] = useState(initiallyCompacting);
+	const compactingRef = useRef(compacting);
+	compactingRef.current = compacting;
+	const activeChatIdRef = useRef(chatId);
+	activeChatIdRef.current = chatId;
 	const [uploading, setUploading] = useState(false);
 	submissionLive.current.ready = !compacting && reconciliation === "ready";
 	// A failed model response (issue #110): Retry keeps the saved input
@@ -1830,11 +1834,14 @@ export function Chat({
 	// old chatId).
 	const fetchDebounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const fetchJobsRef = useRef<() => void>(() => {});
+	const fetchJobsSeqRef = useRef(0);
 	const fetchJobs = useCallback(async () => {
+		const mine = ++fetchJobsSeqRef.current;
 		try {
 			const res = await fetch(`/api/jobs?chatId=${encodeURIComponent(chatId)}`);
 			if (!res.ok) return;
 			const data = (await res.json()) as { jobs?: JobRecord[]; turnInFlight?: boolean };
+			if (mine !== fetchJobsSeqRef.current) return;
 			const list = data.jobs ?? [];
 			for (const j of list) {
 				const prev = jobStatusRef.current.get(j.id);
@@ -2027,13 +2034,18 @@ export function Chat({
 		// to ride this message. The text stays in the composer until they're
 		// on the server.
 		if (images.length > 0) {
+			const submitChatId = chatId;
 			setUploading(true);
 			void (async () => {
-				const uploaded = await imageDraft.upload(chatId);
+				const uploaded = await imageDraft.upload(submitChatId);
+				if (activeChatIdRef.current !== submitChatId) return;
 				setSessionAttachments((prev) => mergeAttachments(prev, uploaded.map((u) => u.record)));
 				setUploading(false);
+				if (busyRef.current || pendingRef.current || compactingRef.current) return;
 				sendText(t, uploaded.map((u) => u.record.id), images);
-			})().catch(() => setUploading(false)); // the controls show the reason; nothing sent
+			})().catch(() => {
+				if (activeChatIdRef.current === submitChatId) setUploading(false);
+			}); // the controls show the reason; nothing sent
 			return;
 		}
 		sendText(t, [], images);

@@ -58,7 +58,8 @@ function openStore(directory) {
     if (error.code !== 'ENOENT') throw new Error(`Could not read Flashcards data: ${error.message}`);
     state = { version: 1, revision: 0, settings: defaults(), decks: [], propositions: {}, reviews: [], batches: [] };
   }
-  if (state.version !== 1 || !Number.isSafeInteger(state.revision) || !Array.isArray(state.decks) || !Array.isArray(state.reviews) || !Array.isArray(state.batches) || !state.propositions || !state.settings) throw new Error('Unsupported or invalid Flashcards data. No data was changed.');
+  const isPlainObj = v => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (state.version !== 1 || !Number.isSafeInteger(state.revision) || !Array.isArray(state.decks) || !Array.isArray(state.reviews) || !Array.isArray(state.batches) || !isPlainObj(state.propositions) || !isPlainObj(state.settings)) throw new Error('Unsupported or invalid Flashcards data. No data was changed.');
   const migrated = structuredClone(state);
   if (migrate(migrated)) {
     migrated.revision++;

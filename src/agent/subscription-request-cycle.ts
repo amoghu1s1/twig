@@ -26,6 +26,13 @@ interface CycleOptions {
 }
 const idOf = (m: AgentMessage) => (m as { id?: string }).id;
 /** One logical turn, not an SDK loop. No credentials, persisted provenance or wire protocol. */
+function sameAdmissionScope(a: AdmissionScope, b: AdmissionScope): boolean {
+ return a.accountId === b.accountId &&
+  a.epoch === b.epoch &&
+  a.authorityRevision === b.authorityRevision &&
+  a.selectedModelId === b.selectedModelId;
+}
+
 export class SubscriptionRequestCycle implements SubscriptionDispatchLifecycle {
  private release?: (event: AgentEvent) => void;
  private held: AgentEvent[] = [];
@@ -96,12 +103,12 @@ export class SubscriptionRequestCycle implements SubscriptionDispatchLifecycle {
   return false;
  }
  captured(scope: AdmissionScope): void {
-  if (this.originalScope && this.resumed && JSON.stringify(scope) !== JSON.stringify(this.originalScope)) throw new Error("Subscription recovery scope changed");
+  if (this.originalScope && this.resumed && !sameAdmissionScope(scope, this.originalScope)) throw new Error("Subscription recovery scope changed");
   this.scope = { ...scope };
   this.originalScope ??= { ...scope };
  }
  beforeDispatch(scope: AdmissionScope): void {
-  if (this.userAborted || this.denied || this.committed || !this.scope || JSON.stringify(scope) !== JSON.stringify(this.scope) || !this.options.scopeCurrent(scope)) throw new Error("Subscription admission cancelled");
+  if (this.userAborted || this.denied || this.committed || !this.scope || !sameAdmissionScope(scope, this.scope) || !this.options.scopeCurrent(scope)) throw new Error("Subscription admission cancelled");
   if (!this.stagedCommitted && (this.options.staged?.length ?? 0) > 0) {
    this.options.commitStaged?.(); // synchronous durable prefix, before visibility and fetch
    this.stagedCommitted = true;

@@ -131,6 +131,7 @@ function createMcpServer(tools: Tool[], queue: ToolCallQueue, callbacks?: Bridge
 	server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map(toMcpTool) }));
 
 	const seenIds = new Set<string>();
+	const MAX_SEEN_IDS = 10_000;
 	server.setRequestHandler(CallToolRequestSchema, (request, extra) => {
 		const id = request.params._meta?.["claudecode/toolUseId"];
 		if (typeof id !== "string" || !id.trim() || seenIds.has(id)) {
@@ -142,6 +143,10 @@ function createMcpServer(tools: Tool[], queue: ToolCallQueue, callbacks?: Bridge
 			const error = new McpError(ErrorCode.InvalidParams, "claude CLI requested an undeclared harness tool");
 			callbacks?.onError(error);
 			throw error;
+		}
+		if (seenIds.size >= MAX_SEEN_IDS) {
+			const oldest = seenIds.values().next().value;
+			if (oldest !== undefined) seenIds.delete(oldest);
 		}
 		seenIds.add(id);
 		const result = queue.add({ id, name: request.params.name, arguments: (request.params.arguments ?? {}) as JsonObject }, extra.signal, callbacks?.onCancel);
@@ -159,14 +164,40 @@ function isAuthorized(header: string | undefined, expected: Buffer): boolean {
 	return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
+const MAX_BRIDGE_BODY_BYTES = 16 * 1024 * 1024;
+
 function createHttpServer(transport: StreamableHTTPServerTransport, authorization: string): http.Server {
 	const expected = Buffer.from(authorization);
 
 	return http.createServer((req, res) => {
+		const pathname = (req.url ?? "/").split("?")[0];
+		if (pathname !== "/mcp") {
+			res.writeHead(404).end();
+			return;
+		}
+		if (req.headers.origin !== undefined) {
+			res.writeHead(403).end();
+			return;
+		}
 		if (!isAuthorized(req.headers.authorization, expected)) {
 			res.writeHead(401).end();
 			return;
 		}
+		if (Number(req.headers["content-length"]) > MAX_BRIDGE_BODY_BYTES) {
+			res.writeHead(413, { Connection: "close" }).end();
+			req.destroy();
+			return;
+		}
+		let receivedBytes = 0;
+		const onData = (chunk: Buffer) => {
+			receivedBytes += chunk.length;
+			if (receivedBytes > MAX_BRIDGE_BODY_BYTES) {
+				req.off("data", onData);
+				if (!res.headersSent) res.writeHead(413, { Connection: "close" }).end();
+				req.destroy();
+			}
+		};
+		req.on("data", onData);
 
 		transport.handleRequest(req, res).catch((error: unknown) => {
 			console.error("claude-code tool bridge request failed", error);

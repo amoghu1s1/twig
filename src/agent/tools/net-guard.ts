@@ -138,7 +138,10 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions): Pr
 		if (resp.body) {
 			for await (const chunk of resp.body as unknown as AsyncIterable<Uint8Array>) {
 				total += chunk.byteLength;
-				if (total > opts.maxBytes) throw new Error("Response too large");
+				if (total > opts.maxBytes) {
+					await resp.body?.cancel().catch(() => {});
+					throw new Error("Response too large");
+				}
 				chunks.push(Buffer.from(chunk));
 			}
 		}

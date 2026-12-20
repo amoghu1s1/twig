@@ -64,9 +64,15 @@ interface ChatRecordCacheEntry {
 	record: StoredChatWithSideResume;
 }
 
+interface ChatListCacheState {
+	version: number;
+	cached: { version: number; dir: string; dirMtimeMs: number; sorted: ChatSummary[] } | null;
+}
+
 type LhChatCacheGlobal = {
 	__lhChatSummaryCacheByDir?: Map<string, Map<string, ChatSummaryCacheEntry>>;
 	__lhChatRecordLruByDir?: Map<string, Map<string, ChatRecordCacheEntry>>;
+	__lhChatListCacheByDir?: Map<string, ChatListCacheState>;
 };
 
 function summaryCacheFor(dir: string): Map<string, ChatSummaryCacheEntry> {
@@ -117,8 +123,16 @@ function invalidateChatCache(dir: string, id: string): void {
 // IN-PLACE truncate edit of an existing record moves neither signal and is
 // only picked up at the next in-process write or directory change; every
 // store write path (the only writers in the app) bumps the version.
-let chatListVersion = 0;
-let cachedChatList: { version: number; dir: string; dirMtimeMs: number; sorted: ChatSummary[] } | null = null;
+function listCacheFor(dir: string): ChatListCacheState {
+	const g = globalThis as typeof globalThis & LhChatCacheGlobal;
+	const byDir = (g.__lhChatListCacheByDir ??= new Map());
+	let state = byDir.get(dir);
+	if (!state) {
+		state = { version: 0, cached: null };
+		byDir.set(dir, state);
+	}
+	return state;
+}
 
 function chatsDirMtimeMs(dir: string): number | null {
 	try {
@@ -276,7 +290,7 @@ function writeChat(record: StoredChatWithSideResume, opts?: { resummarize?: bool
 	// Ordinary saves keep the Windows in-place fallback even if they carry a
 	// resume reference forward. Native input, settlement and reference barriers do not.
 	writeFileAtomicSync(file, json, { allowInPlaceFallback: !(opts?.requireAtomic === true) });
-	chatListVersion++;
+	listCacheFor(dir).version++;
 	try {
 		const stat = fs.statSync(/* turbopackIgnore: true */ file);
 		setLruEntry(recordLruFor(dir), record.id, { mtimeMs: stat.mtimeMs, size: stat.size, record: diskRecord });
@@ -336,13 +350,14 @@ function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMe
 		fs.mkdirSync(dir, { recursive: true });
 		// Part 4.4 fast path: version + directory mtime unchanged ⇒ the
 		// cached sorted list is still exact (when no custom projection is passed).
+		const listState = listCacheFor(dir);
 		const dirMtimeMs = chatsDirMtimeMs(dir);
 		if (
 			!projectMessages &&
-			cachedChatList && cachedChatList.version === chatListVersion && cachedChatList.dir === dir &&
-			dirMtimeMs !== null && cachedChatList.dirMtimeMs === dirMtimeMs
+			listState.cached && listState.cached.version === listState.version && listState.cached.dir === dir &&
+			dirMtimeMs !== null && listState.cached.dirMtimeMs === dirMtimeMs
 		) {
-			return [...cachedChatList.sorted];
+			return [...listState.cached.sorted];
 		}
 		const files = fs.readdirSync(/* turbopackIgnore: true */ dir).filter((f) => f.endsWith(".json"));
 		const summaries = summaryCacheFor(dir);
@@ -403,7 +418,7 @@ function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMe
 
 		const sorted = out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 		if (!projectMessages) {
-			cachedChatList = { version: chatListVersion, dir, dirMtimeMs: chatsDirMtimeMs(dir) ?? -1, sorted };
+			listState.cached = { version: listState.version, dir, dirMtimeMs: chatsDirMtimeMs(dir) ?? -1, sorted };
 		}
 		return [...sorted];
 	} catch {
@@ -584,7 +599,7 @@ function deleteChat(id: string): boolean {
 	try {
 		fs.unlinkSync(file);
 		removeLeftoverTemps(file);
-		chatListVersion++;
+		listCacheFor(PATHS.chats).version++;
 		invalidateChatCache(PATHS.chats, id);
 		emit("chats-changed", {}); // only a real removal — the present-entry law
 		return true;

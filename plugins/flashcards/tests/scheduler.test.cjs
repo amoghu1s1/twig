@@ -182,8 +182,8 @@ test('stability, difficulty, retention and interval clamps retain reference orde
   const outcomes = preview(review, local(30));
   assert.equal(outcomes[4].stability, 36500);
   assert.equal(outcomes[4].difficulty, 1);
-  // Reference applies passing-interval ordering after its 36500-day clamp.
-  assert.deepEqual([2, 3, 4].map(r => outcomes[r].scheduled_days), [36500, 36501, 36502]);
+  // Clamp good and easy at the 36500-day maximum instead of pushing past it.
+  assert.deepEqual([2, 3, 4].map(r => outcomes[r].scheduled_days), [36500, 36500, 36500]);
   const tiny = { ...review, stability: 0.001, difficulty: 10 };
   assert.equal(rate(tiny, 1, now).stability, 0.001);
   assert.ok(rate(tiny, 1, now).difficulty <= 10);

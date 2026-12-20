@@ -3,10 +3,11 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import {
 	IMAGE_RESIZE_WORKER_RESPONSE_TYPE,
-	resizeImageInProcess,
 	type ResizeImageWorkerResponse,
 } from "./resize-core.mjs";
 import type { ModelImageResizeOptions, ResizedImage } from "./types.ts";
+
+const WORKER_TIMEOUT_MS = 10_000;
 
 function isResizeImageWorkerResponse(value: unknown): value is ResizeImageWorkerResponse {
 	return value !== null && typeof value === "object" && "type" in value && value.type === IMAGE_RESIZE_WORKER_RESPONSE_TYPE;
@@ -19,14 +20,20 @@ async function resizeImageInWorker(workerPath: string, inputBytes: Uint8Array, m
 		const inputBytesForWorker = new Uint8Array(inputBytes);
 		return await new Promise((resolve, reject) => {
 			let settled = false;
+			const timer = setTimeout(() => {
+				fail(new Error(`Image resize worker timed out after ${WORKER_TIMEOUT_MS}ms`));
+				void worker.terminate().catch(() => undefined);
+			}, WORKER_TIMEOUT_MS);
 			const settle = (result: ResizedImage | null) => {
 				if (settled) return;
 				settled = true;
+				clearTimeout(timer);
 				resolve(result);
 			};
 			const fail = (error: Error) => {
 				if (settled) return;
 				settled = true;
+				clearTimeout(timer);
 				reject(error);
 			};
 			worker.on("message", (message: unknown) => {
@@ -50,11 +57,12 @@ export async function resizeImage(inputBytes: Uint8Array, mimeType: string, opti
 	// Source-vs-runtime adaptation: Next bundles the TS orchestration, but traces
 	// unbundled .mjs worker/core/EXIF/Photon resources at this cwd-relative path.
 	// The packaged server's cwd is the standalone root. No Bun path is needed.
+	// Never fall back to main-thread decoding: malformed images must stay isolated in the worker.
 	const workerPath = path.join(process.cwd(), "src/agent/image-processing/resize-worker.mjs");
 	try {
 		return await resizeImageInWorker(workerPath, inputBytes, mimeType, options);
 	} catch {
-		return resizeImageInProcess(inputBytes, mimeType, options);
+		return null;
 	}
 }
 
