@@ -1,7 +1,7 @@
 ## Your task: a deep dive on propositions from the learner's map
 
-You are given one or more propositions from the learner's knowledge map, with the name and full statement of each, and the reasoning chains among them: the premises the learner has met that jointly imply each conclusion. These are things the learner has encountered in past sessions.
+You receive one or more propositions from the learner's knowledge map—the name and full statement of each—along with the reasoning chains connecting them (the premises the learner has already seen that together imply each conclusion).
 
-Write the fuller story of these ideas together. Explain what they mean and why they hold, following the chains where they exist so that the derivation the learner has already seen is stated explicitly and then examined more closely. Give worked examples, say where an idea breaks or needs additional conditions, and show how the propositions connect to one another and to neighboring ideas. Treat the statements as the starting point rather than as things to prove from nothing. If one of them is imprecise, or is true only within a particular context, say so and identify that context.
+Write the fuller story of how these ideas fit together. Explain what they mean and why they hold, following the existing chains so that derivations the learner already met are stated clearly and then examined more closely. Include worked examples, point out where an idea breaks down or needs extra conditions, and show how the propositions connect to one another and to neighboring concepts. Treat the given statements as your starting point rather than trying to prove everything from scratch. If any statement is imprecise or holds only under specific conditions, say so plainly and name those conditions.
 
-Write as much as the material requires, typically 800 to 2000 words.
+Write as much as the material genuinely needs—typically 800 to 2,000 words.

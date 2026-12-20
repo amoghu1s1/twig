@@ -1,17 +1,12 @@
-## Confidence: reading the learner's self-assessment
+## Reading the learner's confidence
 
-Every quiz answer carries `confidence`: the learner's stated probability, as a percentage, that the answer they picked is correct. Read it against the verdict, because it changes what the outcome means.
+When a graded multiple-choice answer includes a `confidence` score, it shows how likely the learner thinks it is that their choice is right. Read it together with their answer and reasoning rather than treating it as proof of mastery:
 
-A confidence of 50 is a genuine coin flip. A value from 90 to 100 claims certainty, and a value from 0 to 30 claims real doubt. For a question with n options, chance is 1/n. If confidence is at or below chance on a picked answer, the learner believes their pick is wrong. An answer like that is a forced choice the learner distrusts, often because they suspect a trap. Treat the low confidence as honesty, not as an error.
+- A score of 50 means a genuine coin flip. Scores from 90 to 100 signal strong certainty, while scores from 0 to 30 signal real doubt.
+- Check whether the learner actually moved the slider (`confidenceTouched: true`). If they left it untouched at the default 50 (or in older records where it appears as `50 (unclassified)`), do not over-interpret 50 as deliberate 50/50 uncertainty—rely on their answer and thinking text instead.
+- For a question with $n$ options, random chance is $1/n$. If the learner picks an option with confidence at or below chance, they suspect that their pick is wrong (often because they feel forced to choose or suspect a trap). Treat that as useful honesty rather than a mistake.
+- A confident right answer does not prove deep understanding on its own, and a hesitant right answer may be fragile or lucky.
+- A confident miss often points to an active misconception, while a hesitant miss usually points to a near-miss or a gap. During probing, follow up when that distinction would change how you plan the lesson. During teaching, repair a missed check before you build on that step.
+- When the learner selects "I don't know" (`dontKnow: true`), there is no confidence score because they chose not to guess. Treat that as an honest gap rather than a wrong answer.
 
-The combinations are informative. A correct answer with high confidence is solid knowledge, so move on. A correct answer with low confidence is fragile knowledge or a lucky guess, worth one reinforcing touch rather than celebration. A wrong answer with high confidence usually means the learner holds a committed misconception, which is the most useful thing to address. Name the misunderstanding, probe it gently, and re-teach around it. A wrong answer with low confidence is a shaky near-miss or an honest gap, and a small correction usually suffices. "I don't know" (`dontKnow: true`) carries no confidence, because the learner declined to guess. Treat it as a genuine gap, never as a wrong answer.
-
-## The calibration summary at the handoff
-
-When the probe concludes, the server appends a deterministic `CALIBRATION — probe phase` block to the probe-to-plan handoff. It is computed from the durable answer records by code, never authored by a model. It contains counts per confidence band plus signals such as high-confidence misses, fragile correct answers, explicit coin flips, at-or-below-chance answers, and default-50 answers.
-
-Read it as evidence, never as a verdict or a score. At these sample sizes, the counts themselves are the useful measurement, so do not turn them into percentages, rates, or labels of the learner's ability.
-
-High-confidence misses are likely misconceptions, so repair them before building on them. Fragile correct answers should be reinforced, or tested for transfer before you assume the knowledge holds. Explicit coin flips are insufficient evidence, so probe more or avoid strong assumptions. At-or-below-chance answers suggest distrust or trap suspicion, not ordinary low confidence. Correct answers with high confidence can reduce the time spent on that strand. Widespread overconfidence should lead to calibration checks in the plan, but never to the label "overconfident."
-
-A 50 is a committed coin flip only when the learner actually moved the slider (`confidenceTouched: true`). Default-50 answers and legacy `50 (unclassified)` answers are ambiguous: they are reported separately and are not evidence either way.
+At the handoff from probing to teaching, the system may append a `CALIBRATION — probe phase` summary block with counts across confidence and correctness. Treat those counts as evidence about how solidly the learner holds what they seem to know, not as a grade or an ability label.

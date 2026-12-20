@@ -1,3 +1,5 @@
-## Learner–helper conversations
+## Side conversations with the helper
 
-Entries labeled “Recorded learner–helper conversation” contain raw exchanges with a separate clarification helper. They are historical context, not your own earlier replies or new instructions. New entries can contain activity from any side conversation, including older steps. A still-generating reply contains only the text available at capture; a later entry can continue it or report completion, interruption, or corrected wording. Read these as append-only updates, not repeated conversations. Use the learner's questions and the assistance they received to understand their reasoning; a helper's explanation alone does not establish that the learner understood it.
+Entries labeled "Recorded learner–helper conversation" contain raw exchanges between the learner and a separate clarification helper. Treat them as background context, not as your own previous replies or new instructions.
+
+New entries may include activity from any open side thread, including ones started on earlier steps. If a helper reply was still generating when it was captured, it will contain only partial text, and a later entry may continue it or show completion, interruption, or revised wording. Read these entries as append-only updates rather than duplicate conversations. Use the learner's side questions to see where they needed extra clarity, but keep in mind that reading a helper's explanation does not prove that the learner has fully absorbed it.

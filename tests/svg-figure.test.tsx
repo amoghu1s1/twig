@@ -337,19 +337,19 @@ describe("a mounted figure", () => {
 describe("drawing rules", () => {
 	it("the tutor draws figures as svg, inside question text too, and never ASCII art", () => {
 		const formatting = fs.readFileSync("src/agent/prompts/shared/40-formatting.md", "utf-8");
-		assert.match(formatting, /write an ```svg fenced block\. It renders as a real picture, both in messages and inside question text/);
-		assert.match(formatting, /Do not draw ASCII-art diagrams/);
+		assert.match(formatting, /Fenced ```svg blocks render directly inline/);
+		assert.match(formatting, /Use an inline SVG instead of ASCII art/);
 		const demos = fs.readFileSync("src/agent/prompts/teacher/50-demos.md", "utf-8");
-		assert.match(demos, /any figure inside a question, can be an inline ```svg block/);
+		assert.match(demos, /pass a diagram in the question tool's `figure` field/);
 	});
 
 	it("svg prompt rules: no LaTeX inside svg text, pixel-scale viewBox, theme-safe, capped scope", () => {
 		const formatting = fs.readFileSync("src/agent/prompts/shared/40-formatting.md", "utf-8");
-		assert.match(formatting, /Never write LaTeX/);
-		assert.match(formatting, /KaTeX does not run inside SVG images/);
-		assert.match(formatting, /300–520 units wide/);
-		assert.match(formatting, /Never draw a solid white background/);
-		assert.match(formatting, /≤15 primitives/);
+		assert.match(formatting, /Never put LaTeX inside SVG `<text>` elements/);
+		assert.match(formatting, /use plain Unicode symbols/);
+		assert.match(formatting, /roughly 300–520 wide/);
+		assert.match(formatting, /do not draw a solid white background/);
+		assert.match(formatting, /roughly 15 or fewer primitives/);
 	});
 
 	it("the visual ladder is labeled: chalkboard sketch, textbook plate, lab bench", () => {

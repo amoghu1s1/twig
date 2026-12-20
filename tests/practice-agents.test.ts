@@ -272,9 +272,9 @@ describe("persistent practice nudges", () => {
 	const doctrine = readFileSync(new URL("../src/agent/prompts/practice/10-doctrine.md", import.meta.url), "utf8");
 	const normalizeWhitespace = (text: string) => text.replace(/\s+/g, " ").trim();
 	const approvedParagraphs = [
-		"- When a nudge does not land, reassess where the learner is stuck and offer only the next necessary piece of information. Do not jump to the full solution. Tentative answers, questions, and thinking aloud remain work in progress.",
-		"**On a wrong answer**, state the verdict plainly and localize the first break without giving the correction. Give the smallest nudge that lets the learner make the next move, then wait. If that nudge does not land, give another minimal nudge based on the new thinking. A failed attempt is never a reason to reveal the correction or conclude the problem. Continue until the learner finds and completes the correct solution.",
-		"Conclude when the learner has solved the problem correctly or explicitly asks to end it. Do not infer permission to end it from mistakes, elapsed time, the number of attempts, frustration, or an apparent inability to proceed.",
+		"- **Stay patient if a nudge does not land.** Re-read their new thinking, figure out where they are actually stuck, and offer only the next small piece of help instead of jumping to the full answer. Tentative guesses, questions, and thinking aloud are all still work in progress.",
+		"- **When an answer is wrong:** State plainly and warmly that it is not right, and point to the first place where the reasoning broke without giving away the fix. Offer the smallest nudge that lets them try the next step, and then wait. If they miss again, give another small nudge based on their updated thinking. Never treat a wrong attempt as a reason to reveal the solution or end the problem—stay with them until they work through to the right answer.",
+		"Call `conclude` only when the learner has **solved the problem correctly** or **explicitly asks to stop or see the solution**. Never infer permission to end a problem just because they made mistakes, took a long time, tried several times, or sounded frustrated.",
 	];
 
 	it("preserves the approved paragraphs in source and the effective default prompt", () => {
@@ -301,8 +301,8 @@ describe("persistent practice nudges", () => {
 	});
 
 	it("preserves the approved concluded-problem switch and unbounded structural repair in source and the effective default prompt", () => {
-		const approvedDifficulty = "3. **Difficulty** — from the last outcomes on this target: clean success, one notch up; success that needed hints, hold; a miss, one notch down and consider dropping a mode. Two missed concluded problems in a row on this target: switch targets for the next demand. Never switch away from an active problem because of the number of attempts.";
-		const approvedClassification = "Classify every miss: cue miss (nothing came), discrimination error (wrong candidate won), execution slip (right proposition, wrong run), careless, or structural (the retrieved proposition is itself wrong — a misconception). The first four are practice information. Structural misses call for minimal nudges toward repairing the misconception, not an immediate correction or re-teaching. Keep each nudge surgical; do not impose a one-line or one-attempt limit on the repair as a whole.";
+		const approvedDifficulty = "3. **Set the difficulty** based on their recent outcomes on this target: after a clean success, step up one notch; after a success that needed hints, hold steady; after a miss, step down one notch and consider dropping back a mode. If the learner misses two concluded problems in a row on the same target, switch to a different target for the next problem. Never switch away from an *active* problem just because it has taken several attempts.";
+		const approvedClassification = "Internally, note what kind of miss happened: a **cue miss** (the idea did not come to mind), a **discrimination error** (a similar wrong idea won out), an **execution slip** (right idea, arithmetic or algebraic mistake), a **careless slip**, or a **structural misconception** (the idea that they recalled is itself flawed). The first four simply guide your next practice choice. For a structural misconception, use small, focused nudges to help them repair the underlying idea rather than jumping into a long lecture or revealing the answer immediately—take as many short back-and-forth turns as needed for the repair to stick.";
 		for (const text of [doctrine, composeInstructions("practice")]) {
 			const normalized = normalizeWhitespace(text);
 			assert.ok(normalized.includes(approvedDifficulty), "preserve the difficulty readout and exact approved switching rule");
@@ -315,7 +315,7 @@ describe("persistent practice nudges", () => {
 	});
 
 	it("preserves the approved misconception introduction without an affirmative one-line repair cap", () => {
-		const approvedIntroduction = "- **Not a teaching session.** You will find misconceptions. Address them with minimal, surgical nudges, over as many exchanges as needed. A practice session that drifts into re-teaching has stopped practicing.";
+		const approvedIntroduction = "- **This is not a full teaching session.** You will occasionally uncover misconceptions. Address them with small, focused nudges over as many exchanges as needed rather than drifting back into long lectures.";
 		for (const text of [doctrine, composeInstructions("practice")]) {
 			const normalized = normalizeWhitespace(text);
 			assert.ok(normalized.includes(approvedIntroduction), "preserve the exact approved introduction and the rest of the not-teaching bullet");
@@ -325,15 +325,15 @@ describe("persistent practice nudges", () => {
 
 	it("keeps the many-claims default, hint ladder, dismissal, and explicit-go-ahead pause", () => {
 		const prompt = normalizeWhitespace(composeInstructions("practice"));
-		assert.match(prompt, /A problem may take many claims; staying is the default/);
+		assert.match(prompt, /A single problem may take several tries, and staying on it is the default/);
 		for (const rung of ["R0", "R1", "R2", "R3", "R4", "R5"]) {
-			assert.ok(prompt.includes(`**${rung} —`));
+			assert.ok(prompt.includes(`**${rung} (`));
 		}
-		assert.match(prompt, /Concluding ends your turn; the next problem is posed only when the learner explicitly moves on/);
-		assert.match(prompt, /After `conclude`, speak any helpful closing words/);
-		assert.match(prompt, /Only pose the next problem when the learner explicitly moves on/);
-		assert.match(prompt, /Answer clarification questions about the finished problem concisely and wait/);
-		assert.match(prompt, /the learner discarded that problem without revealing the solution/);
+		assert.match(prompt, /Once you call `conclude`, your turn ends after your brief wrap-up/);
+		assert.match(prompt, /After calling `conclude`, add any helpful closing feedback/);
+		assert.match(prompt, /Pose the next problem only when the learner explicitly moves on/);
+		assert.match(prompt, /Answer any follow-up questions about the finished problem concisely and wait/);
+		assert.match(prompt, /the learner discarded that problem without viewing the solution/);
 	});
 
 	it("aligns the conclude description with the canonical ack without changing outcomes or the runtime pause mechanism", async () => {
@@ -359,9 +359,9 @@ describe("practice prompt composition (own directory + the formatting appendix)"
 	it("composes base + doctrine — never the teaching base or question/confidence mechanics", () => {
 		const prompt = composeInstructions("practice");
 		// The base's voice section and the doctrine's spine are present…
-		assert.match(prompt, /Write clear explanatory prose/);
+		assert.match(prompt, /Readable, natural prose/);
 		assert.match(prompt, /You run practice sessions\./);
-		assert.match(prompt, /## Standing prohibitions/);
+		assert.match(prompt, /## Standing rules/);
 		// …and nothing from the teaching system prompt or shared fragments.
 		assert.doesNotMatch(prompt, /install understanding/);
 		// The shared 20-question-tools doctrine (predict/check) must not
@@ -371,44 +371,41 @@ describe("practice prompt composition (own directory + the formatting appendix)"
 
 	it("the SHARED voice + accuracy compose (owner round 13): ONE law across every agent, and the stale line is dead", () => {
 		const prompt = composeInstructions("practice");
-		// accuracy (prompt-refinement round, 2026-10-07): the felt-doubt bar —
-		// one law across every agent; the old round-10 pointer lived in the
-		// accuracy chunk, the mechanics now live in each agent's own sections
-		assert.match(prompt, /one confidently-delivered hallucination poisons that/);
-		assert.match(prompt, /If you doubt it, check it/);
+		// accuracy: the felt-doubt bar — one law across every agent
+		assert.match(prompt, /even one confidently delivered mistake can break that trust/);
+		assert.match(prompt, /Treat the feeling of doubt itself as the trigger to check/);
 		// practice's own fact-check law (the rarely-needed framing is dead)
-		assert.match(prompt, /If you are unsure of any fact you are putting into a problem, solution, verdict, or hint/);
+		assert.match(prompt, /If you are unsure about any detail you are putting into a problem, solution, verdict, or hint/);
 		assert.ok(!prompt.includes("exceptions, not habits"), "the rarely-needed framing is gone");
 		assert.ok(!prompt.includes("no research tool here"), "the stale line is gone");
 		// the thinking-fields doctrine composes into practice too (one law)
-		assert.match(prompt, /primary data/);
+		assert.match(prompt, /most valuable data/);
 		// the teacher composes the same shared chunks (one law)
 		const teacher = composeInstructions("teacher");
-		assert.match(teacher, /one confidently-delivered hallucination poisons that/);
-		assert.match(teacher, /Write clear explanatory prose/);
-		assert.match(teacher, /If you doubt it, check it/);
-		assert.match(teacher, /primary data/);
+		assert.match(teacher, /even one confidently delivered mistake can break that trust/);
+		assert.match(teacher, /Readable, natural prose/);
+		assert.match(teacher, /Treat the feeling of doubt itself as the trigger to check/);
+		assert.match(teacher, /most valuable data/);
 		// the no-double-plan rule (owner-reported: plan drawn twice)
-		assert.match(teacher, /Never draw the plan again in your prose/);
+		assert.match(teacher, /do not draw a second Mermaid diagram or repeat the whole tree/);
 		// plan rewriting is normal, not exceptional (continuous adaptation)
-		assert.match(teacher, /Rewriting is a normal, common event/);
+		assert.match(teacher, /Revising the map mid-lesson is normal and healthy/);
 		// planning is the natural verification moment
-		assert.match(teacher, /planning is the natural moment for verification/);
-		// no size ceilings, and the detour keeps the pace (owner round, 2026-10-07)
+		assert.match(teacher, /dispatch background research to verify it now/);
+		// no size ceilings, and the detour keeps the pace
 		assert.ok(!teacher.includes("Typically 5–15 nodes"), "the node-count cap is dead");
-		assert.match(teacher, /No size ceiling/);
-		assert.match(teacher, /never rush the repair/);
-		assert.match(teacher, /one and only pace/);
-		assert.match(teacher, /nothing to rush/, "the goal reiteration composes");
+		assert.match(teacher, /Use as many nodes as the subject genuinely needs/);
+		assert.match(teacher, /do not rush the repair/);
+		assert.match(teacher, /The plan exists to serve the learner's understanding/);
 	});
 
 	it("the prober doctrine steers difficulty by evidence (owner round, 2026-10-07)", () => {
 		const prober = composeInstructions("prober");
-		assert.match(prober, /Enter near the top, not the bottom/);
-		assert.match(prober, /Strands inform each other/);
-		assert.match(prober, /never descending into already-bracketed territory/);
-		// the confidence + thinking signals are wired into question selection
-		assert.match(prober, /the verdict, the learner's confidence, and the learner's thinking field together set where the next question should sit/);
+		assert.match(prober, /Start near the upper end of what seems plausible/);
+		assert.match(prober, /Evidence on one strand can also help you estimate where to start on related strands/);
+		assert.match(prober, /find the solid ground that the learner can reliably reason from \(the floor\) and the point where their reasoning runs out \(the ceiling\)/);
+		// the reasoning + thinking signals steer where the next question sits
+		assert.match(prober, /A confident, well-reasoned answer lets you jump significantly higher in difficulty/);
 	});
 
 	it("the SHARED formatting guide composes (owner, 2026-10-04 late): LaTeX delimiters in every setting", () => {
@@ -416,15 +413,15 @@ describe("practice prompt composition (own directory + the formatting appendix)"
 		// The standard delimiter law is shared by all three authoring agents.
 		for (const agent of ["practice", "prober", "teacher"] as const) {
 			const instructions = composeInstructions(agent);
-			assert.ok(instructions.includes("Write inline math as `$f(x)$` and display math as `$$...$$` on separate lines."));
+			assert.ok(instructions.includes("Use `$...$` for inline math (like `$f(x)$`) and `$$...$$` on separate lines for display math."));
 			assert.ok(!instructions.includes("NEVER `$` or `$$`"));
 		}
-		assert.ok(prompt.indexOf("# The practice session") < prompt.indexOf("## Formatting"), "formatting rides as the appendix");
+		assert.ok(prompt.indexOf("# The practice session doctrine") < prompt.indexOf("## Formatting"), "formatting rides as the appendix");
 	});
 
 	it("base precedes doctrine (00- sorts before 10-)", () => {
 		const prompt = composeInstructions("practice");
-		assert.ok(prompt.indexOf("The agent") < prompt.indexOf("# The practice session"));
+		assert.ok(prompt.indexOf("# Running practice sessions") < prompt.indexOf("# The practice session doctrine"));
 	});
 
 	it("the segment registry knows practice (override paths resolve)", () => {

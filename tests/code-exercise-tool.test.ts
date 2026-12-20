@@ -158,8 +158,8 @@ describe("the teacher prompt teaches code-exercises", () => {
 		for (const language of CODE_LANGUAGES) {
 			assert.ok(fragment.includes(`\`${language}\``), `the fragment references \`${language}\``);
 		}
-		assert.match(fragment, /JavaScript \/ TypeScript/);
-		assert.match(fragment, /translation unit/i);
+		assert.match(fragment, /TypeScript \(`typescript`\)/);
+		assert.match(fragment, /supply `main\(\)`/);
 	});
 
 	it("stays small (always in context)", () => {

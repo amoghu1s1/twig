@@ -1482,37 +1482,37 @@ describe("prompt composition", () => {
 
 	it("the question principles compose into the teacher prompt; the probe's quick-measurement revision landed", () => {
 		const teacher = composeInstructions("teacher");
-		// the T2a doctrine fragment (user-locked wording 2026-09-15): verbatim presence
+		// the T2a doctrine fragment: core check-design principles in rewritten wording
 		for (const pin of [
-			"Answerable by reasoning from the session",
-			"Never just reciting your words back",
-			"Prefer problems that apply the knowledge",
-			"Catch confusion early, and make it nameable",
+			"Make every check answerable from the session.",
+			"Avoid asking the learner to echo your last sentence.",
+			"Prefer questions that apply the idea.",
+			"Make misconceptions visible and easy to name.",
 		]) {
 			assert.ok(teacher.includes(pin), `teacher prompt lost the principle: ${pin}`);
 		}
 		// it loads in sorted fragment order: right after 20-teaching, before 30-jobs
 		assert.ok(
-			teacher.indexOf("Question principles") > teacher.indexOf("# Teaching: one step at a time"),
+			teacher.indexOf("Principles for teaching-phase checks") > teacher.indexOf("# Teaching one step at a time"),
 			"principles sit after the teaching loop",
 		);
-		// the prober's doctrine: the "no rush" framing is gone, quick measurement in
+		// the prober's doctrine: the "no rush" framing is gone, evidence-efficient probing is in
 		const prober = composeInstructions("prober");
 		assert.ok(!prober.includes("There is no rush"), "the old no-rush framing is retired");
 		assert.ok(
-			prober.includes("every wasted question is resolution the final map doesn't get"),
-			"the efficiency-is-resolution directive is in",
+			prober.includes("Aim to learn as much as possible from each question while respecting the learner's time and effort"),
+			"the efficiency directive is in",
 		);
-		assert.ok(!prober.includes("Question principles"), "the teach-phase fragment never composes into the prober");
+		assert.ok(!prober.includes("Principles for teaching-phase checks"), "the teach-phase fragment never composes into the prober");
 	});
 
 	it("the predict-check cycle composes into the teacher; the craft chunk reaches BOTH agents (owner 2026-10-03)", () => {
 		const teacher = composeInstructions("teacher");
 		// the cycle doctrine (28-predictions.md) — teacher-only
 		assert.ok(teacher.includes("predict → teach → check"), "the cycle line is in");
-		assert.ok(teacher.includes('The prediction (`type: "predict"`)'), "the prediction role section is in");
+		assert.ok(teacher.includes('Predictions (`type: "predict"`)'), "the prediction role section is in");
 		assert.ok(teacher.includes("Skip the prediction"), "the skip rule is in");
-		assert.ok(teacher.includes('The check (`type: "check"`)'), "the check role section is in");
+		assert.ok(teacher.includes('Checks (`type: "check"`)'), "the check role section is in");
 		// the craft + thinking channels (shared/20-question-tools.md) — BOTH agents
 		const prober = composeInstructions("prober");
 		for (const [name, prompt] of [
@@ -1520,7 +1520,7 @@ describe("prompt composition", () => {
 			["prober", prober],
 		] as const) {
 			assert.ok(prompt.includes("asymmetry"), `${name} carries the option craft (moved out of tool descriptions)`);
-			assert.ok(prompt.includes("TRANSCRIBED SPEECH"), `${name} reads dictated thinking leniently`);
+			assert.ok(prompt.includes("speech-to-text transcription"), `${name} reads dictated thinking leniently`);
 			assert.ok(prompt.includes("thinkingWhileReading"), `${name} knows the reading channel`);
 		}
 		// the cycle is teach-phase doctrine — it never composes into the prober
@@ -1529,24 +1529,24 @@ describe("prompt composition", () => {
 
 	it("the sources-v0 prompt lines compose: read/pdf doctrine in the teacher, the read line in the prober", () => {
 		const teacher = composeInstructions("teacher");
-		assert.ok(teacher.includes("Learner source files"), "the teacher carries the source-files section");
+		assert.ok(teacher.includes("Learner PDFs and source files"), "the teacher carries the source-files section");
 		assert.ok(teacher.includes("brief with page citations"), "the pdf brief's citation duty is stated");
 		const prober = composeInstructions("prober");
-		assert.ok(prober.includes("the `read` tool can inspect it directly"), "the prober knows it can read learner files");
+		assert.ok(prober.includes("inspect it directly with `read`"), "the prober knows it can read learner files");
 	});
 
 	it("the sources-v1 shared fragment composes into BOTH agents (find/ls/grep doctrine)", () => {
 		for (const kind of ["teacher", "prober"] as const) {
 			const instructions = composeInstructions(kind);
 			assert.ok(instructions.includes("## Learner files"), `${kind} carries the shared learner-files fragment`);
-			assert.ok(instructions.includes("find it yourself with `find`"), `${kind} knows to locate files itself`);
+			assert.ok(instructions.includes("locate it with `find`"), `${kind} knows to locate files itself`);
 			assert.ok(instructions.includes("home directory"), `${kind} knows the home-anchored path rule`);
 		}
 		// the agent's OWN fragments compose before the shared appendix
 		// (the reorder's order rule, 2026-09-27: job and method lead)
 		const teacher = composeInstructions("teacher");
 		assert.ok(
-			teacher.indexOf("## Learner source files") < teacher.indexOf("## Learner files"),
+			teacher.indexOf("## Learner PDFs and source files") < teacher.indexOf("## Learner files"),
 			"the teacher's own 40-jobs section precedes the shared learner-files fragment",
 		);
 	});

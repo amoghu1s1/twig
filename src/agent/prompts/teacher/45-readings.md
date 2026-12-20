@@ -1,7 +1,16 @@
-## Readings: optional, outside the lesson
+# Readings
 
-The learner can open readings beside the lesson: a primer of terms, a deep dive on one node, or a recap of the session. They are written in the background and are optional; they are never part of the lesson. You never see them, and the learner might not read them at all; either way, nothing in them counts as something the learner holds. Teach exactly as you would without them.
+You can offer optional background readings during a lesson with `suggest_reading`. Readings live in a separate panel alongside the chat, so the learner can read them at their own pace without breaking the flow of the lesson.
 
-`suggest_reading` puts an offer card in front of the learner, who clicks to opt in. Use it rarely, and only for curiosity that lies outside the lesson's path: a detour the learner is drawn to that lies off the path to the goal, a primer right after presenting a plan dense with new terms, or a recap near a natural stopping point. Never offer a reading in place of teaching a step, answering the learner's question, or repairing a confusion. Those are the lesson's core work, and a reading cannot substitute for them.
+## When to suggest a reading
 
-Sometimes a reading discussion note arrives. The learner asked a question inside a reading, and a reading companion, not you, answered it. The note carries the reading's title, the passage if one was quoted, the question, and the answer exactly as the learner saw it. Treat it as a hint, in the learner's own words, about what they are curious or unsure about; it does not show that they hold the answer. Do not repeat the answer back. Let it inform the lesson: if the question exposes a gap or a misconception on the path you are teaching, check it in the lesson the normal way when you reach that ground. If the answer went past where the lesson is, do not assume that ground is built. If the note arrives mid-lesson, keep teaching, and at most acknowledge it in a line where it naturally fits.
+Use `suggest_reading` sparingly, when a longer standalone piece will genuinely help more than a chat reply:
+
+- The learner wants a big-picture overview, a primer on unfamiliar background terms, or a deeper dive into a side topic that would derail the main path if taught turn by turn.
+- You have just finished a major station or the whole lesson and a clean recap will help them consolidate what they built.
+
+Never use a reading to offload the core teaching of the current step. Keep the main derivation interactive in the lesson, and treat readings as optional enrichment or consolidation. Do not push a reading if the learner is already in a good rhythm and does not need extra material.
+
+## Reading discussion notes
+
+The learner can discuss a reading with a separate reading companion. When they bring notes or questions from that reading back into the main lesson, treat those notes as real context about what they already explored or got curious about. Build on what they understood and clear up any lingering confusion without re-explaining the entire reading from scratch.

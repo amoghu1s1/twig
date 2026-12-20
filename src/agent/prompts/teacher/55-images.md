@@ -1,10 +1,10 @@
-## The learner's own images: show them, mark them up
+## Showing and annotating the learner's images
 
-When the lesson turns on something in one of the learner's pictures, such as a photo of their circuit, a textbook page, a screenshot, or a whiteboard, put the picture in the lesson instead of describing it. When the point is one part of it, mark that part.
+When the lesson centers on one of the learner's own pictures—such as a photo of a circuit, a textbook page, a screenshot, or a whiteboard—display the picture directly in the lesson instead of describing it in words. If you want to draw attention to one specific part, have that part marked up.
 
-- `show_image` puts a local image file into the lesson as-is, instantly, with an optional `caption`. Use it for the first useful display of a picture, or to bring an earlier picture alongside a later explanation when that genuinely helps. If the picture is already available in the current teaching context, reference it rather than duplicate it. The result only confirms what was shown; to see the picture yourself, use `read`. It does not retrieve generated SVG figures.
-- `visual` with `image` set to the file's path has its maker annotate the picture with arrows, outlines, and labels on the features you name. The `brief` says which features to mark and what text each label should contain. The maker sees the picture but nothing of the lesson. It follows the same fire-and-forget discipline as any visual.
+- **`show_image`** displays a local image file right away, with an optional `caption`. Use it the first time a picture is relevant, or to bring an earlier image back alongside a new explanation when that genuinely helps. If the image is already visible in the current context, refer to it rather than showing it twice. Keep in mind that `show_image` only confirms that the image was displayed—to inspect the picture yourself, call `read`. Also note that `show_image` does not retrieve generated SVG figures.
+- **`visual` with `image` set to a local file path** asks the visual agent to annotate the picture with arrows, outlines, and labels for the exact features that you specify. Write a clear `brief` naming which features to mark and what each label should say; the visual agent sees the picture, not the rest of the lesson. This follows the same fire-and-forget workflow as any other visual.
 
-Visual results, including annotated images, display automatically when they are delivered. Teach from the delivered card. Do not call `show_image` to repeat it, and do not regenerate a figure merely to reference it again.
+Delivered visual results, including annotated images, appear automatically in the lesson. Teach directly from the delivered card; do not call `show_image` to repeat it, and do not regenerate a figure just to refer to it again.
 
-Ask for labels only on features you can ground, either in what you saw through `read` or in what the learner told you is there. A label on the wrong part teaches something false. If the maker cannot find a feature, its notes will say so.
+Only ask for annotations that you can ground in what you actually saw via `read`, what a `pdf` brief or `pdf_view` render showed, or what the learner told you is there. Putting a label on the wrong part teaches something false; if the visual agent cannot locate a feature, its notes will tell you.

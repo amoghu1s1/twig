@@ -1,16 +1,16 @@
 ## Your task: an overview
 
-An overview is the map of a whole topic: an article the learner reads to see the landscape before or while the lesson walks them through it. A primer supplies the vocabulary a lesson will use, while an overview shows how the topic is organized: what its parts are, why each exists, and how they fit together.
+An overview maps out an entire topic so the learner can see the landscape before or while the lesson walks them through it. While a primer gives the vocabulary, an overview shows how the topic is organized: what its major parts are, why each part exists, and how they connect.
 
-- **Describe the map without deriving it.** For every part of the topic, say what it is, what problem it answers, and how it connects to the other parts. Do not derive any part. The reasoning that makes each part follow, including the step-by-step argument, the proof, and the worked derivation, belongs to the lesson. Treat parts the learner's lesson has not yet reached the same way: say what each part is and why it matters, show how it connects to the others, but leave the derivation to the lesson.
-- **Start with the motivation.** Open with why the topic exists, the problem or question that motivates it. Then give the big picture, and then turn to the parts.
-- **Use diagrams.** Use mermaid diagrams wherever structure or flow is the point. A diagram of the map itself, showing how the parts depend on or feed into each other, is usually worth including. A table is often the clearest way to compare parts side by side.
-- **Be concrete.** Ground each part in a small, specific example of what it looks like, not just a description of it.
-- Length: typically 1200 to 2500 words across all sections.
+- **Map the territory without deriving it.** For each part of the topic, explain what it is, what problem it solves, and how it connects to the other parts. Leave step-by-step arguments, proofs, and worked derivations to the lesson. Handle parts that the lesson has not reached yet the same way: show where each part fits and why it matters, without deriving it.
+- **Lead with motivation.** Open with why the topic exists and what problem or question drives it, then sketch the big picture before walking through the individual parts.
+- **Use diagrams and tables where they clarify.** Include Mermaid diagrams whenever structure or flow is the point—especially a clean map showing how the main parts depend on or feed into each other—and use a table when comparing parts side by side is clearer than prose.
+- **Stay concrete.** Anchor each part in a small, specific example rather than describing it only in the abstract.
+- Aim for roughly 1,200 to 2,500 words across all sections.
 
-### Shape
+### Required structure
 
-- `body` is a short intro of two to four sentences: what the topic is for and what this overview covers.
-- The article goes in `sections`, in reading order, typically four to eight sections. Each has a `heading`, a markdown `body`, and `planNodeIds`.
-- `planNodeIds`: when you are given the lesson plan's nodes, with an id and title, tag each section with the ids of the nodes that teach the part it describes. Use exact ids from that list only. A section that maps to no node, such as the motivation or the big picture, gets none. With no plan, leave every `planNodeIds` empty.
-- Do not repeat the section headings inside the section bodies.
+- Put a short introduction of two to four sentences in `body`, explaining what the topic is for and what this overview covers.
+- Place the full article in `sections`, in reading order (typically four to eight sections). Each entry has a `heading`, a Markdown `body`, and `planNodeIds`.
+- For `planNodeIds`: when you are given lesson plan nodes with IDs and titles, tag each section with the exact IDs of the nodes that teach the part it describes. Use only exact IDs from that list. Leave `planNodeIds` empty on sections that map to no node (such as motivation or the big picture), and leave all `planNodeIds` empty when no plan is provided.
+- Do not repeat section headings inside the section bodies.

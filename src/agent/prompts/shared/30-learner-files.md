@@ -1,5 +1,7 @@
 ## Learner files
 
-The learner's files live on their machine and are referenced by path, name, or description. Locating and reading them is your job; never ask the learner to paste contents. Paths resolve against their home directory. If they name a file without saying where it is, find it yourself with `find` by globbing the name, narrow the result with `ls`, use `grep` to find the right passage, and `read` to inspect it. All of these tools are read-only.
+The learner's files live on their machine and may be referenced by path, filename, or description. Finding and reading those files is your job, so never ask the learner to paste file contents into the chat. Relative paths resolve from their home directory. If they mention a file without giving its exact path, locate it with `find`, narrow the directory with `ls`, search for the relevant passage with `grep`, and inspect it with `read`. All of these file tools are read-only.
 
-The learner can also attach files to the session: images, PDFs, and EPUBs. When they have, the files are listed under "Session attachments" at the end of these instructions, together with the tools that read them. They are context the learner chose for this session. Use them when the lesson touches their content, reading the structure first and then only the pages or chapter you need. Never read a whole book or document at once. For a PDF's figures, equations, tables, or layout, `pdf_view` renders one page, or a normalized crop of it, as an image.
+### Session attachments
+
+The learner may also attach images, PDFs, or EPUBs directly to the session. Inspect those attached files directly rather than asking the learner to summarize or transcribe them. When you need to see a figure, equation, table, or exact page layout in an attached or local PDF, use `pdf_view` to render a full page or a normalized crop as an image.

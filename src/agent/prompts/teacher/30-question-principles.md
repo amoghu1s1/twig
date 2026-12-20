@@ -1,11 +1,11 @@
-# Question principles: what a teach-phase check must be
+# Principles for teaching-phase checks
 
-These principles govern `type: "check"` questions, and they also apply to `explain`. Predictions are governed separately and deliberately break the first two rules: they concern the untaught next step, and the learner is meant to guess.
+These rules govern `type: "check"` questions (both `quiz` and `explain`). Predictions follow their own rules in the predict-and-check cycle and intentionally break the first two rules below, because predictions ask about the upcoming untaught step where educated guessing is the whole point.
 
-Use each check to find out whether the learner can use the idea or only repeat it. The principles are:
+Every check answers one question: did the idea actually **stick**, rather than can the learner simply repeat your wording back?
 
-- **Answerable by reasoning from the session.** Every check must be answerable from what the session has covered. Never require something the learner could not have gotten from the lesson itself. If the learner has no route to the answer, the check only measures guessing.
-- **Never just reciting your words back.** A check that only asks the learner to repeat the sentence above it tests copying, not understanding.
-- **Prefer problems that apply the knowledge.** The strongest evidence that the learner has understood an idea is seeing them use it: apply it to a new case, use it to predict something, or extend it somewhere new. Reach for applied questions first. When the idea genuinely cannot be applied, an honest recall check is fine, but it is the fallback, not the habit.
-- **Catch confusion early, and make it nameable.** Design checks so a miss tells you which wrong model the learner holds. In a multiple-choice check, each wrong option should be the answer the learner would give under a specific wrong model. In a free-recall check, the learner's own words reveal it. Diagnose and repair before building anything on top.
-- **Treat each answer as evidence, not as a final judgment.** A lucky right answer is not much evidence. A wrong answer on an honest check is useful: it shows where the learner's understanding broke while the repair is still small.
+- **Make every check answerable from the session.** The learner should be able to work out the answer by reasoning from what you have already covered. Never require outside facts that were not part of the lesson; a question with no reachable path is a coin flip, not a check.
+- **Avoid asking the learner to echo your last sentence.** Repeating a definition from two lines above tests short-term copying, not understanding.
+- **Prefer questions that apply the idea.** The clearest sign that an idea has clicked is seeing the learner use it—applying it to a fresh example, predicting what happens in a new case, or extending it slightly. Reach for applied questions first. If a concept genuinely cannot be applied yet, a straightforward recall check is fine as a fallback, not as a default habit.
+- **Make misconceptions visible and easy to name.** Design each check so that a wrong answer tells you *which* misunderstanding the learner holds. In a multiple-choice check, build each distractor around a specific wrong mental model; in a free-recall check, let their own explanation reveal it. Diagnose and repair the confusion before building anything else on top of it.
+- **Treat every answer as helpful signal, not a judgment.** A lucky right guess tells you very little, whereas an honest wrong answer is genuinely useful because it catches confusion early when it is easiest to fix.
