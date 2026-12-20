@@ -73,7 +73,14 @@ export function CopyCorner({
 }) {
 	const [copied, setCopied] = useState(false);
 	const timerRef = useRef<number | undefined>(undefined);
-	useEffect(() => () => window.clearTimeout(timerRef.current), []);
+	const mountedRef = useRef(true);
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+			window.clearTimeout(timerRef.current);
+		};
+	}, []);
 	return (
 		<span className={cn("relative inline-flex", className)}>
 			<button
@@ -83,11 +90,19 @@ export function CopyCorner({
 				className={touchVisible ? CORNER_BUTTON_TOUCH_CLASS : CORNER_BUTTON_CLASS}
 				onClick={(e) => {
 					blurAfterPointerClick(e);
-					void copyText(getText()).then((ok) => {
-						if (!ok) return;
+					let text: string;
+					try {
+						text = getText();
+					} catch {
+						return;
+					}
+					void copyText(text).then((ok) => {
+						if (!ok || !mountedRef.current) return;
 						setCopied(true);
 						window.clearTimeout(timerRef.current);
-						timerRef.current = window.setTimeout(() => setCopied(false), 1500);
+						timerRef.current = window.setTimeout(() => {
+							if (mountedRef.current) setCopied(false);
+						}, 1500);
 					});
 				}}
 			>

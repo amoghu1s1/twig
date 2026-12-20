@@ -29,24 +29,28 @@ export function downloadFile(name: string, content: string | Uint8Array<ArrayBuf
 	a.href = url;
 	a.download = name;
 	a.click();
-	URL.revokeObjectURL(url);
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+const MAX_CANVAS_DIM = 4096;
 
 /** Rasterize a figure to PNG IN THE BROWSER (security review, 2026-11-08:
  *  the safe default figure export). The SVG is decoded as an <img> — the
  *  browser's secure image mode: no script, no external fetches — then
  *  drawn to a canvas at `scale`× its intrinsic size (900px wide when it
- *  declares none). Only on click. */
+ *  declares none), clamped to MAX_CANVAS_DIM per side. Only on click. */
 export async function svgToPng(svgSource: string, scale = 2, fallbackSize?: { w: number; h: number }): Promise<Blob> {
 	const img = new Image();
 	img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgSource)}`;
 	await img.decode();
-	const hasExplicitDimensions = /<svg\b[^>]*\bwidth\s*=/.test(svgSource) && /<svg\b[^>]*\bheight\s*=/.test(svgSource);
+	const hasExplicitDimensions = /<svg\b[^>]*\swidth\s*=/i.test(svgSource) && /<svg\b[^>]*\sheight\s*=/i.test(svgSource);
 	const width = (hasExplicitDimensions ? img.naturalWidth : 0) || fallbackSize?.w || img.naturalWidth || 900;
 	const height = (hasExplicitDimensions ? img.naturalHeight : 0) || fallbackSize?.h || img.naturalHeight || Math.round(width * 0.75);
+	const maxSide = Math.max(width * scale, height * scale);
+	const effectiveScale = maxSide > MAX_CANVAS_DIM ? (MAX_CANVAS_DIM / Math.max(width, height)) : scale;
 	const canvas = document.createElement("canvas");
-	canvas.width = Math.round(width * scale);
-	canvas.height = Math.round(height * scale);
+	canvas.width = Math.max(1, Math.round(width * effectiveScale));
+	canvas.height = Math.max(1, Math.round(height * effectiveScale));
 	const ctx = canvas.getContext("2d");
 	if (!ctx) throw new Error("canvas unavailable");
 	ctx.fillStyle = "#ffffff";

@@ -72,10 +72,11 @@ describe("sanitizeSvg — rules", () => {
 		assert.match(out, /href="data:image\/png;base64,AA=="/);
 		assert.match(out, /fill="url\(#g\)"/);
 	});
-	it("drops scripts, foreignObject, handlers, and fetching CSS", () => {
-		const svg = `<svg ${NS} onload="x()"><script>x()</script><foreignObject><img xmlns="http://www.w3.org/1999/xhtml" src="/a.png"/></foreignObject><rect onclick="y()" style="fill:url(/etc/x.svg#a)"/><style>@import url(/x.css);</style></svg>`;
+	it("drops scripts, foreignObject, SMIL animations, handlers, and fetching CSS", () => {
+		const svg = `<svg ${NS} href="https://evil.test" onload="x()"><script>x()</script><foreignObject><img xmlns="http://www.w3.org/1999/xhtml" src="/a.png"/></foreignObject><animate attributeName="href" to="https://evil.test"/><set attributeName="xlink:href" to="/etc/passwd"/><rect onclick="y()" aria-label="a\\b" style="fill:url(/etc/x.svg#a)"/><image href="data:text/html;base64,AA=="/><style>@import url(/x.css);</style></svg>`;
 		const out = sanitizeSvg(svg);
-		assert.doesNotMatch(out, /script|foreignObject|onload|onclick|@import|\/etc\/x/i);
+		assert.doesNotMatch(out, /script|foreignObject|animate|<set\b|onload|onclick|@import|\/etc\/x|evil\.test|data:text\/html/i);
+		assert.match(out, /aria-label="a\\b"/);
 	});
 	it("a bare <svg> (no xmlns) is accepted and comes out namespaced", () => {
 		assert.match(sanitizeSvg('<svg width="5"><rect width="1" height="1"/></svg>'), /^<svg width="5" xmlns="http:\/\/www\.w3\.org\/2000\/svg">/);

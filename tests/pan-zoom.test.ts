@@ -24,8 +24,10 @@ describe("fitZoomFor", () => {
 		assert.equal(fitZoomFor({ w: 50, h: 50 }, { w: 1000, h: 1000 }), FIT_ZOOM_MAX);
 	});
 
-	it("degenerate viewport (zero-sized) renders at 1×", () => {
+	it("degenerate viewport or box (zero-sized) renders at 1×", () => {
 		assert.equal(fitZoomFor({ w: 400, h: 300 }, { w: 0, h: 0 }), 1);
+		assert.equal(fitZoomFor({ w: 400, h: 0 }, { w: 400, h: 300 }), 1);
+		assert.equal(fitZoomFor({ w: 0, h: 300 }, { w: 400, h: 300 }), 1);
 	});
 });
 

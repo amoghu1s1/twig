@@ -37,6 +37,12 @@ describe("withDemoCsp / buildDemoSrcDoc", () => {
 		assert.match(doc, /^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'/);
 		assert.match(doc, /demo-resize/);
 	});
+	it("replaces the last </body> occurrence rather than one inside a script string", () => {
+		const doc = buildDemoSrcDoc('<body><script>var s = "</body>";</script></body>');
+		const firstScriptClose = doc.indexOf('var s = "</body>";');
+		const bridgeAt = doc.indexOf("demo-resize");
+		assert.ok(firstScriptClose >= 0 && bridgeAt > firstScriptClose, "literal </body> inside script stays intact");
+	});
 });
 
 describe("buildDemoViewer (the safe demo download)", () => {

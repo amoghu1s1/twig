@@ -26,6 +26,7 @@ import { MessageResponse } from "@/components/ai-elements/message";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { SentenceReaderButton } from "@/components/sentence-reader";
+import { SvgEscalationContext } from "@/components/svg-escalation";
 import { Button } from "@/components/ui/button";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { cn } from "@/lib/utils";
@@ -220,6 +221,7 @@ function OpenWindow({ view, store, messages, excerpt }: { view: SideWindowView; 
 	const last = messages.at(-1);
 	const busy = view.answering || view.sending;
 	return (
+		<SvgEscalationContext.Provider value={null}>
 		<section
 			data-testid="side-chat-window"
 			data-side-window={view.renderKey}
@@ -392,6 +394,7 @@ function OpenWindow({ view, store, messages, excerpt }: { view: SideWindowView; 
 				}
 			/>
 		</section>
+		</SvgEscalationContext.Provider>
 	);
 }
 

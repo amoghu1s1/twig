@@ -4,6 +4,12 @@ import { useContext, useEffect, useState } from "react";
 import { ChatActionsContext } from "@/components/chat";
 import type { ImageSnapshot } from "@/src/core";
 
+const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function isValidBase64(data: unknown): data is string {
+	return typeof data === "string" && data.length > 0 && BASE64_RE.test(data);
+}
+
 export function useImageSnapshot(snapshotId?: string): { image?: ImageSnapshot; failed: boolean } {
 	const chatId = useContext(ChatActionsContext)?.chatId;
 	const key = chatId && snapshotId ? `${chatId}/${snapshotId}` : undefined;
@@ -15,7 +21,7 @@ export function useImageSnapshot(snapshotId?: string): { image?: ImageSnapshot; 
 			.then(async (response) => {
 				if (!response.ok) throw new Error("Image snapshot unavailable");
 				const image = await response.json() as ImageSnapshot;
-				if ((image.mimeType !== "image/png" && image.mimeType !== "image/jpeg") || typeof image.data !== "string" || !Number.isInteger(image.width) || image.width <= 0 || !Number.isInteger(image.height) || image.height <= 0) throw new Error("Invalid image snapshot");
+				if ((image.mimeType !== "image/png" && image.mimeType !== "image/jpeg") || !isValidBase64(image.data) || !Number.isInteger(image.width) || image.width <= 0 || !Number.isInteger(image.height) || image.height <= 0) throw new Error("Invalid image snapshot");
 				if (!controller.signal.aborted) setLoaded({ key, image, failed: false });
 			})
 			.catch(() => { if (!controller.signal.aborted) setLoaded({ key, failed: true }); });

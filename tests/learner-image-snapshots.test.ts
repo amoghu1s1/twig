@@ -225,6 +225,9 @@ describe("annotation placement protocol", () => {
 		assert.ok(annotationPlacementProblem(svg.replace('href="learner-image"', 'xlink:href="learner-image"'), 40, 30));
 		const standardXlink = svg.replace('<svg', '<svg xmlns:xlink="http://www.w3.org/1999/xlink"').replace('href="learner-image"', 'xlink:href="learner-image"');
 		assert.equal(annotationPlacementProblem(standardXlink, 40, 30), null);
+		const multiStyle = svg.replace('</svg>', '<rect style="fill: url(#grad); stroke: black" width="10" height="10"/></svg>');
+		assert.equal(annotationPlacementProblem(multiStyle, 40, 30), null);
+		assert.match(annotationPlacementProblem(svg.replace('</svg>', '<rect></svg>'), 40, 30) ?? "", /valid SVG document/);
 	});
 
 	it("embedding preserves comments and replaces only the actual picture", () => {

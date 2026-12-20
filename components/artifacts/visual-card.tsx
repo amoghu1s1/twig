@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { ChatActionsContext } from "@/components/chat";
 import { MaximizeIcon } from "lucide-react";
 import { InvertDiscIcon } from "@/components/artifacts/invert-disc";
@@ -63,14 +63,24 @@ export function VisualOutputCard({
 	// previews) it stays local-only. The toggled state also feeds the
 	// fullscreen overlay (openFigure).
 	const [inverted, setInverted] = useState(initialInverted);
+	useEffect(() => {
+		setInverted(initialInverted);
+	}, [initialInverted]);
 	const toggleInverted = (next: boolean) => {
+		const prev = inverted;
 		setInverted(next);
 		if (!actions?.chatId || !messageId) return;
-		void fetch(`/api/chats/${actions.chatId}/artifact-ui`, {
+		void fetch(`/api/chats/${encodeURIComponent(actions.chatId)}/artifact-ui`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ input: { messageId, inverted: next } }),
-		}).catch(() => {});
+		})
+			.then((res) => {
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			})
+			.catch(() => {
+				setInverted((curr) => (curr === next ? prev : curr));
+			});
 	};
 	const natural = result && typeof result.svg === "string" ? svgNaturalWidth(result.svg) : null;
 	if (!result || typeof result.svg !== "string") {
@@ -159,7 +169,7 @@ export function VisualOutputCard({
 						testid="visual-download"
 						safe={{
 							label: "Image (.png)",
-							hint: "A flat picture of the figure",
+							hint: "A flat white-paper picture of the figure",
 							testid: "visual-download-safe",
 							run: async () => downloadFile("figure.png", await svgToPng(svgImageSource(svg)), "image/png"),
 						}}

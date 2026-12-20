@@ -766,6 +766,31 @@ describe("visual maker (fake model + fake headless)", () => {
 		assert.match(result.notes ?? "", /never wrote an SVG/);
 	});
 
+	it("edit_svg preserves literal $-patterns like $$100, $&, and $' in new_text", async () => {
+		const headless = fakeHeadless();
+		const literal = "<text>$$100 $&amp; $' $`</text>";
+		const model = scriptedModel([
+			{ toolCalls: [{ toolCallId: "w1", toolName: "write_svg", input: { svg: SVG_1 } }] },
+			{ toolCalls: [{ toolCallId: "e1", toolName: "edit_svg", input: { old_text: "</svg>", new_text: `${literal}</svg>` } }] },
+			{ toolCalls: [{ toolCallId: "r1", toolName: "render_svg", input: {} }] },
+			{ text: "Added label." },
+		]);
+		const result = await runVisualMaker({ brief: "b" }, { engine: model, headless });
+		assert.ok(result.svg.includes(literal), `expected literal $-patterns intact, got: ${result.svg}`);
+	});
+
+	it("fails on the final iteration when the model tries to finish with an unlooked SVG", async () => {
+		const headless = fakeHeadless();
+		const model = scriptedModel([
+			{ toolCalls: [{ toolCallId: "w1", toolName: "write_svg", input: { svg: SVG_1 } }] },
+			{ text: "Done without rendering." },
+		]);
+		const result = await runVisualMaker({ brief: "b" }, { engine: model, headless, maxIterations: 2 });
+		assert.equal(result.svg, "");
+		assert.match(result.notes ?? "", /FAILED: iteration limit \(2\) reached without a verified SVG\./);
+		assert.equal(headless.svgRenders.length, 0);
+	});
+
 	it("feeds render errors back to the model instead of crashing", async () => {
 		const headless = fakeHeadless({ renderFailures: 1 });
 		const model = scriptedModel([

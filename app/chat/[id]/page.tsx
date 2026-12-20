@@ -43,6 +43,10 @@ export default async function ChatPage({
 			initialNotes={chat.notes ?? ""}
 			initialError={turnFailure(chat.id)}
 			initialConfigured={slotsConfigured(record?.models)}
+			initialToolAvailability={{
+				visual: record?.agent?.tools?.visual !== false,
+				demo: record?.agent?.tools?.demo !== false,
+			}}
 			initialPrompt={prompt}
 			// A teacher turn that outlived its client: the remounted view must
 			// attach (busy shimmer + poll), never resurrect the stale record.

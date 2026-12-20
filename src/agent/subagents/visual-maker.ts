@@ -254,11 +254,13 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 		}
 		if (name === "edit_svg") {
 			if (!currentSvg) return textResult("ERROR: nothing to edit — call write_svg first.");
-			if (typeof args.old_text !== "string" || typeof args.new_text !== "string" || !args.old_text) return textResult("ERROR: expected old_text (non-empty) and new_text strings.");
-			const occurrences = currentSvg.split(args.old_text).length - 1;
-			if (occurrences === 0) return textResult(`ERROR: old_text not found. Closest line for reference:\n${snippetAround(currentSvg, args.old_text)}`);
+			const oldText = args.old_text;
+			const newText = args.new_text;
+			if (typeof oldText !== "string" || typeof newText !== "string" || !oldText) return textResult("ERROR: expected old_text (non-empty) and new_text strings.");
+			const occurrences = currentSvg.split(oldText).length - 1;
+			if (occurrences === 0) return textResult(`ERROR: old_text not found. Closest line for reference:\n${snippetAround(currentSvg, oldText)}`);
 			if (occurrences > 1) return textResult(`ERROR: old_text appears ${occurrences} times — it must match EXACTLY ONCE. Include more surrounding context to make it unique.`);
-			const edited = currentSvg.replace(args.old_text, args.new_text);
+			const edited = currentSvg.replace(oldText, () => newText);
 			const problem = placementProblem(edited);
 			if (problem) return textResult(`ERROR: edit not applied — ${problem}.`);
 			currentSvg = edited;
@@ -391,7 +393,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 				if (currentSvg && renderedSvg !== currentSvg) {
 					return { svg: "", notes: `FAILED: iteration limit (${maxIterations}) reached without a verified SVG.` };
 				}
-				return finish(currentSvg, finalText, learnerImage);
+				return finish(currentSvg, turns >= maxIterations && !finalText ? "Iteration limit reached — delivering the last verified SVG." : finalText, learnerImage);
 			} finally {
 				opts.abortSignal?.removeEventListener("abort", onAbort);
 				await closeLiveAcpSession(acpSessionKey);
@@ -427,6 +429,9 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 				// changed since its last render (or was never rendered), show it now
 				// and make the model look before accepting the finish.
 				if (currentSvg && renderedSvg !== currentSvg) {
+					if (iteration >= maxIterations - 1) {
+						return { svg: "", notes: `FAILED: iteration limit (${maxIterations}) reached without a verified SVG.` };
+					}
 					let png: Buffer;
 					try {
 						png = await render(currentSvg);
@@ -499,7 +504,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 						);
 						continue;
 					}
-					const edited: string = currentSvg.replace(edit.old_text, edit.new_text);
+					const edited: string = currentSvg.replace(edit.old_text, () => edit.new_text as string);
 					const problem = placementProblem(edited);
 					if (problem) {
 						toolResults.push(toolText(call.id, call.name, `ERROR: edit not applied — ${problem}.`));

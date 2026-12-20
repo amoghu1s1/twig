@@ -39,11 +39,16 @@ export function imageDownloadName(image: Pick<ShowImageDetails, "path" | "mimeTy
 	return `${stem}.${image.mimeType === "image/png" ? "png" : "jpg"}`;
 }
 
+function escapeXmlAttr(value: string): string {
+	return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 /** The image as a standalone SVG document — the shape the fullscreen
  *  overlay (an SVG viewer, sized by viewBox) takes. Pure. */
 export function imageSvgDocument(image: ImageSnapshot): string {
 	const { width, height } = image;
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><image href="data:${image.mimeType};base64,${image.data}" width="${width}" height="${height}"/></svg>`;
+	const safeData = escapeXmlAttr(image.data.replace(/\s+/g, ""));
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><image href="data:${escapeXmlAttr(image.mimeType)};base64,${safeData}" width="${width}" height="${height}"/></svg>`;
 }
 
 export function ImageCard({ part }: ArtifactPartProps) {
@@ -69,8 +74,12 @@ function StoredImageCard({ details }: { details: ShowImageDetails }) {
 export function ImagePresentation({ image }: { image: ImageSnapshot & Pick<ShowImageDetails, "path" | "caption"> }) {
 	const overlay = useSessionMermaid();
 	const save = () => {
-		const bytes = Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0));
-		downloadFile(imageDownloadName(image), bytes, image.mimeType);
+		try {
+			const bytes = Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0));
+			downloadFile(imageDownloadName(image), bytes, image.mimeType);
+		} catch {
+			/* invalid base64 snapshot; skip download rather than throwing uncaught */
+		}
 	};
 	return (
 		/* Auto dimensions let the width/60vh constraints scale the whole picture

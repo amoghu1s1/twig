@@ -129,6 +129,7 @@ import { TranscriptMessageRow } from "./chat/transcript-row";
 import { ChatTopBar } from "./chat/chat-top-bar";
 import { DockOverlay } from "./chat/chat-dock-slot";
 import { formatBlockquoteInsertion, useQuoteRouter } from "./chat/use-quote-router";
+import { SvgEscalationContext, type SvgEscalationState } from "@/components/svg-escalation";
 
 // Lazy dialogs/overlays (Wave 4): each splits into its own chunk and loads
 // only under its existing open condition below — SetupDialog mounts only
@@ -146,6 +147,7 @@ const PlanMarginalia = dynamic(() => import("@/components/plan-window").then((m)
 const MermaidOverlay = dynamic(() => import("@/components/session-overlay").then((m) => m.MermaidOverlay), { ssr: false });
 
 const EMPTY_ATTACHMENTS: readonly AttachmentRecord[] = [];
+const DEFAULT_TOOL_AVAILABILITY = { visual: true, demo: true } as const;
 
 /** One width for everything: transcript, cards, and the bottom blob share this column. */
 /**
@@ -171,6 +173,10 @@ export const ChatActionsContext = createContext<{
 	/** Opens the model setup dialog (BYOK, 2026-09-22): refused job cards
 	 *  deep-link into the same SetupDialog the send interception uses. */
 	openSetup: () => void;
+	/** Live send-text readiness mirroring prepareText's guard (optional for legacy/test mocks). */
+	canSendText?: boolean;
+	/** Human-readable reason sendText is currently blocked. */
+	blockedReason?: string;
 } | null>(null);
 
 import {
@@ -233,6 +239,7 @@ export function Chat({
 	initiallyInFlight,
 	initiallyCompacting = false,
 	initialConfigured = false,
+	initialToolAvailability = DEFAULT_TOOL_AVAILABILITY,
 	kind = "teach",
 	initialAttachments = [],
 	initialPracticeMeta,
@@ -262,6 +269,8 @@ export function Chat({
 	 *  it (BYOK, owner 2026-09-22). The server gate stays the truth; this
 	 *  only decides whether the pill rides the composer. */
 	initialConfigured?: boolean;
+	/** Server-read agent.tools toggle flags for visual/demo escalation buttons. */
+	initialToolAvailability?: { visual: boolean; demo: boolean };
 	/** The session's context attachments: names for the transcript's chips;
 	 *  grows as the composer uploads more. */
 	initialAttachments?: AttachmentRecord[];
@@ -919,7 +928,7 @@ export function Chat({
 			if (prepared.type !== "text") return false;
 			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Message text or images are required. Your input has been kept.");
 			if (beforePost && !beforePost(captured)) { attempt.cancel(); return false; }
-			draftRef.current = { text: captured, images: [] };
+			if (supplied === undefined) draftRef.current = { text: captured, images: [] };
 			const accepted = () => { if (composerEditRevision.current === capturedRevision && textRef.current.trim() === captured) applyText(""); openingAccepted?.(); attempt.accepted(); };
 			attempt.deliver();
 			if (busyRef.current) {
@@ -2138,9 +2147,26 @@ export function Chat({
 	prepareTextRef.current = prepareText;
 	const sendActionText = useCallback((t: string) => { void prepareTextRef.current(t); }, []);
 	const openSetup = useCallback(() => setSetupOpen(true), []);
+	const currentPhase = phases.at(-1) ?? "probe";
+	const escalationBlockedReason = compacting
+		? "Wait for compaction to finish first"
+		: pending || pluginOwnsDock
+			? "Answer or dismiss the current question first"
+			: activeProblem
+				? "Finish or skip the current practice problem first"
+				: !surfaceTarget
+					? "Session is not ready to send yet"
+					: undefined;
+	const canSendText = escalationBlockedReason === undefined;
+	const hasVisualTool = kind === "teach" && currentPhase !== "probe" && initialToolAvailability.visual;
+	const hasDemoTool = kind === "teach" && currentPhase !== "probe" && initialToolAvailability.demo;
 	const chatActionsValue = useMemo(
-		() => ({ chatId, syncFromServer, sendText: sendActionText, openSetup }),
-		[chatId, syncFromServer, sendActionText, openSetup],
+		() => ({ chatId, syncFromServer, sendText: sendActionText, openSetup, canSendText, blockedReason: escalationBlockedReason }),
+		[chatId, syncFromServer, sendActionText, openSetup, canSendText, escalationBlockedReason],
+	);
+	const svgEscalationValue = useMemo<SvgEscalationState>(
+		() => ({ canSendText, blockedReason: escalationBlockedReason, hasVisualTool, hasDemoTool }),
+		[canSendText, escalationBlockedReason, hasVisualTool, hasDemoTool],
 	);
 	const openFigure = useCallback((svg: string, inverted: boolean) => setFigureFocus({ svg, inverted }), []);
 	const sessionMermaidValue = useMemo(
@@ -2317,6 +2343,7 @@ export function Chat({
 		<MistakesContext.Provider value={sessionMistakes}>
 		<NotesProvider controller={notes}>
 		<ChatActionsContext.Provider value={chatActionsValue}>
+		<SvgEscalationContext.Provider value={svgEscalationValue}>
 		<SessionMermaidContext.Provider value={sessionMermaidValue}>
 		<JobsContext.Provider value={jobs}>
 		<SessionReadingsContext.Provider value={readingsEnabled ? readingsTray.seam : null}>
@@ -2628,10 +2655,11 @@ export function Chat({
 				    the top bar stays sharp + draggable while a focus is open. */}
 				<SurfaceRegion target={surfaceTarget}>
 				{mermaidFocus !== null && (
-					<MermaidOverlay chart={mermaidFocus} onClose={() => setMermaidFocus(null)} />
+					<MermaidOverlay key={`mermaid:${mermaidFocus}`} chart={mermaidFocus} onClose={() => setMermaidFocus(null)} />
 				)}
 				{figureFocus !== null && (
 					<MermaidOverlay
+						key={"svg" in figureFocus ? `figure:${figureFocus.svg}` : `image:${figureFocus.image.src}`}
 						{...figureFocus}
 						onClose={() => setFigureFocus(null)}
 					/>
@@ -2698,6 +2726,7 @@ export function Chat({
 			}}
 		/>
 		)}
+		</SvgEscalationContext.Provider>
 		</ChatActionsContext.Provider>
 		</NotesProvider>
 		</MistakesContext.Provider>

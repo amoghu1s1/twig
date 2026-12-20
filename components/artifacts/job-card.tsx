@@ -2,7 +2,7 @@
 
 import { DispatchCard } from "@/components/artifacts/dispatch-card";
 import { MessageResponse } from "@/components/ai-elements/message";
-import { isWebSourceUrl, type ArtifactPartProps, type PdfResult, type ResearchResult } from "@/src/core";
+import { isSubagentFailure, isWebSourceUrl, type ArtifactPartProps, type PdfResult, type ResearchResult } from "@/src/core";
 
 /**
  * The research tool-call box (contracts.ts "THE ASYNC PROTOCOL" §4).
@@ -43,7 +43,7 @@ export function PdfBriefCard({ output }: { output: unknown }) {
 			</div>
 		);
 	}
-	const failed = result.brief.startsWith("PDF failed");
+	const failed = isSubagentFailure("pdf", result);
 	// Read = extract/render output entered the loop; consulted = every page
 	// incl. search hits (the full audit set — the brief's citations may point
 	// there). The ?? fallbacks tolerate pre-split persisted records.
@@ -85,7 +85,7 @@ export function ResearchBriefCard({ output }: { output: unknown }) {
 			</div>
 		);
 	}
-	const failed = result.brief.startsWith("Research failed");
+	const failed = isSubagentFailure("research", result);
 	return (
 		<div className="rounded-xl border bg-card p-4 text-card-foreground" data-testid="research-brief-card">
 			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">

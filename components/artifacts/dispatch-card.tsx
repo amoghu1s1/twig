@@ -88,8 +88,8 @@ function DispatchRefusedCard({ label, line, button }: { label: string; line: str
 function DispatchActivityCard({ job, label }: { job: JobRecord | null; label: string }) {
 	// Elapsed from createdAt — jobs appear here only via the jobs feed (post-mount),
 	// so no SSR/hydration mismatch.
-	const elapsed =
-		job && job.createdAt ? Math.max(0, Math.round((Date.now() - Date.parse(job.createdAt)) / 1000)) : null;
+	const created = job && job.createdAt ? Date.parse(job.createdAt) : Number.NaN;
+	const elapsed = Number.isFinite(created) ? Math.max(0, Math.round((Date.now() - created) / 1000)) : null;
 	return (
 		<div
 			className="rounded-xl border bg-card p-4 text-card-foreground"

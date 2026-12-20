@@ -43,6 +43,7 @@ let components: typeof mdComponents & { img: typeof StaticMarkdownImage };
 function getComponents() {
 	return components ??= { ...mdComponents, img: StaticMarkdownImage };
 }
+// Preserve existing HostMarkdown anchor-link rendering (pinned by tests/render-remote-images.test.tsx).
 const linkSafety = { enabled: false };
 
 /** Complete, display-only Markdown snapshots through the actual host message

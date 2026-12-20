@@ -84,7 +84,7 @@ export function MermaidOverlay({
 		return () => {
 			cancelled = true;
 		};
-	}, [rawSvg, chart, attempt, resolvedMode]);
+	}, [rawSvg, chart, image, attempt, resolvedMode]);
 
 	const rootRef = useRef<HTMLDivElement>(null);
 	const layer = useInteractionLayer({
@@ -115,6 +115,10 @@ export function MermaidOverlay({
 	const [panning, setPanning] = useState(false);
 
 	useEffect(() => {
+		userAdjustedRef.current = false;
+		setSettled(false);
+	}, [chart, rawSvg, image?.src]);
+	useEffect(() => {
 		if (atFloor) userAdjustedRef.current = false;
 	}, [atFloor]);
 	useEffect(() => {
@@ -141,19 +145,19 @@ export function MermaidOverlay({
 		return () => el.removeEventListener("wheel", onWheel);
 	}, [fitZoom, box, size]);
 
-	const dragRef = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
+	const dragRef = useRef<{ pointerId: number; px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
 	const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-		if (e.button !== 0) return;
+		if (e.button !== 0 || dragRef.current) return;
 		if ((e.target as HTMLElement).closest("button")) return;
 		if (atFloor) return;
-		dragRef.current = { px: e.clientX, py: e.clientY, x: view.x, y: view.y, moved: false };
+		dragRef.current = { pointerId: e.pointerId, px: e.clientX, py: e.clientY, x: view.x, y: view.y, moved: false };
 		setPanning(true);
 		e.currentTarget.classList.add("cursor-grabbing");
 		e.currentTarget.setPointerCapture(e.pointerId);
 	};
 	const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
 		const d = dragRef.current;
-		if (!d) return;
+		if (!d || d.pointerId !== e.pointerId) return;
 		d.moved = true;
 		setView((v) =>
 			v.zoom <= fitZoom + 1e-9 ? v : { ...v, x: d.x + (e.clientX - d.px), y: d.y + (e.clientY - d.py) },
@@ -161,10 +165,9 @@ export function MermaidOverlay({
 	};
 	const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
 		const d = dragRef.current;
-		if (d) {
-			dragRef.current = null;
-			if (d.moved) userAdjustedRef.current = true;
-		}
+		if (!d || d.pointerId !== e.pointerId) return;
+		dragRef.current = null;
+		if (d.moved) userAdjustedRef.current = true;
 		setPanning(false);
 		e.currentTarget.classList.remove("cursor-grabbing");
 	};
@@ -219,7 +222,7 @@ export function MermaidOverlay({
 				onPointerUp={endDrag}
 				onPointerCancel={endDrag}
 			>
-				{error ? (
+				{error !== null ? (
 					<div className="flex h-full items-center justify-center p-4">
 						<MermaidError chart={chart ?? ""} error={error} retry={() => setAttempt((a) => a + 1)} />
 					</div>

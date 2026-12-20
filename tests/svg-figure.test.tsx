@@ -14,13 +14,14 @@ import { parseHTML } from "linkedom";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MessageResponse } from "../components/ai-elements/message.tsx";
-import { MarkdownCode } from "../components/md-blocks.tsx";
-import { FIGURE_STAGE_INK, SVG_FIGURE_MAX_CHARS, figureDisplayWidth, prepareSvgFigure } from "../components/svg-figure.ts";
+import { MarkdownCode, MarkdownDisplayOnlyContext } from "../components/md-blocks.tsx";
+import { FIGURE_LIGHT_INK, FIGURE_STAGE_INK, SVG_FIGURE_MAX_CHARS, figureDisplayWidth, figureExportSize, prepareSvgFigure } from "../components/svg-figure.ts";
 import { InlineSvgFigure, figureHint } from "../components/artifacts/inline-svg-figure.tsx";
 import { AppearanceProvider } from "../components/settings/appearance.tsx";
 import { BUILTIN_THEMES } from "../src/core/index.ts";
 import { chartSize, SessionMermaidContext } from "../components/session-overlay.tsx";
 import { ChatActionsContext } from "../components/chat.tsx";
+import { SvgEscalationContext } from "../components/svg-escalation.ts";
 
 const TRIANGLE =
 	'<svg viewBox="0 0 300 200" xmlns="http://www.w3.org/2000/svg"><polygon points="20,180 280,180 280,20" fill="none" stroke="currentColor"/><text x="150" y="196">0.5</text></svg>';
@@ -172,11 +173,13 @@ describe("a mounted figure", () => {
 		assert.equal(host.querySelector('[data-testid="md-svg-demo"]'), null, "no Demo button without ChatActionsContext");
 		await click(invert);
 		assert.equal(invert.getAttribute("aria-pressed"), "true");
-		const filtered = host.querySelector("img")!.parentElement!;
-		assert.match(filtered.getAttribute("style") ?? "", /invert\(1\) hue-rotate\(180deg\)/, "the figure itself is filtered");
-		const surface = filtered.parentElement!;
-		assert.match(surface.getAttribute("class") ?? "", /bg-white/, "an explicit light surface sits BEHIND the filter, so theme ink inverts to dark-on-white");
+		const holder = host.querySelector("img")!.parentElement!;
+		assert.equal(holder.getAttribute("style"), null, "no CSS invert filter is applied");
+		const surface = holder.parentElement!;
+		assert.match(surface.getAttribute("class") ?? "", /bg-white/, "dark theme flips backing to white so hardcoded #000 and dark stage ink are both legible");
 		assert.match(surface.getAttribute("class") ?? "", /rounded-lg/);
+		const invertedSrc = decodeURIComponent(host.querySelector("img")!.getAttribute("src")!.replace(/^data:image\/svg\+xml;charset=utf-8,/, ""));
+		assert.ok(invertedSrc.includes(`svg{color:${FIGURE_STAGE_INK};`), "inverted dark-mode figure re-prepares with dark stage ink");
 		// Touch uniformity: every corner control shares the touch-visible classes.
 		for (const testid of ["md-svg-invert", "md-svg-download"]) {
 			assert.match(host.querySelector(`[data-testid="${testid}"]`)!.getAttribute("class") ?? "", /opacity-60/);
@@ -185,16 +188,23 @@ describe("a mounted figure", () => {
 		assert.match(copyBtn.getAttribute("class") ?? "", /opacity-60/, "Copy shares the touch-visible treatment");
 	});
 
-	it("uses a dark invert backing on light themes so dark theme ink never vanishes white-on-white", async () => {
+	it("uses a dark invert backing and light ink on light themes without a CSS filter", async () => {
 		const lightTheme = BUILTIN_THEMES.find((t) => t.mode === "light")!;
-		const host = await mount(TRIANGLE, false, (node) => (
+		const whiteStrokeSvg =
+			'<svg viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg"><line x1="0" y1="0" x2="200" y2="100" stroke="#fff"/></svg>';
+		const host = await mount(whiteStrokeSvg, false, (node) => (
 			<AppearanceProvider initialAppearance={{ mode: "light", theme: lightTheme.id }} initialTheme={lightTheme}>
 				{node}
 			</AppearanceProvider>
 		));
 		await click(host.querySelector('[data-testid="md-svg-invert"]')!);
-		const surface = host.querySelector("img")!.parentElement!.parentElement!;
+		const holder = host.querySelector("img")!.parentElement!;
+		assert.equal(holder.getAttribute("style"), null, "no CSS invert filter is applied");
+		const surface = holder.parentElement!;
 		assert.match(surface.getAttribute("class") ?? "", /bg-neutral-950/);
+		const invertedSrc = decodeURIComponent(host.querySelector("img")!.getAttribute("src")!.replace(/^data:image\/svg\+xml;charset=utf-8,/, ""));
+		assert.ok(invertedSrc.includes(`svg{color:${FIGURE_LIGHT_INK};`), "inverted light-mode figure re-prepares with light ink");
+		assert.ok(invertedSrc.includes('stroke="#fff"'), "hardcoded white stroke stays intact on dark backing");
 	});
 
 	it("suppresses every corner button inside a quiz option's button, invert and download included", async () => {
@@ -229,6 +239,67 @@ describe("a mounted figure", () => {
 			'The inline figure above ("0.5") has a visual/geometry issue—please fix it or rebuild it with visual.',
 			'Can you build an interactive demo for the inline figure above ("0.5") so I can sweep its parameters?',
 		]);
+		// Second click during cooldown does not duplicate.
+		await click(host.querySelector('[data-testid="md-svg-fix"]')!);
+		assert.equal(sent.length, 2);
+	});
+
+	it("escalation context disables buttons when blocked, adapts prompt without visual, hides demo without demo tool, and suppresses when null", async () => {
+		const sent: string[] = [];
+		const actions = { chatId: "c1", syncFromServer: async () => {}, sendText: (t: string) => void sent.push(t), openSetup: () => {} };
+
+		const blocked = await mount(TRIANGLE, false, (node) => (
+			<ChatActionsContext.Provider value={actions}>
+				<SvgEscalationContext.Provider value={{ canSendText: false, blockedReason: "Answer the question first", hasVisualTool: true, hasDemoTool: true }}>
+					{node}
+				</SvgEscalationContext.Provider>
+			</ChatActionsContext.Provider>
+		));
+		assert.equal((blocked.querySelector('[data-testid="md-svg-fix"]') as HTMLButtonElement).disabled, true);
+		assert.equal((blocked.querySelector('[data-testid="md-svg-demo"]') as HTMLButtonElement).disabled, true);
+		await click(blocked.querySelector('[data-testid="md-svg-fix"]')!);
+		assert.equal(sent.length, 0);
+		await act(async () => root?.unmount());
+
+		const inlineOnly = await mount(TRIANGLE, false, (node) => (
+			<ChatActionsContext.Provider value={actions}>
+				<SvgEscalationContext.Provider value={{ canSendText: true, hasVisualTool: false, hasDemoTool: false }}>
+					{node}
+				</SvgEscalationContext.Provider>
+			</ChatActionsContext.Provider>
+		));
+		assert.equal(inlineOnly.querySelector('[data-testid="md-svg-demo"]'), null, "demo button hidden without demo tool");
+		await click(inlineOnly.querySelector('[data-testid="md-svg-fix"]')!);
+		assert.deepEqual(sent, ['The inline figure above ("0.5") has a visual/geometry issue—please redraw it cleanly as an inline SVG.']);
+		await act(async () => root?.unmount());
+
+		const suppressed = await mount(TRIANGLE, false, (node) => (
+			<ChatActionsContext.Provider value={actions}>
+				<SvgEscalationContext.Provider value={null}>{node}</SvgEscalationContext.Provider>
+			</ChatActionsContext.Provider>
+		));
+		assert.equal(suppressed.querySelector('[data-testid="md-svg-fix"]'), null, "null context hides Fix button");
+		assert.equal(suppressed.querySelector('[data-testid="md-svg-demo"]'), null, "null context hides Demo button");
+	});
+
+	it("figureExportSize scales math-unit viewBoxes and figureHint guards invalid numeric entities", () => {
+		assert.deepEqual(figureExportSize({ w: 2.4, h: 2.4 }), { w: 360, h: 360 });
+		assert.deepEqual(figureExportSize({ w: 400, h: 200 }), { w: 400, h: 200 });
+		assert.equal(figureExportSize(null), undefined);
+		assert.equal(figureHint("<svg><title>&#x110000; &#9999999; valid</title></svg>"), "&#x110000; &#9999999; valid");
+	});
+
+	it("MarkdownDisplayOnlyContext hides all controls and escalation on svg fences", async () => {
+		const actions = { chatId: "c1", syncFromServer: async () => {}, sendText: () => {}, openSetup: () => {} };
+		const host = await mount(TRIANGLE, false, (node) => (
+			<ChatActionsContext.Provider value={actions}>
+				<MarkdownDisplayOnlyContext.Provider value={true}>{node}</MarkdownDisplayOnlyContext.Provider>
+			</ChatActionsContext.Provider>
+		));
+		assert.equal(host.querySelector('[data-testid="md-svg-invert"]'), null);
+		assert.equal(host.querySelector('[data-testid="md-svg-download"]'), null);
+		assert.equal(host.querySelector('[data-testid="md-svg-fix"]'), null);
+		assert.equal(host.querySelector('[data-testid="md-svg-demo"]'), null);
 	});
 
 	it("the shared figure themes practice-style sources and expands (practice parity)", async () => {

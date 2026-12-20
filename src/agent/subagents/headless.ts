@@ -224,6 +224,10 @@ export function browserServiceBinary(): string | null {
 const BROWSER_SERVICE_TIMEOUT_MS = 15_000;
 /** The CDP WebSocket upgrade has no internal timeout; bound it explicitly. */
 const BROWSER_SERVICE_CONNECT_TIMEOUT_MS = 10_000;
+/** Bound probe evaluation and SVG screenshots so a hung page cannot wedge helperPageChain. */
+const DEMO_PROBE_TIMEOUT_MS = 10_000;
+const SVG_SCREENSHOT_TIMEOUT_MS = 15_000;
+const MAX_SVG_VIEWPORT_SIDE = 2400;
 /** Grace between SIGTERM and SIGKILL for a helper that ignores shutdown. */
 const HELPER_KILL_GRACE_MS = 2_000;
 /** Helper idle shutdown: no job for this long → kill it (the next job
@@ -298,7 +302,17 @@ async function connectBrowserService(): Promise<ConnectedBrowserService | null> 
 		const startingProc = proc;
 		port = await new Promise<number | null>((resolve) => {
 			let buf = "";
+			const cleanupListeners = () => {
+				clearTimeout(timer);
+				startingProc.stdout?.off("data", onData);
+				startingProc.off("exit", onExit);
+			};
+			const onExit = () => {
+				cleanupListeners();
+				resolve(null);
+			};
 			const timer = setTimeout(() => {
+				cleanupListeners();
 				startingProc.kill();
 				resolve(null);
 			}, BROWSER_SERVICE_TIMEOUT_MS);
@@ -306,15 +320,12 @@ async function connectBrowserService(): Promise<ConnectedBrowserService | null> 
 				buf += chunk.toString("utf8");
 				const line = buf.split("\n").find((l) => parseBrowserServiceLine(l) !== null);
 				if (line !== undefined) {
-					clearTimeout(timer);
+					cleanupListeners();
 					resolve(parseBrowserServiceLine(line));
 				}
 			};
 			startingProc.stdout!.on("data", onData);
-			startingProc.once("exit", () => {
-				clearTimeout(timer);
-				resolve(null);
-			});
+			startingProc.once("exit", onExit);
 		});
 		if (port === null) {
 			if (browserServiceProc === proc) browserServiceProc = null;
@@ -329,9 +340,13 @@ async function connectBrowserService(): Promise<ConnectedBrowserService | null> 
 		const version = await fetch(`http://127.0.0.1:${port}/json/version`);
 		info = (await version.json()) as { webSocketDebuggerUrl?: string };
 	} catch {
+		killHelper(proc);
 		return null;
 	}
-	if (!info.webSocketDebuggerUrl) return null;
+	if (!info.webSocketDebuggerUrl) {
+		killHelper(proc);
+		return null;
+	}
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let timedOut = false;
 	try {
@@ -401,21 +416,22 @@ async function withBrowserPage<T>(fn: (page: import("puppeteer-core").Page) => P
 			const pages = await helper.browser.pages();
 			const page = pages.find((p) => p.target().type() === "page");
 			if (!page) throw new Error("browser service: no page target");
+			let helperKilled = false;
 			try {
 				return { value: await fn(page) };
 			} catch (error) {
 				if (error instanceof IsolatedPageCleanupError) {
-					// A failed retirement must never leave a live untrusted document
-					// on the shared target. Kill exactly this job's helper and let the
-					// next queued job acquire a fresh one.
+					// A failed retirement or timed-out page call must never leave a
+					// live/wedged untrusted document on the shared target.
 					killHelper(helper.proc);
+					helperKilled = true;
 				}
 				throw error;
 			} finally {
 				// Drop page state between jobs. Interception is already off after a
-				// successful retirement; on failure the helper is killed above and
-				// this best-effort navigation cannot re-enable the old document.
-				await page.goto("about:blank", { timeout: 5_000 }).catch(() => {});
+				// successful retirement; if the helper was killed above, skip the
+				// redundant navigation.
+				if (!helperKilled) await page.goto("about:blank", { timeout: 5_000 }).catch(() => {});
 				await helper.browser.disconnect().catch(() => {});
 			}
 		};
@@ -469,6 +485,21 @@ export function sandboxRequestKind(url: string): "document" | "inline" | "block"
 /** A failed retirement must discard the helper: the page may still hold the
  *  untrusted document with request interception enabled. */
 class IsolatedPageCleanupError extends Error {}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			promise,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new IsolatedPageCleanupError(`${label} timed out after ${ms} ms`)), ms);
+				timer.unref?.();
+			}),
+		]);
+	} finally {
+		if (timer) clearTimeout(timer);
+	}
+}
 
 /**
  * Load a generated document in the sandbox: intercept every request, serve
@@ -549,8 +580,9 @@ async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRun
 				await new Promise((resolve) => setTimeout(resolve, settleMs));
 				if (opts.probe) {
 					try {
-						probeResult = await page.evaluate(opts.probe);
+						probeResult = await withTimeout(page.evaluate(opts.probe), DEMO_PROBE_TIMEOUT_MS, "demo probe");
 					} catch (err) {
+						if (err instanceof IsolatedPageCleanupError) throw err;
 						pageErrors.push(`probe failed: ${err instanceof Error ? err.message : String(err)}`);
 					}
 					probed = true;
@@ -576,12 +608,31 @@ async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRun
 // ─── SVG rasterization ───────────────────────────────────────────────────────
 
 function svgViewport(svg: string, opts: RenderSvgOptions): { width: number; height: number } {
-	if (opts.width && opts.height) return { width: opts.width, height: opts.height };
-	const width = Number(svg.match(/\bwidth\s*=\s*"?(\d+(?:\.\d+)?)/)?.[1]);
-	const height = Number(svg.match(/\bheight\s*=\s*"?(\d+(?:\.\d+)?)/)?.[1]);
+	const clampSide = (value: number, fallback: number): number =>
+		Math.min(MAX_SVG_VIEWPORT_SIDE, Math.max(1, Math.ceil(Number.isFinite(value) && value > 0 ? value : fallback)));
+	if (opts.width && opts.height) {
+		return { width: clampSide(opts.width, 900), height: clampSide(opts.height, 700) };
+	}
+	const rootOpen = /<svg\b[^>]*>/i.exec(svg)?.[0] ?? "";
+	const readAttr = (name: string): number => {
+		const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(rootOpen);
+		const raw = (m?.[1] ?? m?.[2] ?? m?.[3] ?? "").trim();
+		const px = /^(\d+(?:\.\d+)?)(?:px)?$/i.exec(raw);
+		return px ? Number.parseFloat(px[1]!) : Number.NaN;
+	};
+	let width = readAttr("width");
+	let height = readAttr("height");
+	if (!(Number.isFinite(width) && width > 0) || !(Number.isFinite(height) && height > 0)) {
+		const vb = /\sviewBox\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(rootOpen);
+		const parts = (vb?.[1] ?? vb?.[2] ?? "").trim().split(/[\s,]+/).map(Number);
+		if (parts.length === 4 && parts.every(Number.isFinite) && parts[2]! > 0 && parts[3]! > 0) {
+			if (!(Number.isFinite(width) && width > 0)) width = parts[2]!;
+			if (!(Number.isFinite(height) && height > 0)) height = parts[3]!;
+		}
+	}
 	return {
-		width: Math.ceil(Number.isFinite(width) && width > 0 ? width : 900),
-		height: Math.ceil(Number.isFinite(height) && height > 0 ? height : 700),
+		width: clampSide(width, 900),
+		height: clampSide(height, 700),
 	};
 }
 
@@ -695,7 +746,7 @@ async function renderSvg(svg: string, opts: RenderSvgOptions = {}): Promise<Buff
 		try {
 			// Viewport shot (sized to the figure above): fullPage measurement
 			// never settles on a bare SVG document.
-			const shot = (await browserPage.screenshot({ type: "png" })) as Buffer;
+			const shot = (await withTimeout(browserPage.screenshot({ type: "png" }), SVG_SCREENSHOT_TIMEOUT_MS, "SVG screenshot")) as Buffer;
 			// Chrome's raw split-IDAT PNG is canonicalized before it reaches a
 			// provider (see providerSafePng) — the visual-maker feeds this exact
 			// buffer back to the vision model as its only way to "look".

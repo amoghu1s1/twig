@@ -8,6 +8,7 @@ import { CitationActionsContext } from "./citation-chip";
 import { MessageResponse } from "./ai-elements/message";
 import { BrailleSpinner } from "./braille-spinner";
 import { SentenceReaderButton } from "./sentence-reader";
+import { SvgEscalationContext } from "./svg-escalation";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { fitResizableSideThreadFrame, placeSideThread, resizeSideThread, type SideThreadFrame, type SideThreadResizeEdge, type SideThreadPlacement, type SideThreadViewport } from "./side-thread-float";
@@ -107,6 +108,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 	};
 	const last = state.messages.at(-1);
 	return (
+		<SvgEscalationContext.Provider value={null}>
 		<div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="side-thread" onKeyDown={(event) => {
 				if (!isInteractionScopeEligible(event.currentTarget, controller)) return;
 				if (dictation && actionForBinding(eventBinding(event.nativeEvent)) === "toggle-dictation") {
@@ -187,6 +189,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 				</div>
 			</div>
 		</div>
+		</SvgEscalationContext.Provider>
 	);
 }
 

@@ -22,6 +22,7 @@ import { kbdEventForAction, READING_KIND_LABEL } from "@/src/core";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { ago, requestReading, SessionReadingsContext, useReadingMode, useReadings, type SessionReadings } from "@/components/readings/api";
 import { ModeLabel, ModeToggle, ReadingView } from "@/components/readings/reading-view";
+import { SvgEscalationContext } from "@/components/svg-escalation";
 
 /** The tray's open state + the session seam, owned by the chat page. */
 export function useReadingsTray(chatId: string, enabled: boolean) {
@@ -90,6 +91,7 @@ export function ReadingsTray({
 	tree: PlanTree | null;
 }) {
 	return (
+		<SvgEscalationContext.Provider value={null}>
 		<aside
 			data-testid="readings-tray"
 			aria-label="Readings"
@@ -136,6 +138,7 @@ export function ReadingsTray({
 				)}
 			</div>
 		</aside>
+		</SvgEscalationContext.Provider>
 	);
 }
 

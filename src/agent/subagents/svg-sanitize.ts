@@ -28,9 +28,38 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 export class SvgRejectedError extends Error {}
 
 const SAFE_REF = /^\s*(#|data:image\/)/i;
-/** url(...) whose target is not a #fragment or data: URI, @import, or a
+/** url(...) whose target is not a #fragment or data:image/ URI, @import, or a
  *  CSS escape (which could spell url() / @import past a plain-text filter). */
-const UNSAFE_CSS = /@import|\\|url\(\s*(['"]?)\s*(?!#|data:)/i;
+const UNSAFE_CSS_BLOCK = /@import|\\|url\(\s*(['"]?)\s*(?!#|data:image\/)/i;
+const UNSAFE_URL = /@import|url\(\s*(['"]?)\s*(?!#|data:image\/)/i;
+const STRIP_ELEMENTS = new Set([
+	"script",
+	"foreignobject",
+	"animate",
+	"animatemotion",
+	"animatetransform",
+	"set",
+	"discard",
+]);
+const CSS_ATTRIBUTES = new Set([
+	"style",
+	"fill",
+	"stroke",
+	"filter",
+	"clip-path",
+	"mask",
+	"marker",
+	"marker-start",
+	"marker-mid",
+	"marker-end",
+	"cursor",
+	"background",
+	"color-profile",
+]);
+
+function isUnsafeAttrValue(name: string, value: string): boolean {
+	return CSS_ATTRIBUTES.has(name) ? UNSAFE_CSS_BLOCK.test(value) : UNSAFE_URL.test(value);
+}
 
 type XNode = {
 	nodeType: number;
@@ -63,11 +92,11 @@ function clean(node: XNode): void {
 		}
 		if (child.nodeType !== 1) continue;
 		const local = (child.localName ?? child.nodeName).toLowerCase();
-		if (local === "script" || local === "foreignobject") {
+		if (STRIP_ELEMENTS.has(local)) {
 			node.removeChild(child);
 			continue;
 		}
-		if (local === "style" && UNSAFE_CSS.test(child.textContent ?? "")) {
+		if (local === "style" && UNSAFE_CSS_BLOCK.test(child.textContent ?? "")) {
 			node.removeChild(child);
 			continue;
 		}
@@ -77,7 +106,7 @@ function clean(node: XNode): void {
 				name.startsWith("on") ||
 				attr.name.toLowerCase() === "xml:base" ||
 				(name === "href" && !SAFE_REF.test(attr.value)) ||
-				UNSAFE_CSS.test(attr.value);
+				isUnsafeAttrValue(name, attr.value);
 			if (drop) child.removeAttribute!(attr.name);
 		}
 		clean(child);
@@ -122,7 +151,12 @@ export function sanitizeSvg(svg: string): string {
 	if (!root.namespaceURI && root.setAttribute) root.setAttribute("xmlns", SVG_NS);
 	for (const attr of Array.from(root.attributes ?? [])) {
 		const name = localName(attr);
-		if (name.startsWith("on") || attr.name.toLowerCase() === "xml:base" || UNSAFE_CSS.test(attr.value)) root.removeAttribute!(attr.name);
+		if (
+			name.startsWith("on") ||
+			attr.name.toLowerCase() === "xml:base" ||
+			(name === "href" && !SAFE_REF.test(attr.value)) ||
+			isUnsafeAttrValue(name, attr.value)
+		) root.removeAttribute!(attr.name);
 	}
 	clean(root);
 	return new XMLSerializer().serializeToString(root as never);

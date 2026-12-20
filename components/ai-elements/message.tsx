@@ -403,10 +403,7 @@ export const MessageResponse = memo(
         {content}
       </Streamdown>
     );
-  },
-  (prevProps, nextProps) =>
-    prevProps.children === nextProps.children &&
-    nextProps.isAnimating === prevProps.isAnimating
+  }
 );
 
 MessageResponse.displayName = "MessageResponse";

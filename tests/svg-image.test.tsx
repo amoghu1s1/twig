@@ -212,12 +212,24 @@ it("the fullscreen button opens the same SVG image and inversion; download keeps
 		assert.equal(items.length, 2);
 		assert.match(items[0]!, /Image \(\.png\)/);
 		assert.match(items[1]!, /untrusted code/);
-		await act(async () => { host.querySelector('[data-testid="visual-download-source"]')!.dispatchEvent(new dom.window.Event("click", { bubbles: true })); });
-		assert.ok(downloaded);
-		assert.equal(await downloaded.text(), originalSvg);
-		assert.equal(downloaded.type, "text/plain");
-		assert.deepEqual(clicked, { name: "figure.source.svg", href: "blob:figure-test" });
-		assert.equal(revoked, "blob:figure-test");
+		const originalSetTimeout = globalThis.setTimeout;
+		const scheduled: Array<() => void> = [];
+		globalThis.setTimeout = ((fn: () => void) => {
+			scheduled.push(fn);
+			return 0 as unknown as ReturnType<typeof setTimeout>;
+		}) as typeof setTimeout;
+		try {
+			await act(async () => { host.querySelector('[data-testid="visual-download-source"]')!.dispatchEvent(new dom.window.Event("click", { bubbles: true })); });
+			assert.ok(downloaded);
+			assert.equal(await downloaded.text(), originalSvg);
+			assert.equal(downloaded.type, "text/plain");
+			assert.deepEqual(clicked, { name: "figure.source.svg", href: "blob:figure-test" });
+			assert.equal(revoked, undefined, "object URL revocation is deferred so downloads aren't aborted");
+			for (const cb of scheduled) cb();
+			assert.equal(revoked, "blob:figure-test");
+		} finally {
+			globalThis.setTimeout = originalSetTimeout;
+		}
 	} finally {
 		try {
 			await act(async () => root.unmount());

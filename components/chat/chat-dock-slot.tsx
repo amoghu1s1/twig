@@ -57,6 +57,7 @@ import {
 } from "@/src/core";
 import { probeArrivalExpanded, revealArrival, shouldStampGeometryMute } from "./chat-helpers";
 import type { RegisterQuoteTarget } from "./use-quote-router";
+import { SvgEscalationContext } from "@/components/svg-escalation";
 
 const DOCK = "mx-auto w-full max-w-[46rem] px-4";
 const DOCK_W = 46 * 16;
@@ -537,6 +538,7 @@ export function DockOverlay({
 								className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg"
 							>
 								{preparationStatus}
+								<SvgEscalationContext.Provider value={null}>
 								<div
 									ref={contentRef}
 									key={mode}
@@ -681,6 +683,7 @@ export function DockOverlay({
 										composer
 									)}
 								</div>
+								</SvgEscalationContext.Provider>
 							</div>
 						</div>
 					</div>

@@ -27,7 +27,7 @@ export interface Viewport {
  *  0.15 floor could sit ABOVE the fit for wide graphs — the epsilon only
  *  guards degenerate viewports), never above FIT_ZOOM_MAX. Pure. */
 export function fitZoomFor(box: { w: number; h: number }, viewport: { w: number; h: number }): number {
-	if (!viewport.w || !viewport.h || box.w === 0) return 1;
+	if (!viewport.w || !viewport.h || box.w <= 0 || box.h <= 0) return 1;
 	return Math.max(0.02, Math.min((viewport.w - FIT_PAD) / box.w, (viewport.h - FIT_PAD) / box.h, FIT_ZOOM_MAX));
 }
 

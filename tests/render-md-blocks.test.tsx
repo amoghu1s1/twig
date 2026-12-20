@@ -150,9 +150,10 @@ describe("md-blocks — display math", () => {
 });
 
 describe("md-blocks — codeSource (pure)", () => {
-	it("extracts the fence source from string children and element-wrapped children", () => {
+	it("extracts the fence source from string, array, and nested element children", () => {
 		assert.equal(codeSource("const x = 1;"), "const x = 1;");
 		assert.equal(codeSource(<span>const x = 1;</span>), "const x = 1;");
+		assert.equal(codeSource(["const ", <span key="1"><span>x</span> = 1;</span>]), "const x = 1;");
 	});
 });
 

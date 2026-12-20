@@ -18,6 +18,9 @@ export const SVG_FIGURE_MAX_CHARS = 40_000;
 /** Dark ink for the full-screen view, which shows figures on a white stage. */
 export const FIGURE_STAGE_INK = "#1f2328";
 
+/** Light ink for inverted inline figures on light themes (dark backing, no filter). */
+export const FIGURE_LIGHT_INK = "#f5f5f5";
+
 /** Narrower than this, a viewBox is in math units (a unit circle's
  *  "-1.2 -1.2 2.4 2.4"), not pixels: show it at FIGURE_DEFAULT_W instead. */
 const MATH_UNITS_BELOW = 100;
@@ -27,6 +30,17 @@ const FIGURE_DEFAULT_W = 360;
  *  unit = 1 px). Pure. */
 export function figureDisplayWidth(naturalWidth: number): number {
 	return naturalWidth < MATH_UNITS_BELOW ? FIGURE_DEFAULT_W : naturalWidth;
+}
+
+/** Proportional fallback export size (px) for PNG rasterization, scaling
+ *  narrow math-unit viewBoxes up to figureDisplayWidth so exports aren't tiny. Pure. */
+export function figureExportSize(naturalSize: { w: number; h: number } | null): { w: number; h: number } | undefined {
+	if (!naturalSize || !Number.isFinite(naturalSize.w) || !Number.isFinite(naturalSize.h) || naturalSize.w <= 0 || naturalSize.h <= 0) {
+		return undefined;
+	}
+	const w = figureDisplayWidth(naturalSize.w);
+	const h = Math.max(1, Math.round((naturalSize.h * w) / naturalSize.w));
+	return { w, h };
 }
 
 /** A color as getComputedStyle reports it (rgb(), oklch(), #hex …). Anything

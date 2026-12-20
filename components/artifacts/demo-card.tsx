@@ -50,9 +50,17 @@ setTimeout(post,400);
  *  document), under the no-network sandbox CSP (core/demo-sandbox.ts —
  *  the same policy the verifier enforced before the demo was delivered). */
 export function buildDemoSrcDoc(html: string): string {
-	const bridged = /<\/body>/i.test(html)
-		? html.replace(/<\/body>/i, `${DEMO_BRIDGE_SCRIPT}</body>`)
+	const match = /<\/body>/gi;
+	let lastIdx = -1;
+	let lastLen = 0;
+	for (let m = match.exec(html); m !== null; m = match.exec(html)) {
+		lastIdx = m.index;
+		lastLen = m[0].length;
+	}
+	const bridged = lastIdx >= 0
+		? `${html.slice(0, lastIdx)}${DEMO_BRIDGE_SCRIPT}${html.slice(lastIdx)}`
 		: `${html}${DEMO_BRIDGE_SCRIPT}`;
+	void lastLen;
 	return withDemoCsp(bridged);
 }
 
@@ -174,14 +182,27 @@ function DemoFrame({
 	// page + content together while hue-rotate(180deg) undoes invert's hue
 	// flip.
 	const [inverted, setInverted] = useState(initialInverted);
+	useEffect(() => {
+		setInverted(initialInverted);
+	}, [initialInverted]);
+	useEffect(() => {
+		setState(INITIAL_DEMO_BRIDGE_STATE);
+	}, [html]);
 	const toggleInverted = (next: boolean) => {
+		const prev = inverted;
 		setInverted(next);
 		if (!actions?.chatId || !messageId) return;
-		void fetch(`/api/chats/${actions.chatId}/artifact-ui`, {
+		void fetch(`/api/chats/${encodeURIComponent(actions.chatId)}/artifact-ui`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ input: { messageId, inverted: next } }),
-		}).catch(() => {});
+		})
+			.then((res) => {
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			})
+			.catch(() => {
+				setInverted((curr) => (curr === next ? prev : curr));
+			});
 	};
 	const srcDoc = useMemo(() => buildDemoSrcDoc(html), [html]);
 
@@ -238,6 +259,8 @@ function DemoFrame({
 				<DemoErrorChip
 					title={title}
 					message={state.error}
+					disabled={actions?.canSendText === false}
+					blockedReason={actions?.blockedReason}
 					onSend={actions ? () => actions.sendText(`The demo "${title}" threw an error: ${state.error}`) : undefined}
 				/>
 			)}
@@ -273,11 +296,18 @@ export function DemoErrorChip({
 	title,
 	message,
 	onSend,
+	disabled = false,
+	blockedReason,
 }: {
 	title: string;
 	message: string;
 	onSend?: () => void;
+	disabled?: boolean;
+	blockedReason?: string;
 }) {
+	const [sentFor, setSentFor] = useState<string | null>(null);
+	const sent = sentFor === message;
+	void title;
 	return (
 		<div
 			className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-error/10 px-3 py-2 text-sm text-error"
@@ -290,11 +320,17 @@ export function DemoErrorChip({
 			{onSend && (
 				<button
 					type="button"
-					onClick={onSend}
-					className="rounded-md border border-error/40 px-2 py-1 text-xs font-medium hover:bg-error/15"
+					disabled={disabled || sent}
+					title={disabled ? (blockedReason ?? "Unavailable right now") : sent ? "Sent to teacher" : undefined}
+					onClick={() => {
+						if (disabled || sent) return;
+						setSentFor(message);
+						onSend();
+					}}
+					className="rounded-md border border-error/40 px-2 py-1 text-xs font-medium hover:bg-error/15 disabled:cursor-not-allowed disabled:opacity-50"
 					data-testid="demo-error-send"
 				>
-					Send to teacher
+					{sent ? "Sent" : "Send to teacher"}
 				</button>
 			)}
 		</div>

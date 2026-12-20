@@ -64,9 +64,9 @@ export const MarkdownDisplayOnlyContext = createContext(false);
 export function codeSource(children: ReactNode): string {
 	if (typeof children === "string") return children;
 	if (typeof children === "number") return String(children);
+	if (Array.isArray(children)) return children.map(codeSource).join("");
 	if (isValidElement(children)) {
-		const inner = (children.props as { children?: ReactNode }).children;
-		if (typeof inner === "string") return inner;
+		return codeSource((children.props as { children?: ReactNode }).children);
 	}
 	return "";
 }
@@ -184,12 +184,14 @@ function MermaidInline({ chart }: { chart: string }) {
  *  injects the two message-flow seams: the streaming-fence flag and the
  *  CodeFence source fallback. */
 function SvgFigure({ source }: { source: string }) {
+	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	const incomplete = useIsCodeFenceIncomplete();
 	return (
 		<InlineSvgFigure
 			source={source}
 			incomplete={incomplete}
-			allowEscalation
+			showControls={!displayOnly}
+			allowEscalation={!displayOnly}
 			renderFallback={(s) => <CodeFence source={s} language="xml" incomplete={false} />}
 		/>
 	);
@@ -213,9 +215,10 @@ function CodeFence({
 	startLine?: number;
 	lineNumbers?: boolean;
 }) {
+	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	return (
 		<div className="group/md relative" data-testid="md-code">
-			<CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label="Copy code" touchVisible />
+			{!displayOnly && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label="Copy code" touchVisible />}
 			<CodeBlock
 				code={source}
 				language={language}
@@ -327,12 +330,12 @@ export function parseAlertMarker(children: ReactNode): ParsedAlert | null {
 	const hasFollowing = innerList.some((c, i) => i > leadIdxInner && significant(c));
 	let rebuiltPara: ReactNode = null;
 	if (stripped.trim() !== "" || hasFollowing) {
-		let rest = innerList.map((c) => (c === lead ? (stripped === "" ? null : stripped) : c));
+		let rest = innerList.map((c, i) => (i === leadIdxInner ? (stripped === "" ? null : stripped) : c));
 		if (stripped === "") {
 			// the hard-break <br> that ended the marker line is now leading junk
 			while (rest.length && (rest[0] === null || (isValidElement(rest[0]) && markdownTag(rest[0]) === "br"))) rest = rest.slice(1);
 		}
-		rebuiltPara = cloneElement(para, {}, ...rest);
+		rebuiltPara = cloneElement(para, {}, ...rest.filter((c) => c !== null));
 	}
 	const leadIdx = list.indexOf(para);
 	const restChildren = [...list.slice(0, leadIdx), ...(rebuiltPara ? [rebuiltPara] : []), ...list.slice(leadIdx + 1)];
@@ -365,7 +368,7 @@ export function MarkdownBlockquote(props: ComponentProps<"blockquote"> & ExtraPr
 		<div
 			data-testid="md-callout"
 			data-alert-kind={alert.kind}
-			className="my-4 w-fit max-w-full border border-line-strong px-4 py-3 [&> :first-child]:mt-0 [&> :last-child]:mb-0"
+			className="my-4 w-fit max-w-full border border-line-strong px-4 py-3 [&>:first-child]:mt-0 [&>:last-child]:mb-0"
 		>
 			{alert.children}
 		</div>

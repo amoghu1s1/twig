@@ -454,7 +454,9 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 					abortSignal: loop.abortSignal,
 					chatId: loop.chatId,
 					onUsage: (usage) => loop.onUsage(piUsageToStep(usage)),
-					onActivity: (line) => jobStore.updateJob(jobId, { activity: line }),
+					onActivity: (line) => {
+						if (stillRunning(jobId)) jobStore.updateJob(jobId, { activity: line });
+					},
 				},
 			);
 			if (isDemoFailure(result) && stillRunning(jobId))
@@ -490,7 +492,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 				jobStore.updateJob(jobId, { activity: "loading image" });
 				image = await loadLearnerImage(imagePath, loop.abortSignal);
 			}
-			jobStore.updateJob(jobId, { activity: image ? "annotating image" : "drawing figure" });
+			if (stillRunning(jobId)) jobStore.updateJob(jobId, { activity: image ? "annotating image" : "drawing figure" });
 			const result = await runVisualMaker(
 				{ brief, image },
 				{
@@ -498,7 +500,9 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 					abortSignal: loop.abortSignal,
 					chatId: loop.chatId,
 					onUsage: (usage) => loop.onUsage(piUsageToStep(usage)),
-					onActivity: (line) => jobStore.updateJob(jobId, { activity: line }),
+					onActivity: (line) => {
+						if (stillRunning(jobId)) jobStore.updateJob(jobId, { activity: line });
+					},
 				},
 			);
 			if (image && result.svg && stillRunning(jobId)) chatStore.saveImageSnapshot(job.chatId, image.snapshotId, image);
@@ -538,7 +542,9 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 				abortSignal: loop.abortSignal,
 				chatId: loop.chatId,
 				onUsage: (usage) => loop.onUsage(piUsageToStep(usage)),
-				onActivity: (line) => jobStore.updateJob(jobId, { activity: line }),
+				onActivity: (line) => {
+					if (stillRunning(jobId)) jobStore.updateJob(jobId, { activity: line });
+				},
 			},
 			);
 			if (isPdfFailure(result) && stillRunning(jobId))
