@@ -3,13 +3,13 @@
 import { useMemo, useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon, RotateCcwIcon } from "@/components/icons";
 import { foldPracticeLedger, type LhMessage, type TargetPracticeStatus } from "@/src/core";
-import { cn } from "@/lib/utils";
+import { StatusBadge } from "@/components/ui/status-badge";
 
-const STATUS_STYLE: Record<TargetPracticeStatus, { label: string; cls: string }> = {
-	solid: { label: "Solid", cls: "border-success/30 bg-success/10 text-success" },
-	shaky: { label: "Shaky", cls: "border-warning/30 bg-warning/10 text-warning" },
-	missed: { label: "Missed", cls: "border-error/30 bg-error/10 text-error" },
-	untested: { label: "Untested", cls: "border-border/70 text-muted-foreground" },
+const STATUS_BADGE: Record<TargetPracticeStatus, { label: string; color?: string }> = {
+	solid: { label: "Solid", color: "var(--lh-success)" },
+	shaky: { label: "Shaky", color: "var(--lh-warning)" },
+	missed: { label: "Missed", color: "var(--lh-error)" },
+	untested: { label: "Untested" },
 };
 
 const MODE_SHORT: Record<string, string> = {
@@ -43,7 +43,7 @@ export function PracticeProgressStrip({ messages }: { messages: readonly LhMessa
 	}
 
 	return (
-		<div data-testid="practice-progress-strip" className="border-b border-border/50 bg-background/80 px-4">
+		<div data-testid="practice-progress-strip" className="border-b border-border/50 bg-background px-4">
 			<div className="mx-auto w-full max-w-[46rem]">
 				<button
 					type="button"
@@ -62,21 +62,19 @@ export function PracticeProgressStrip({ messages }: { messages: readonly LhMessa
 						{ledger.targets.length > 0 && (
 							<div className="space-y-1.5">
 								{ledger.targets.map((t) => {
-									const st = STATUS_STYLE[t.status];
+									const st = STATUS_BADGE[t.status];
 									return (
 										<div key={t.id} className="flex items-center gap-2">
-											<span className={cn("rounded-full border px-2 py-0.5 font-ui text-[10px] font-medium", st.cls)}>
-												{st.label}
-											</span>
+											<StatusBadge text={st.label} color={st.color} />
 											<span className="min-w-0 flex-1 truncate font-medium text-foreground">{t.name}</span>
 											{t.modesTested.length > 0 && (
-												<span className="font-mono text-[10px] text-muted-foreground">
+												<span className="font-mono text-xs text-muted-foreground">
 													{t.modesTested.map((m) => MODE_SHORT[m] ?? m).join(" · ")}
 												</span>
 											)}
 											{t.needsRetest && (
-												<span className="inline-flex items-center gap-1 text-[10px] text-warning">
-													<RotateCcwIcon className="size-2.5" /> retest
+												<span className="inline-flex items-center gap-1 text-xs text-warning">
+													<RotateCcwIcon className="size-3" /> retest
 												</span>
 											)}
 										</div>
@@ -85,7 +83,7 @@ export function PracticeProgressStrip({ messages }: { messages: readonly LhMessa
 							</div>
 						)}
 						{ledger.retestQueue.length > 0 && (
-							<div className="border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+							<div className="border-t border-border/60 pt-2 text-xs text-muted-foreground">
 								<span className="font-medium text-foreground">Queued for fresh-surface retest: </span>
 								{ledger.retestQueue.map((r) => r.targetNames.join(", ") || r.topic || "untagged").join("; ")}
 							</div>

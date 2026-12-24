@@ -67,7 +67,7 @@ function SegmentedDial<T extends string>({
 							if (!active) onChange(opt);
 						}}
 						className={cn(
-							"cursor-pointer rounded-[4px] px-2 py-0.5 font-ui text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+							"cursor-pointer rounded-sm px-2 py-0.5 font-ui text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
 							active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
 						)}
 					>
@@ -99,7 +99,7 @@ export function PracticeToolbar({
 	return (
 		<div
 			data-testid="practice-toolbar"
-			className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-background/95 px-4 py-1.5 backdrop-blur"
+			className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-background px-4 py-1.5"
 		>
 			<div className="mx-auto flex w-full max-w-[46rem] flex-wrap items-center gap-2">
 				<SegmentedDial
@@ -137,7 +137,7 @@ export function PracticeToolbar({
 					title="Sanity-check posed problems with your Cheap model before displaying them"
 					onClick={() => onChange({ verifySolutions: !meta.verifySolutions })}
 					className={cn(
-						"flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 font-ui text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+						"flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 font-ui text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
 						meta.verifySolutions
 							? "border-primary/50 bg-primary/10 text-foreground"
 							: "border-border/70 text-muted-foreground hover:text-foreground",
@@ -152,7 +152,7 @@ export function PracticeToolbar({
 					disabled={wrapUpDisabled}
 					title={wrapUpDisabled ? "Conclude the active problem and wait for the turn to finish before wrapping up" : "Generate a session recap and remedial Teach recommendations"}
 					onClick={onWrapUp}
-					className="ml-auto flex cursor-pointer items-center gap-1.5 rounded-md border border-border/70 bg-card px-2.5 py-0.5 font-ui text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+					className="ml-auto flex cursor-pointer items-center gap-1.5 rounded-md border border-border/70 bg-card px-2.5 py-0.5 font-ui text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
 				>
 					<CheckSquareIcon className="size-3.5 text-primary" aria-hidden />
 					Wrap up
@@ -212,7 +212,7 @@ export function PracticeDraftDials({
 				title="Sanity-check posed problems with your Cheap model before displaying them"
 				onClick={() => onChange({ ...meta, verifySolutions: !meta.verifySolutions })}
 				className={cn(
-					"flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 font-ui text-[11px] font-medium transition-colors disabled:opacity-50",
+					"flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 font-ui text-xs font-medium transition-colors disabled:opacity-50",
 					meta.verifySolutions
 						? "border-primary/50 bg-primary/10 text-foreground"
 						: "border-border/70 bg-background/60 text-muted-foreground hover:text-foreground",

@@ -1,6 +1,7 @@
 "use client";
 
 import { RefreshCw, Settings } from "@/components/icons";
+import { BrailleSpinner } from "@/components/braille-spinner";
 import { PRIVILEGED_PLUGIN_CAPABILITIES, type PluginCapability } from "@/src/core";
 import { usePlugins } from "@/components/plugins";
 import type { FrontendPlugin } from "@/components/plugin-manager";
@@ -26,7 +27,7 @@ export function PluginsSection({ onOpenSettings, origin = "community" }: { onOpe
 			</ol>
 		</details>
 		<div data-testid="plugin-authoring-help" className="space-y-2 border-t border-border/60 pt-3">
-			<h3 className="text-xs uppercase tracking-widest">Build a plugin</h3>
+			<h3 className="text-xs font-medium text-foreground">Build a plugin</h3>
 			<p className="font-prose text-sm text-muted-foreground">Download the authoring skill for your coding agent.</p>
 			<Button variant="outline" size="sm" asChild><a href="/plugin-authoring/learnharness-plugins.zip" download={`learnharness-plugins-${process.env.LH_VERSION ?? "authoring"}.zip`} data-testid="download-plugin-authoring">Download authoring skill</a></Button>
 		</div>
@@ -36,7 +37,7 @@ export function PluginsSection({ onOpenSettings, origin = "community" }: { onOpe
 				<code className="min-w-0 flex-1 break-all text-xs select-text">{snapshot.directory}</code>
 				<Button variant="outline" size="icon-sm" aria-label="Refresh plugins" title="Refresh plugins" aria-busy={snapshot.refreshing}
 					disabled={!manager || snapshot.refreshing || snapshot.plugins.some(plugin => plugin.busy)} onClick={() => void manager?.refresh()}>
-					<RefreshCw aria-hidden="true" className={snapshot.refreshing ? "animate-spin" : undefined} />
+					{snapshot.refreshing ? <BrailleSpinner label="Refreshing plugins" /> : <RefreshCw aria-hidden="true" />}
 				</Button>
 			</div>
 		</div>
@@ -68,9 +69,9 @@ function PluginRow({ plugin, onSettings }: { plugin: FrontendPlugin; onSettings:
 	return <div className="border-t border-border/60 pt-3" data-testid={`plugin-${info.id}`}>
 		<SettingsRow label={name} hint={[info.origin === "community" ? info.manifest?.version : undefined, plugin.busy ? "Saving…" : plugin.error ? "Error" : plugin.phase === "loading" ? "Loading…" : info.enabled ? "Enabled" : "Disabled"].filter(Boolean).join(" · ")}>
 			<div className="flex shrink-0 items-center gap-2">
-				{info.enabled && <button type="button" aria-label={`Settings for ${name}`} title={`Settings for ${name}`}
-					className="flex size-7 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					onClick={onSettings}><Settings className="size-3.5" aria-hidden="true" /></button>}
+				{info.enabled && <Button type="button" variant="ghost" size="icon-xs" aria-label={`Settings for ${name}`} title={`Settings for ${name}`}
+					className="size-7 text-muted-foreground hover:text-foreground"
+					onClick={onSettings}><Settings className="size-3.5" aria-hidden="true" /></Button>}
 				<Toggle label={`Enable ${name}`} checked={info.enabled} disabled={disabled || (!info.manifest && !info.enabled)} onChange={enabled => void manager?.setEnabled(info.id, enabled)} />
 			</div>
 		</SettingsRow>

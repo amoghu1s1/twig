@@ -95,7 +95,7 @@ export function ReadingsTray({
 		<aside
 			data-testid="readings-tray"
 			aria-label="Readings"
-			className="flex h-full w-[min(28rem,100vw)] shrink-0 flex-col border-l border-border bg-background max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:shadow-2xl"
+			className="flex h-full w-[min(28rem,100vw)] shrink-0 flex-col border-l border-border bg-background max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:lh-surface-dialog"
 		>
 			<div className="lh-wco-gutter lh-no-drag flex h-11 shrink-0 items-center gap-2 border-b border-border/70 px-3">
 				{readingId ? (
@@ -108,7 +108,7 @@ export function ReadingsTray({
 						<ArrowLeftIcon className="size-3.5" /> All readings
 					</button>
 				) : (
-					<span className="flex items-center gap-1.5 font-ui text-xs uppercase tracking-widest text-muted-foreground">
+					<span className="flex items-center gap-1.5 font-ui text-xs font-medium text-muted-foreground">
 						<BookOpenIcon className="size-3.5" /> Readings
 					</span>
 				)}
@@ -197,7 +197,7 @@ function TrayList({
 							title={hint}
 							data-testid={`reading-kind-${k}`}
 							onClick={() => setKind(k)}
-							className={`rounded-full border px-3 py-1 transition-colors ${kind === k ? "border-primary/60 bg-primary/10 text-foreground" : "border-border/80 text-muted-foreground hover:text-foreground"}`}
+							className={`rounded-md border px-3 py-1 transition-colors ${kind === k ? "border-primary/60 bg-primary/10 text-foreground" : "border-border/80 text-muted-foreground hover:text-foreground"}`}
 						>
 							{label}
 						</button>
@@ -241,20 +241,20 @@ function TrayList({
 						data-testid="reading-create"
 						disabled={!canCreate}
 						onClick={() => void create()}
-						className="ml-auto flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 font-ui text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/80 disabled:opacity-50"
+						className="ml-auto flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-ui text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/80 disabled:opacity-50"
 					>
 						{busy ? <BrailleSpinner label="Starting" /> : null}
 						Write it
 					</button>
 				</div>
 				{error && <div className="font-ui text-xs text-destructive">{error}</div>}
-				<p className="font-ui text-[0.7rem] leading-relaxed text-muted-foreground/70">
+				<p className="font-ui text-xs leading-relaxed text-muted-foreground/80">
 					Readings are optional and written in the background. The lesson carries on, and the teacher doesn’t see them.
 				</p>
 			</section>
 
 			<section className="flex flex-col gap-1">
-				<div className="mb-1 flex items-center font-ui text-xs uppercase tracking-widest text-muted-foreground/70">
+				<div className="mb-1 flex items-center font-ui text-xs font-medium text-muted-foreground/80">
 					This session
 					<Link href="/readings" className="ml-auto flex items-center gap-1 normal-case tracking-normal hover:text-foreground">
 						<LibraryIcon className="size-3" /> Library

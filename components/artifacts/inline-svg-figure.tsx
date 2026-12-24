@@ -26,6 +26,7 @@
 
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, DownloadIcon, MaximizeIcon, SlidersHorizontalIcon, WrenchIcon } from "@/components/icons";
+import { BrailleSpinner } from "@/components/braille-spinner";
 import { cn } from "@/lib/utils";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { chartSize, useSessionMermaid } from "@/components/session-mermaid";
@@ -188,12 +189,14 @@ export function InlineSvgFigure({
 					{svg ? (
 						<SvgImage svg={svg} className="block h-auto w-full" onError={() => setRefused(svg)} />
 					) : (
-						<span aria-busy="true" className="my-4 inline-block size-4 animate-spin rounded-full border border-current border-b-2 text-muted-foreground" />
+						<div className="my-4 flex justify-center" aria-busy="true">
+							<BrailleSpinner label="Rendering figure" className="text-muted-foreground" />
+						</div>
 					)}
 				</div>
 			</div>
 			{svg && showControls && !inControl && (
-				<div className="absolute top-0 right-0 flex items-start gap-0.5">
+				<div data-testid="md-svg-actions" className="mt-1.5 flex items-center justify-end gap-0.5">
 					<CopyCorner getText={() => source} label="Copy figure source" touchVisible />
 					{overlay && (
 						<Hint label="Open full-screen" side="bottom">

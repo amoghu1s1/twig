@@ -609,13 +609,13 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 								{item.tags.slice(0, 2).map((tag) => (
 									<span
 										key={tag}
-										className="max-w-[7rem] truncate rounded-sm border border-border/60 bg-background/60 px-1.5 py-px font-ui text-[10px] text-muted-foreground"
+										className="max-w-[7rem] truncate rounded-sm border border-border/60 bg-background/60 px-1.5 py-px font-ui text-xs text-muted-foreground"
 									>
 										{tag}
 									</span>
 								))}
 								{item.tags.length > 2 && (
-									<span className="font-ui text-[10px] text-muted-foreground/80 tabular-nums">
+									<span className="font-ui text-xs text-muted-foreground/80 tabular-nums">
 										+{item.tags.length - 2}
 									</span>
 								)}
@@ -623,16 +623,16 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 						)}
 					</span>
 					{item.subtitle && (
-						<span className="block truncate text-[11px] text-muted-foreground">{item.subtitle}</span>
+						<span className="block truncate text-xs text-muted-foreground">{item.subtitle}</span>
 					)}
 				</span>
 				{item.badge && (
-					<span className="shrink-0 rounded border border-border/60 bg-background/50 px-1.5 py-0.5 font-ui text-[10px] uppercase tracking-wider text-muted-foreground">
+					<span className="shrink-0 rounded-sm border border-border/60 bg-background/50 px-1.5 py-0.5 font-ui text-xs text-muted-foreground">
 						{item.badge}
 					</span>
 				)}
 				{item.shortcut && (
-					<kbd className="shrink-0 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+					<kbd className="shrink-0 rounded-sm border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 						{item.shortcut}
 					</kbd>
 				)}
@@ -658,7 +658,7 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 			frame={
 				<div
 					data-testid="command-palette"
-					className="w-full max-w-xl overflow-hidden rounded-xl border bg-card shadow-2xl"
+					className="lh-surface-dialog w-full max-w-xl overflow-hidden rounded-xl border bg-card"
 					onClick={(e) => e.stopPropagation()}
 				/>
 			}
@@ -701,7 +701,7 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 						flatOffset += section.items.length;
 						return (
 							<div key={section.category} className="mb-1.5 last:mb-0">
-								<div className="px-2.5 pb-1 pt-1.5 font-ui text-[10px] uppercase tracking-widest text-muted-foreground/70">
+								<div className="px-2.5 pb-1 pt-1.5 font-ui text-xs font-medium text-muted-foreground/80">
 									{section.label}
 								</div>
 								<div className="flex flex-col gap-0.5">
@@ -717,7 +717,7 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 				)}
 			</div>
 
-			<div className="flex items-center justify-between border-t border-border/70 px-3 py-1.5 font-ui text-[10px] text-muted-foreground/75">
+			<div className="flex items-center justify-between border-t border-border/70 px-3 py-1.5 font-ui text-xs text-muted-foreground/80">
 				<span className="flex items-center gap-2">
 					<KeyboardIcon className="size-3" />
 					<span>↑↓ navigate · ↵ select · Esc close</span>

@@ -243,7 +243,7 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 				className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80",
 			}}
 			frame={<div
-				className="max-h-[80vh] w-full max-w-[36rem] overflow-y-auto rounded-xl border bg-card p-5 shadow-2xl"
+				className="lh-surface-dialog max-h-[80vh] w-full max-w-[36rem] overflow-y-auto rounded-xl border bg-card p-5"
 				onClick={(e) => e.stopPropagation()}
 			/>}
 		>
@@ -256,7 +256,7 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 					if (actions.length === 0) return null;
 					return (
 						<div key={scope} className="mb-4">
-							<div className="mb-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
+							<div className="mb-1.5 text-xs font-medium text-muted-foreground">
 								{scopeLabels[scope]}
 							</div>
 							<div className="flex flex-col gap-1">
@@ -273,7 +273,7 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 					);
 				})}
 				{[...new Set(pluginRows.map(row => row.pluginId))].map(pluginId => <div key={pluginId} className="mb-4" data-testid={`kbd-cheat-plugin-${pluginId}`}>
-					<div className="mb-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">{pluginRows.find(row => row.pluginId === pluginId)!.pluginName}</div>
+					<div className="mb-1.5 text-xs font-medium text-muted-foreground">{pluginRows.find(row => row.pluginId === pluginId)!.pluginName}</div>
 					{pluginRows.filter(row => row.pluginId === pluginId).map(row => <div key={row.id} className="mb-1 text-sm">
 						<div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">{row.name}</span><kbd className="rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-card-foreground">{row.binding ? formatBinding(row.binding) : "Unbound"}</kbd></div>
 						<div className="text-xs text-muted-foreground/70">{pluginShortcutScopeLabel(row)}{row.reason ? ` · Inactive: ${row.reason}` : ""}</div>

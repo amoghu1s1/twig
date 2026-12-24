@@ -66,7 +66,7 @@ export function ReadingsLibrary() {
 									role="tab"
 									aria-selected={filter === f}
 									onClick={() => setFilter(f)}
-									className={`rounded-full px-3 py-1 transition-colors ${filter === f ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+									className={`rounded-md px-3 py-1 transition-colors ${filter === f ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground"}`}
 								>
 									{label}
 								</button>
@@ -104,7 +104,7 @@ export function ReadingsLibrary() {
 							{shown.map((r) => (
 								<div key={r.id} className="flex flex-col">
 									<ReadingRow r={r} href={`/readings/${r.id}`} />
-									{r.chatTitle && <span className="-mt-1 pb-1 pl-9 font-ui text-[0.7rem] text-muted-foreground/70">{r.chatTitle}</span>}
+									{r.chatTitle && <span className="-mt-1 pb-1 pl-9 font-ui text-xs text-muted-foreground/80">{r.chatTitle}</span>}
 								</div>
 							))}
 						</div>
@@ -154,7 +154,7 @@ export function TopicReading({ initialTopic = "" }: { initialTopic?: string }) {
 					type="button"
 					disabled={busy || !topic.trim()}
 					onClick={() => void go("primer")}
-					className="rounded-full bg-primary px-3 py-1.5 font-ui text-xs font-medium text-primary-foreground hover:bg-primary/80 disabled:opacity-50"
+					className="rounded-md bg-primary px-3 py-1.5 font-ui text-xs font-medium text-primary-foreground hover:bg-primary/80 disabled:opacity-50"
 				>
 					Write primer
 				</button>
@@ -163,7 +163,7 @@ export function TopicReading({ initialTopic = "" }: { initialTopic?: string }) {
 					data-testid="topic-overview"
 					disabled={busy || !topic.trim()}
 					onClick={() => void go("overview")}
-					className="flex items-center gap-1.5 rounded-full border border-border/80 px-3 py-1.5 font-ui text-xs font-medium hover:bg-accent disabled:opacity-50"
+					className="flex items-center gap-1.5 rounded-md border border-border/80 px-3 py-1.5 font-ui text-xs font-medium hover:bg-accent disabled:opacity-50"
 				>
 					<MapIcon className="size-3.5" aria-hidden /> Write overview
 				</button>

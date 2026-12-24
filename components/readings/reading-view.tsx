@@ -77,7 +77,7 @@ export function ModeToggle({
 }) {
 	const pad = size === "xs" ? "px-2 py-0.5" : "px-2.5 py-1";
 	return (
-		<div role="radiogroup" aria-label="Source mode" className="inline-flex rounded-full border border-border/80 p-0.5 font-ui text-xs">
+		<div role="radiogroup" aria-label="Source mode" className="inline-flex rounded-md border border-border/80 p-0.5 font-ui text-xs">
 			{(
 				[
 					["researched", "Researched", "Web research with verified citations"],
@@ -92,7 +92,7 @@ export function ModeToggle({
 					title={title}
 					data-testid={`reading-mode-${m}`}
 					onClick={() => onChange(m)}
-					className={`rounded-full ${pad} transition-colors ${mode === m ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+					className={`rounded-sm ${pad} transition-colors ${mode === m ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground"}`}
 				>
 					{label}
 				</button>
@@ -276,7 +276,7 @@ export function ReadingDocument({
 		>
 			<header className="flex flex-col gap-1.5">
 				<div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-ui text-xs">
-					<span className="flex items-center gap-1 rounded-full border border-border/80 px-2 py-0.5 uppercase tracking-wide text-muted-foreground">
+					<span className="flex items-center gap-1 rounded-sm border border-border/70 bg-card px-2 py-0.5 text-muted-foreground">
 						<BookOpenIcon className="size-3" aria-hidden />
 						{READING_KIND_LABEL[r.kind]}
 					</span>
@@ -290,7 +290,7 @@ export function ReadingDocument({
 									type="button"
 									data-testid="reading-sentence-reader"
 									onClick={() => setReaderOpen(true)}
-									className="flex items-center gap-1 rounded-full border border-border/80 px-2 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+									className="flex items-center gap-1 rounded-md border border-border/70 px-2 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 								>
 									<BookOpenTextIcon className="size-3" aria-hidden /> Read by sentence
 								</button>
@@ -301,7 +301,7 @@ export function ReadingDocument({
 									data-testid="reading-discuss"
 									aria-expanded={discussOpen}
 									onClick={() => (tray ? showDiscuss(true) : setDiscussOpen((v) => !v))}
-									className={`flex items-center gap-1 rounded-full border px-2 py-0.5 transition-colors hover:bg-accent hover:text-foreground ${
+									className={`flex items-center gap-1 rounded-md border px-2 py-0.5 transition-colors hover:bg-accent hover:text-foreground ${
 										!tray && discussOpen
 											? "border-primary/50 bg-accent text-foreground"
 											: "border-border/80 text-muted-foreground"
@@ -317,7 +317,7 @@ export function ReadingDocument({
 									data-testid="reading-close"
 									aria-label="Close reading"
 									onClick={handleClose}
-									className="flex items-center gap-1 rounded-full border border-border/80 px-2 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+									className="flex items-center gap-1 rounded-md border border-border/70 px-2 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 								>
 									<XIcon className="size-3" aria-hidden /> Close
 								</button>
@@ -385,7 +385,7 @@ export function ReadingDocument({
 					)}
 					{r.furtherReading && r.furtherReading.length > 0 && (
 						<section data-testid="reading-further" className="flex flex-col gap-2">
-							<h2 className="font-ui text-xs uppercase tracking-widest text-muted-foreground">Further reading</h2>
+							<h2 className="font-ui text-xs font-medium text-muted-foreground">Further reading</h2>
 							<ul className="flex flex-col gap-2">
 								{r.furtherReading.map((f) => (
 									<li key={f.url} className="text-sm">
@@ -393,7 +393,7 @@ export function ReadingDocument({
 											{f.title}
 											<ExternalLinkIcon className="size-3 text-muted-foreground" aria-hidden />
 										</a>
-										{f.level && <span className="ml-1.5 font-ui text-[0.7rem] uppercase text-muted-foreground">{f.level}</span>}
+										{f.level && <span className="ml-1.5 font-ui text-xs text-muted-foreground">{f.level}</span>}
 										<div className="text-muted-foreground">{f.why}</div>
 									</li>
 								))}
@@ -402,7 +402,7 @@ export function ReadingDocument({
 					)}
 					{r.sources && r.sources.length > 0 && (
 						<section data-testid="reading-sources" className="flex flex-col gap-1.5">
-							<h2 className="font-ui text-xs uppercase tracking-widest text-muted-foreground">Sources</h2>
+							<h2 className="font-ui text-xs font-medium text-muted-foreground">Sources</h2>
 							<ol className="list-decimal pl-5 text-sm">
 								{r.sources.map((s) => (
 									<li key={s.url}>
@@ -427,7 +427,7 @@ export function ReadingDocument({
 						disabled={busy !== null}
 						onClick={() => void practice()}
 						title={`Practice the ${r.practice.length} proposition${r.practice.length === 1 ? "" : "s"} this reading covers`}
-						className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 font-medium text-primary-foreground transition-colors hover:bg-primary/80 disabled:opacity-60"
+						className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground transition-colors hover:bg-primary/80 disabled:opacity-60"
 					>
 						<DumbbellIcon className="size-3.5" /> Practice this
 					</button>
@@ -438,7 +438,7 @@ export function ReadingDocument({
 						onClick={() =>
 							downloadFile(`${slugFilename(r.title)}.md`, [readingMarkdown(r), discussionMarkdown(discussion)].filter(Boolean).join("\n"), "text/markdown")
 						}
-						className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
 						<DownloadIcon className="size-3.5" /> Download
 					</button>
@@ -450,7 +450,7 @@ export function ReadingDocument({
 							data-testid="reading-rerun"
 							disabled={busy !== null}
 							onClick={() => void rerun()}
-							className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60"
+							className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60"
 						>
 							<RotateCcwIcon className="size-3.5" /> {r.kind === "recap" ? "Update" : "Re-run"}
 						</button>
@@ -461,7 +461,7 @@ export function ReadingDocument({
 					{confirmDelete ? (
 						<>
 							<span className="text-muted-foreground">Delete permanently?</span>
-							<button type="button" onClick={() => setConfirmDelete(false)} className="rounded-full px-2 py-1 hover:bg-accent">
+							<button type="button" onClick={() => setConfirmDelete(false)} className="rounded-md px-2 py-1 hover:bg-accent">
 								Cancel
 							</button>
 							<button
@@ -469,7 +469,7 @@ export function ReadingDocument({
 								data-testid="reading-delete-confirm"
 								disabled={busy !== null}
 								onClick={() => void remove()}
-								className="rounded-full border border-destructive/50 bg-destructive/10 px-2.5 py-1 text-destructive hover:bg-destructive/20"
+								className="rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-1 text-destructive hover:bg-destructive/20"
 							>
 								Delete
 							</button>
@@ -480,7 +480,7 @@ export function ReadingDocument({
 							aria-label="Delete reading"
 							data-testid="reading-delete"
 							onClick={() => setConfirmDelete(true)}
-							className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+							className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
 						>
 							<Trash2Icon className="size-3.5" />
 						</button>
@@ -512,7 +512,7 @@ export function ReadingDocument({
 								>
 									<ArrowLeftIcon className="size-3.5" /> Reading
 								</button>
-								<span className="flex items-center gap-1.5 uppercase tracking-widest text-muted-foreground">
+								<span className="flex items-center gap-1.5 font-medium text-muted-foreground">
 									<MessagesSquareIcon className="size-3.5" /> Discuss
 								</span>
 							</div>
@@ -529,7 +529,7 @@ export function ReadingDocument({
 						aria-label="Discuss"
 						className="mt-10 flex flex-col gap-3 self-start border-t border-border/60 pt-6 lg:sticky lg:top-0 lg:mt-0 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0"
 					>
-						<h2 className="flex items-center gap-1.5 font-ui text-xs uppercase tracking-widest text-muted-foreground">
+						<h2 className="flex items-center gap-1.5 font-ui text-xs font-medium text-muted-foreground">
 							<MessagesSquareIcon className="size-3.5" /> Discuss
 						</h2>
 						<DiscussPanel renderedBlocks={renderedBlocks} />
@@ -614,7 +614,7 @@ function NodeChip({ nodeId, title, status, chatId }: { nodeId: string; title: st
 			data-testid="reading-node-chip"
 			data-status={status ?? "gone"}
 			title={error ?? undefined}
-			className="inline-flex items-center gap-1.5 rounded-full border border-border/80 py-0.5 pl-2.5 pr-1 font-ui text-xs"
+			className="inline-flex items-center gap-1.5 rounded-md border border-border/70 bg-card py-0.5 pl-2.5 pr-1 font-ui text-xs"
 		>
 			<span className="text-foreground">{title}</span>
 			{status && <span className={STATUS_CLASS[status]}>· {STATUS_LABEL[status]}</span>}
@@ -624,7 +624,7 @@ function NodeChip({ nodeId, title, status, chatId }: { nodeId: string; title: st
 					data-testid="reading-node-deeper"
 					disabled={busy}
 					onClick={() => void readDeeper()}
-					className={`flex items-center gap-1 rounded-full px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60 ${error ? "text-destructive" : "text-muted-foreground"}`}
+					className={`flex items-center gap-1 rounded-sm px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60 ${error ? "text-destructive" : "text-muted-foreground"}`}
 				>
 					{busy ? <BrailleSpinner label="Starting" /> : <BookOpenIcon className="size-3" aria-hidden />}
 					Read deeper

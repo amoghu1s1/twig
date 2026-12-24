@@ -63,8 +63,8 @@ export function ProblemCard({ part }: ArtifactPartProps) {
 	return (
 		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={statement}>
 		<div data-testid="problem-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
-			<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>
-			<div className="lh-prose text-[15px]">
+			<div className="mb-1 text-xs font-medium text-muted-foreground">Problem</div>
+			<div className="lh-prose text-base">
 				<ToolContentResponse>{statement}</ToolContentResponse>
 			</div>
 		</div>
@@ -81,8 +81,8 @@ export function PracticeCheckCard({ part }: ArtifactPartProps) {
 		return (
 			<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={fallback}>
 			<div data-testid="practice-check-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
-				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Quick check</div>
-				<div className="lh-prose text-[15px]">
+				<div className="mb-1 text-xs font-medium text-muted-foreground">Quick check</div>
+				<div className="lh-prose text-base">
 					<ToolContentResponse>{fallback}</ToolContentResponse>
 				</div>
 			</div>
@@ -92,10 +92,10 @@ export function PracticeCheckCard({ part }: ArtifactPartProps) {
 	return (
 		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={parsed.statement}>
 		<div data-testid="practice-check-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
-			<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+			<div className="mb-1 text-xs font-medium text-muted-foreground">
 				Quick check{parsed.multiSelect ? " · Multi-select" : ""}
 			</div>
-			<div className="lh-prose text-[15px]">
+			<div className="lh-prose text-base">
 				<ToolContentResponse>{parsed.statement}</ToolContentResponse>
 			</div>
 			{parsed.svg && <InlineSvgFigure source={parsed.svg} className="my-2" />}
@@ -120,8 +120,8 @@ export function PracticeMatchCard({ part }: ArtifactPartProps) {
 		return (
 			<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={fallback}>
 			<div data-testid="practice-match-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
-				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Classify &amp; Match</div>
-				<div className="lh-prose text-[15px]">
+				<div className="mb-1 text-xs font-medium text-muted-foreground">Classify &amp; Match</div>
+				<div className="lh-prose text-base">
 					<ToolContentResponse>{fallback}</ToolContentResponse>
 				</div>
 			</div>
@@ -131,13 +131,13 @@ export function PracticeMatchCard({ part }: ArtifactPartProps) {
 	return (
 		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={parsed.statement}>
 		<div data-testid="practice-match-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
-			<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Classify &amp; Match</div>
-			<div className="lh-prose text-[15px]">
+			<div className="mb-1 text-xs font-medium text-muted-foreground">Classify &amp; Match</div>
+			<div className="lh-prose text-base">
 				<ToolContentResponse>{parsed.statement}</ToolContentResponse>
 			</div>
 			<div className="mt-2.5 flex flex-wrap gap-1.5">
 				{parsed.categories.map((cat) => (
-					<span key={cat.id} className="rounded-full border border-border/70 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+					<span key={cat.id} className="rounded-sm border border-border/70 bg-card px-2 py-0.5 text-xs font-medium text-muted-foreground">
 						{cat.label}
 					</span>
 				))}
@@ -163,10 +163,10 @@ export function PracticeCodeCard({ part }: ArtifactPartProps) {
 	return (
 		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={statement}>
 		<div data-testid="practice-code-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
-			<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+			<div className="mb-1 text-xs font-medium text-muted-foreground">
 				Code · {CODE_LANGUAGE_LABELS[language]}
 			</div>
-			<div className="lh-prose text-[15px]">
+			<div className="lh-prose text-base">
 				<ToolContentResponse>{statement}</ToolContentResponse>
 			</div>
 			{starterCode.trim().length > 0 && (
@@ -220,7 +220,7 @@ export function ConcludeCard({ part }: ArtifactPartProps) {
 	return (
 		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={verdict || reveal || "Concluded"}>
 		<div data-testid="conclude-card" className="lh-card-enter relative my-1 rounded-xl border bg-card p-4">
-			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+			<div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
 				Concluded
 				{(OUTCOME_LABEL[outcome] ?? "") !== "" && (
 					<StatusBadge text={OUTCOME_LABEL[outcome] ?? ""} color={OUTCOME_COLOR[outcome]} />
@@ -235,8 +235,8 @@ export function ConcludeCard({ part }: ArtifactPartProps) {
 				<>
 					<div className="my-3 border-t" />
 					<div>
-						<div className="mb-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Model solution</div>
-						<div className="lh-prose text-[15px]">
+						<div className="mb-0.5 text-xs font-medium text-muted-foreground">Model solution</div>
+						<div className="lh-prose text-base">
 							<ToolContentResponse>{reveal}</ToolContentResponse>
 						</div>
 					</div>
@@ -314,7 +314,7 @@ function MetadataPopover({
 					});
 				}}
 				aria-expanded={open}
-				className="flex items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+				className="flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
 			>
 				Metadata
 			</button>
@@ -330,7 +330,7 @@ function MetadataPopover({
 							left: anchor.left,
 							zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order,
 						}}
-						className="w-80 max-w-[calc(100vw-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
+						className="lh-surface-pop w-80 max-w-[calc(100vw-1rem)] rounded-xl border bg-card p-4 text-left"
 					>
 						<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
 							<dt className="text-muted-foreground">Mode</dt>
@@ -380,7 +380,7 @@ export function ThinkingCard({ data }: { data: PracticeThinkingData }) {
 		return (
 			<div
 				data-testid="thinking-card"
-				className="my-1 flex items-center gap-2 border-l-[calc(3ch-14px)] border-muted-foreground/30 bg-card px-[14px] py-1.5 font-ui text-xs uppercase tracking-wide text-muted-foreground"
+				className="my-1 flex items-center gap-2 border-l-[calc(3ch-14px)] border-muted-foreground/30 bg-card px-[14px] py-1.5 font-ui text-xs font-medium text-muted-foreground"
 			>
 				<span>{actionLabel}</span>
 			</div>
@@ -403,7 +403,7 @@ export function PracticeStructuredSubmitCard({ data }: { data: PracticeStructure
 			data-testid="practice-structured-submit-card"
 			className="my-2 w-full border-l-[calc(3ch-14px)] border-muted-foreground/30 bg-card py-2 pl-[14px] pr-4 text-xs"
 		>
-			<div className="mb-1 flex items-center gap-2 font-ui font-medium uppercase tracking-wide text-muted-foreground">
+			<div className="mb-1 flex items-center gap-2 font-ui font-medium text-muted-foreground">
 				<span>Your answer</span>
 				<StatusBadge
 					text={data.passed ? "Passed" : "Missed"}

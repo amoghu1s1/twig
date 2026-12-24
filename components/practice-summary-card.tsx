@@ -22,7 +22,7 @@ function SummaryItemList({ items, spaced = false }: { items: readonly PracticeSu
 					<ToolContentResponse className="inline size-auto font-medium text-foreground [&_p]:inline [&_p]:m-0 [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.625]">
 						{item.area}
 					</ToolContentResponse>
-					<span className="text-muted-foreground"> — </span>
+					<span className="text-muted-foreground">: </span>
 					<ToolContentResponse className="inline size-auto text-muted-foreground [&_p]:inline [&_p]:m-0 [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.625]">
 						{item.note}
 					</ToolContentResponse>
@@ -86,17 +86,17 @@ export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={data.summary}>
 		<div data-testid="practice-summary-card" className="lh-card-enter my-2 space-y-3 rounded-xl border bg-card p-4 text-sm">
 			<div className="flex items-center justify-between gap-2">
-				<span className="font-ui text-xs font-medium uppercase tracking-wide text-muted-foreground">
+				<span className="font-ui text-xs font-medium text-muted-foreground">
 					Session recap
 				</span>
 			</div>
-			<div className="lh-prose text-[15px]">
+			<div className="lh-prose text-base">
 				<ToolContentResponse>{data.summary}</ToolContentResponse>
 			</div>
 
 			{data.solid.length > 0 && (
 				<div className="space-y-1.5 border-t border-border/60 pt-2.5">
-					<div className="flex items-center gap-1.5 font-ui text-xs font-medium uppercase tracking-wide text-success">
+					<div className="flex items-center gap-1.5 font-ui text-xs font-medium text-success">
 						<CheckCircle2Icon className="size-3.5" aria-hidden />
 						Solid
 					</div>
@@ -107,7 +107,7 @@ export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 			{data.needsPractice.length > 0 && (
 				<div className="space-y-2 border-t border-border/60 pt-2.5">
 					<div className="flex items-center justify-between gap-2">
-						<span className="flex items-center gap-1.5 font-ui text-xs font-medium uppercase tracking-wide text-warning">
+						<span className="flex items-center gap-1.5 font-ui text-xs font-medium text-warning">
 							<RepeatIcon className="size-3.5" aria-hidden />
 							Needs more practice
 						</span>
@@ -127,9 +127,9 @@ export function PracticeSummaryCard({ part }: ArtifactPartProps) {
 			)}
 
 			{data.remedialTeach.length > 0 && (
-				<div className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 p-3">
+				<div className="space-y-2 rounded-lg border border-border/80 bg-background/60 p-3">
 					<div className="flex items-center justify-between gap-2">
-						<span className="flex items-center gap-1.5 font-ui text-xs font-medium uppercase tracking-wide text-foreground">
+						<span className="flex items-center gap-1.5 font-ui text-xs font-medium text-foreground">
 							<AlertTriangleIcon className="size-3.5 text-warning" aria-hidden />
 							Recommended remedial Teach
 						</span>

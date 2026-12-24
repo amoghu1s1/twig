@@ -637,7 +637,7 @@ describe("plugin frontend surface and native importer", () => {
 			await click(refresh);
 			assert.equal(refresh.getAttribute("aria-busy"), "true");
 			assert.equal(refresh.disabled, true);
-			assert.ok(refresh.querySelector("svg.animate-spin"));
+			assert.ok(refresh.querySelector('[aria-label="Refreshing plugins"]'));
 			await click(refresh); assert.equal(refreshPosts, 1, "pending refresh cannot duplicate POSTs");
 			await act(async () => { pendingRefresh!.resolve(Response.json({ error: "Synthetic refresh failure" }, { status: 500 })); await tick(); });
 			assert.equal(refresh.disabled, false);

@@ -324,7 +324,7 @@ export function MistakesPage() {
 							<div
 								role="group"
 								aria-label="Group mistakes by"
-								className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5"
+								className="flex h-8 items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5"
 								data-testid="mistakes-groupby"
 							>
 								{GROUPS.map((g) => (
@@ -334,7 +334,7 @@ export function MistakesPage() {
 										aria-pressed={by === g.by}
 										onClick={() => setBy(g.by)}
 										className={cn(
-											"rounded-sm px-2 py-1 font-ui text-[11px] uppercase tracking-wider transition-colors",
+											"flex h-full items-center rounded-sm px-2 font-ui text-xs font-medium transition-colors",
 											by === g.by ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
 										)}
 									>
@@ -346,7 +346,7 @@ export function MistakesPage() {
 								aria-label="Filter by session"
 								value={chatId}
 								onChange={(e) => setChatId(e.target.value)}
-								className="h-8 max-w-44 rounded-md border bg-background px-2 font-ui text-xs"
+								className="h-8 max-w-44 rounded-md border bg-background px-2 py-1 font-ui text-xs leading-normal"
 							>
 								<option value="">All sessions</option>
 								{sessions.map(([id, title]) => (
@@ -366,7 +366,7 @@ export function MistakesPage() {
 						</div>
 						{summary.byType.length > 0 && (
 							<div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2">
-								<span className="mr-1 font-ui text-[11px] uppercase tracking-wider text-muted-foreground">Error type</span>
+								<span className="mr-1 font-ui text-xs font-medium text-muted-foreground">Error type</span>
 								{summary.byType.map(({ type, count }) => (
 									<button
 										key={type}
@@ -374,7 +374,7 @@ export function MistakesPage() {
 										aria-pressed={errorType === type}
 										onClick={() => setErrorType((cur) => (cur === type ? "" : type))}
 										className={cn(
-											"rounded-full border px-2.5 py-0.5 font-ui text-[11px] transition-colors hover:bg-accent",
+											"rounded-md border px-2.5 py-0.5 font-ui text-xs transition-colors hover:bg-accent",
 											errorType === type ? "border-ring bg-accent text-foreground" : "border-border/70 text-muted-foreground",
 										)}
 									>
@@ -432,7 +432,7 @@ export function MistakesPage() {
 									const collapsed = closedGroups.has(g.key);
 									return (
 										<section key={g.key} data-testid="mistakes-group" className="flex flex-col gap-2">
-											<div className="sticky top-0 z-10 -mx-1 flex items-center gap-2 bg-background/95 px-1 py-2 backdrop-blur">
+											<div className="sticky top-0 z-10 -mx-1 flex items-center gap-2 bg-background px-1 py-2">
 												<button
 													type="button"
 													aria-expanded={!collapsed}
@@ -441,8 +441,8 @@ export function MistakesPage() {
 												>
 													{collapsed ? <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" /> : <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />}
 													<span className="font-sans text-base font-semibold tracking-tight text-foreground">{g.label}</span>
-													<span className="rounded-full border border-border/60 px-2 py-0.5 font-ui text-[10px] tabular-nums text-muted-foreground">{g.records.length}</span>
-													{g.pattern && <span className="ml-1 hidden min-w-0 truncate font-ui text-[11px] text-muted-foreground/80 sm:block" data-testid="mistakes-pattern">{g.pattern}</span>}
+													<span className="rounded-sm border border-border/60 bg-card px-1.5 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">{g.records.length}</span>
+													{g.pattern && <span className="ml-1 hidden min-w-0 truncate font-ui text-xs text-muted-foreground/80 sm:block" data-testid="mistakes-pattern">{g.pattern}</span>}
 												</button>
 											</div>
 											{!collapsed && (
@@ -485,7 +485,7 @@ function StatTile({
 				active && "border-ring bg-accent",
 			)}
 		>
-			<span className={cn("font-ui text-[10px] uppercase tracking-wider", active ? "text-foreground" : "text-muted-foreground")}>{label}</span>
+			<span className={cn("font-ui text-xs font-medium", active ? "text-foreground" : "text-muted-foreground")}>{label}</span>
 			<span className="font-ui text-xl font-bold leading-none tabular-nums tracking-tight text-foreground">{value}</span>
 		</button>
 	);
@@ -547,15 +547,15 @@ export function MistakeCard({
 				<div className="min-w-0 flex-1">
 					<div ref={previewRef} className={cn("relative", !open && "max-h-28 overflow-hidden [&_pre]:hidden [&_[data-testid=md-code]]:hidden")}>
 						<ToolContentResponse className="text-(length:--lh-prose-size)">{r.question}</ToolContentResponse>
-						{!open && overflows && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-card to-transparent" />}
+						{!open && overflows && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-card/90" />}
 					</div>
-					<div className="mt-2.5 flex flex-wrap items-center gap-1.5 font-ui text-[11px]">
-						<span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 px-2 py-0.5 text-muted-foreground">
+					<div className="mt-2.5 flex flex-wrap items-center gap-1.5 font-ui text-xs">
+						<span className="inline-flex items-center gap-1.5 rounded-sm border border-border/70 bg-card px-2 py-0.5 text-muted-foreground">
 							<span className={cn("size-1.5 rounded-full", KIND_DOT[r.kind])} aria-hidden />
 							{KIND_LABEL[r.kind]}
 						</span>
 						{a ? (
-							<span className="rounded-full border border-border/60 bg-accent/60 px-2 py-0.5 text-foreground">{ERROR_TYPE_LABELS[a.errorType]}</span>
+							<span className="rounded-sm border border-border/70 bg-card px-2 py-0.5 text-foreground">{ERROR_TYPE_LABELS[a.errorType]}</span>
 						) : r.status === "pending" ? (
 							<span className="text-muted-foreground">Analyzing…</span>
 						) : (
@@ -579,7 +579,7 @@ export function MistakeCard({
 								<AnalysisBlock label="What’s correct" text={a.correct} />
 							</div>
 							<div className="rounded-lg border-l-2 border-l-primary/60 bg-muted/40 px-3 py-2">
-								<div className="font-ui text-[11px] uppercase tracking-wider text-muted-foreground">Remember this</div>
+								<div className="font-ui text-xs font-medium text-muted-foreground">Remember this</div>
 								<ToolContentResponse className="mt-1 text-sm">{presentMistakeAnalysis(a.rule)}</ToolContentResponse>
 							</div>
 						</>
@@ -588,7 +588,7 @@ export function MistakeCard({
 					) : null}
 					{r.thinking && <AnalysisBlock label="Your reasoning" text={r.thinking} />}
 					{r.status === "failed" && r.error && <p className="text-xs text-muted-foreground" data-testid="mistake-error">{r.error}</p>}
-					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2.5 font-ui text-[11px] text-muted-foreground">
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2.5 font-ui text-xs text-muted-foreground">
 						<Link href={`/chat/${r.chatId}`} className="inline-flex items-center gap-1 hover:text-foreground" data-testid="mistake-session-link">
 							<BookOpenIcon className="size-3.5" />
 							{r.sessionTitle || "Untitled session"}
@@ -620,7 +620,7 @@ export function MistakeCard({
 function AnswerPanel({ label, text }: { label: string; text: string }) {
 	return (
 		<div className="min-w-0 rounded-lg border border-border/60 bg-background/50 px-3 py-2">
-			<div className="font-ui text-[11px] uppercase tracking-wider text-muted-foreground">{label}</div>
+			<div className="font-ui text-xs font-medium text-muted-foreground">{label}</div>
 			<ToolContentResponse className="mt-1 text-sm">{text}</ToolContentResponse>
 		</div>
 	);
@@ -629,7 +629,7 @@ function AnswerPanel({ label, text }: { label: string; text: string }) {
 function AnalysisBlock({ label, text }: { label: string; text: string }) {
 	return (
 		<div className="min-w-0">
-			<div className="mb-1 font-ui text-[11px] uppercase tracking-wider text-muted-foreground">{label}</div>
+			<div className="mb-1 font-ui text-xs font-medium text-muted-foreground">{label}</div>
 			<ToolContentResponse className="text-sm">{presentMistakeAnalysis(text)}</ToolContentResponse>
 		</div>
 	);
