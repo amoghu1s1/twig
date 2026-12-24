@@ -33,7 +33,7 @@ import {
 	SquareIcon,
 	Trash2Icon,
 	XIcon,
-} from "lucide-react";
+} from "@/components/icons";
 import {
 	discussionMarkdown,
 	kbdEventForAction,

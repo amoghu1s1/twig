@@ -1,6 +1,6 @@
 "use client";
 
-import { DownloadIcon, MaximizeIcon } from "lucide-react";
+import { DownloadIcon, MaximizeIcon } from "@/components/icons";
 import { useSessionMermaid } from "@/components/session-mermaid";
 import { downloadFile } from "@/components/artifacts/download";
 import { ToolCallCard } from "@/components/artifacts/tool-call-card";

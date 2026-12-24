@@ -5,7 +5,7 @@ import { useRef } from "react";
 import { usePathname } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary } from "./plugin-surfaces";
 import { PluginMountPoint, usePlugins } from "@/components/plugins";
-import { SettingsIcon } from "lucide-react";
+import { SettingsIcon } from "@/components/icons";
 import { TopBar } from "@/components/top-bar";
 import { PluginTopBarActions } from "@/components/plugin-chrome";
 import { usePluginShortcutPage } from "@/components/plugin-shortcuts";

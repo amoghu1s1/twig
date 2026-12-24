@@ -29,7 +29,7 @@ import {
 	TriangleRightIcon,
 	Undo2Icon,
 	XIcon,
-} from "lucide-react";
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
 import {
 	addItem,

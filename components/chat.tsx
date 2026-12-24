@@ -78,7 +78,7 @@ import { useSideThread, type SideThreadOpenArgs } from "@/components/use-side-th
 import { latestTree, planExists } from "@/components/plan-tree";
 import { SessionMermaidContext, type SessionImage } from "@/components/session-mermaid";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { MessageCircleQuestionIcon } from "lucide-react";
+import { MessageCircleQuestionIcon } from "@/components/icons";
 import { useRouter } from "next/navigation";
 import { SessionFind, sessionFindHasForegroundLayer } from "@/components/session-find";
 import type { CollapsedSearchSource } from "@/components/session-find-dom";

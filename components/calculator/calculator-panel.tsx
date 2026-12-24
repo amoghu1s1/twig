@@ -11,7 +11,7 @@
  * last answer are remembered per browser (state.ts). The math is engine.ts.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckIcon, CopyIcon, XIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, XIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { calculate, type AngleMode } from "./engine";
 import { clampPosition, HISTORY_LIMIT, loadCalculatorState, saveCalculatorState, type CalcHistoryEntry } from "./state";

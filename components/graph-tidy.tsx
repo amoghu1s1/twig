@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { WandSparklesIcon, XIcon } from "lucide-react";
+import { WandSparklesIcon, XIcon } from "@/components/icons";
 import type { GraphNode, TidyProposal } from "@/src/core";
 
 interface TidyStatusBody {

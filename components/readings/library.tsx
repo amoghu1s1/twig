@@ -12,7 +12,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpenIcon, LibraryIcon, MapIcon, NotebookTextIcon, SearchIcon } from "lucide-react";
+import { BookOpenIcon, LibraryIcon, MapIcon, NotebookTextIcon, SearchIcon } from "@/components/icons";
 import type { ReadingKind } from "@/src/core";
 import { TopBar } from "@/components/top-bar";
 import { BrailleSpinner } from "@/components/braille-spinner";

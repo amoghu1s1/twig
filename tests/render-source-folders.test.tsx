@@ -30,7 +30,7 @@ const render = (props: Partial<typeof base> = {}) => renderToStaticMarkup(<Chain
 it("source inventory includes unextracted chats and zero-graph imported books; only real folders use folder icons", () => {
 	const html = render({ expandedClusters: new Set(["f1", "f2"]) });
 	assert.match(html, /Not yet extracted/); assert.match(html, /Named book/); assert.doesNotMatch(html, /original.pdf/);
-	assert.match(html, /lucide-book/); assert.match(html, /lucide-folder/);
+	assert.match(html, /data-icon="book"/); assert.match(html, /data-icon="folder"/);
 	assert.match(html, /data-testid="add-source-folder"/); assert.match(html, /data-testid="source-root-drop"/);
 	assert.doesNotMatch(html, /Top level/);
 	assert.match(html, /data-testid="folder-thread-f1"[^>]*style="left:37px"/);
@@ -46,7 +46,7 @@ it("nested folders aggregate unique graph member counts, keep three-column sorti
 	const html = render({ nodes, expandedClusters: new Set(["f1", "f2", "notes"]), selectedSources: new Set(["notes"]), selectedFolders: new Set(["f1", "f2"]) });
 	assert.match(html, /data-testid="folder-checkbox-f1"[^>]*checked/); assert.match(html, /data-testid="folder-checkbox-f2"[^>]*checked/);
 	assert.match(html, /data-testid="sort-name"/); assert.match(html, /data-testid="sort-props"/); assert.match(html, /data-testid="sort-created"/);
-	assert.match(html, /lucide-book-open/); assert.match(html, /draggable="true"/);
+	assert.match(html, /data-icon="book-open"/); assert.match(html, /draggable="true"/);
 });
 it("collapsed folders have no dangling rail, while expanded folders reuse the source/chain bracket grammar", () => {
 	assert.doesNotMatch(render(), /data-testid="folder-thread-/);
@@ -147,7 +147,7 @@ it("empty names and book icons use stronger matching dimming in both trees and e
 		const emptyIcon = empty.querySelector('[data-source-icon]')!;
 		assert.equal(emptyIcon.classList.contains("text-muted-foreground/60"), true);
 		assert.equal(emptyIcon.getAttribute("aria-expanded"), String(open));
-		assert.equal(emptyIcon.querySelector("svg")!.classList.contains("lucide-book-open"), open);
+		assert.equal(emptyIcon.querySelector("svg")!.getAttribute("data-icon") === "book-open", open);
 		assert.equal(populated.querySelector('[data-source-icon]')!.classList.contains("text-muted-foreground/60"), false);
 		assert.doesNotMatch(populated.querySelector('[title="Rename"]')!.className, /text-muted-foreground/);
 		assert.doesNotMatch(empty.className, /opacity-|text-muted-foreground/);

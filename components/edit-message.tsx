@@ -1,6 +1,6 @@
 "use client";
 
-import { PencilIcon } from "lucide-react";
+import { PencilIcon } from "@/components/icons";
 
 /**
  * The edit control on the learner's LAST message (issue #321): a pencil in

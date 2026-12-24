@@ -1,6 +1,6 @@
 "use client";
 
-import { RefreshCw, Settings } from "lucide-react";
+import { RefreshCw, Settings } from "@/components/icons";
 import { PRIVILEGED_PLUGIN_CAPABILITIES, type PluginCapability } from "@/src/core";
 import { usePlugins } from "@/components/plugins";
 import type { FrontendPlugin } from "@/components/plugin-manager";

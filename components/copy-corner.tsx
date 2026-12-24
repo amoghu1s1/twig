@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 

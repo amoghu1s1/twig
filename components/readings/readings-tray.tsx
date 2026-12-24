@@ -15,7 +15,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowLeftIcon, BookOpenIcon, LibraryIcon, MapIcon, NotebookTextIcon, ScrollTextIcon, SparklesIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, BookOpenIcon, LibraryIcon, MapIcon, NotebookTextIcon, ScrollTextIcon, SparklesIcon, XIcon } from "@/components/icons";
 import Link from "next/link";
 import type { PlanTree, ReadingKind, ReadingRequest, ReadingSummary } from "@/src/core";
 import { kbdEventForAction, READING_KIND_LABEL } from "@/src/core";

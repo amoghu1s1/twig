@@ -20,7 +20,7 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Block, type BlockProps } from "streamdown";
-import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CornerDownLeftIcon, HighlighterIcon, MessageCircleQuestionIcon, MessageCircleReplyIcon, NotebookPenIcon, QuoteIcon, RotateCcwIcon, SquareIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CornerDownLeftIcon, HighlighterIcon, MessageCircleQuestionIcon, MessageCircleReplyIcon, NotebookPenIcon, QuoteIcon, RotateCcwIcon, SquareIcon, Trash2Icon, XIcon } from "@/components/icons";
 import { HIGHLIGHT_COLORS, type CreateHighlightInput, type HighlightColor, type SideChatAnchor, type SideChatMessage } from "@/src/core";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { Shimmer } from "@/components/ai-elements/shimmer";

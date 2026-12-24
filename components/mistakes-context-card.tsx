@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon } from "@/components/icons";
 import type { MistakeSeedItem } from "@/src/core";
 import { cn } from "@/lib/utils";
 

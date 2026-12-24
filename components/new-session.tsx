@@ -29,7 +29,7 @@ import {
 	type GraphSnapshot,
 	type PracticeSessionMeta,
 } from "@/src/core";
-import { MapIcon, NotebookTextIcon } from "lucide-react";
+import { MapIcon, NotebookTextIcon } from "@/components/icons";
 import { requestReading, useReadingMode } from "@/components/readings/api";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { SessionStarter } from "@/components/start-session";

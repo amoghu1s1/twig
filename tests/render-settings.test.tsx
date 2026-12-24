@@ -75,7 +75,7 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 			const icons = button.querySelectorAll("svg");
 			assert.equal(icons.length, 1);
 			const icon = icons[0]!;
-			assert.ok(icon.classList.contains(`lucide-${iconName}`), `${id}: agreed icon`);
+			assert.equal(icon.getAttribute("data-icon"), iconName, `${id}: agreed icon`);
 			assert.ok(icon.classList.contains("size-3.5"));
 			assert.ok(icon.classList.contains("shrink-0"));
 			assert.equal(icon.getAttribute("aria-hidden"), "true");
@@ -361,7 +361,7 @@ describe("AppearanceSection (thin SSR)", () => {
 		assert.ok(tagOf(html, "mode-card-light").includes('aria-pressed="true"'));
 		assert.ok(tagOf(html, "mode-card-dark").includes('aria-pressed="false"'));
 		assert.ok(tagOf(html, "mode-card-system").includes('aria-pressed="false"'));
-		assert.equal((html.match(/lucide-check/g) ?? []).length, 2, "one check on the selected mode card + one on the selected theme card");
+		assert.equal((html.match(/data-icon="check"/g) ?? []).length, 2, "one check on the selected mode card + one on the selected theme card");
 		assert.ok(html.includes('data-testid="row-mode"'), "the mode row exists — mode and theme are separate fields");
 	});
 
@@ -395,7 +395,7 @@ describe("AppearanceSection (thin SSR)", () => {
 		for (const t of BUILTIN_THEMES.filter((t) => t.id !== "catppuccin-latte")) {
 			assert.ok(tagOf(html, `theme-card-${t.id}`).includes('aria-pressed="false"'), t.id);
 		}
-		assert.equal((html.match(/lucide-check/g) ?? []).length, 2, "one check on the selected mode card + one on the selected theme card");
+		assert.equal((html.match(/data-icon="check"/g) ?? []).length, 2, "one check on the selected mode card + one on the selected theme card");
 		assert.match(html, /Catppuccin Latte · light · sets every color below/);
 		assert.ok(html.includes('data-testid="theme-import"'));
 		assert.ok(html.includes('data-testid="theme-export"'));

@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckIcon, CopyIcon, DownloadIcon, EyeIcon, NotebookPenIcon, PanelRightCloseIcon, PencilIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, DownloadIcon, EyeIcon, NotebookPenIcon, PanelRightCloseIcon, PencilIcon } from "@/components/icons";
 import { AssistantTextResponse } from "@/components/ai-elements/message";
 import { downloadFile, slugFilename } from "@/components/artifacts/download";
 import { Button } from "@/components/ui/button";

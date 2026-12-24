@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangleIcon, BookOpenIcon, CheckCircle2Icon, RepeatIcon } from "lucide-react";
+import { AlertTriangleIcon, BookOpenIcon, CheckCircle2Icon, RepeatIcon } from "@/components/icons";
 import {
 	buildPracticeSeededRequest,
 	parsePracticeSummaryInput,

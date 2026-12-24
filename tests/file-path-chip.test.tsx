@@ -22,7 +22,7 @@ describe("FilePathChip", () => {
 		assert.equal(chip.getAttribute("role"), "img");
 		assert.equal(chip.getAttribute("aria-label"), path);
 		assert.equal(chip.querySelector("svg")!.getAttribute("aria-hidden"), "true");
-		assert.ok(chip.querySelector(".lucide-file-text"));
+		assert.ok(chip.querySelector('[data-icon="file-text"]'));
 		assert.equal(document.querySelector("a, button, input, [tabindex]"), null);
 		assert.equal(chip.getAttributeNames().some((name) => name.toLowerCase() === "contenteditable"), false);
 		assert.ok(chip.classList.contains("inline-flex"));
@@ -41,26 +41,26 @@ describe("FilePathChip", () => {
 
 	it("chooses type icons without accessing files or changing their names", () => {
 		for (const [filename, icon] of [
-			["figure.PNG", "file-image"], ["lecture.mp3", "file-headphone"], ["clip.mp4", "file-play"],
+			["figure.PNG", "file-image"], ["lecture.mp3", "file-audio"], ["clip.mp4", "file-video"],
 			["course.zip", "file-archive"], ["data.csv", "file-spreadsheet"], ["example.ts", "file-code"],
 			["notes.md", "file-text"], ["unknown.xyz", "file"],
 		]) {
 			const document = documentFor(<FilePathChip path={`/not/real/${filename}`} />);
 			assert.equal(document.body.textContent, filename);
-			assert.ok(document.querySelector(`.lucide-${icon}`));
+			assert.ok(document.querySelector(`[data-icon="${icon}"]`));
 		}
 	});
 
 	it("uses Folder for explicit directory syntax, including dotted folders and roots, without probing or guessing", () => {
 		for (const path of ["/course/", "/course/folder.pdf/", "/", "~/", "C:\\", "C:\\course\\", "\\\\server\\share\\", "/POSIX-name\\/"]) {
 			const document = documentFor(<FilePathChip path={path} />);
-			assert.ok(document.querySelector(".lucide-folder"), path);
+			assert.ok(document.querySelector('[data-icon="folder"]'), path);
 			assert.equal(document.body.firstElementChild!.getAttribute("title"), path);
 		}
 		for (const path of ["/course/README", "/historical/unmarked-folder", "/POSIX-name\\"]) {
 			const document = documentFor(<FilePathChip path={path} />);
-			assert.equal(document.querySelector(".lucide-folder"), null, path);
-			assert.ok(document.querySelector(".lucide-file"), path);
+			assert.equal(document.querySelector('[data-icon="folder"]'), null, path);
+			assert.ok(document.querySelector('[data-icon="file"]'), path);
 		}
 	});
 
@@ -98,7 +98,7 @@ describe("PathText", () => {
 		const text = paths.map(quoteFilePath).join(" then ");
 		const restored = JSON.parse(JSON.stringify({ text })).text;
 		const document = documentFor(<PathText text={restored} />);
-		assert.equal(document.querySelectorAll(".lucide-folder").length, paths.length);
+		assert.equal(document.querySelectorAll('[data-icon="folder"]').length, paths.length);
 		assert.deepEqual(Array.from(document.querySelectorAll('[role="img"]'), (chip) => chip.getAttribute("title")), paths);
 	});
 

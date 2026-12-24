@@ -1,7 +1,7 @@
 "use client";
 
 import type { MutableRefObject, RefObject } from "react";
-import { ArchiveIcon, BookOpenIcon, DumbbellIcon, WaypointsIcon } from "lucide-react";
+import { ArchiveIcon, BookOpenIcon, DumbbellIcon, WaypointsIcon } from "@/components/icons";
 import { TopBar } from "@/components/top-bar";
 import { Hint } from "@/components/ui/hint";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";

@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useState, type RefObject } from "react";
-import { BookOpenIcon } from "lucide-react";
+import { BookOpenIcon } from "@/components/icons";
 import { useSessionReadings } from "@/components/readings/api";
 
 const MIN_CHARS = 12;

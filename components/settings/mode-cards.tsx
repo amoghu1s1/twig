@@ -15,7 +15,7 @@
  */
 
 import type { CSSProperties } from "react";
-import { CheckIcon } from "lucide-react";
+import { CheckIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { variantPalette, type AppearanceMode } from "@/src/core";
 

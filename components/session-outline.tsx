@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ListTreeIcon, SearchIcon, XIcon } from "lucide-react";
+import { ListTreeIcon, SearchIcon, XIcon } from "@/components/icons";
 import {
 	derivedNodeStatus,
 	derivePlanStatuses,

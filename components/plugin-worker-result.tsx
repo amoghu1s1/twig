@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CheckIcon, CircleX, XIcon } from "lucide-react";
+import { CheckIcon, CircleX, XIcon } from "@/components/icons";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { WorkerResultDetails } from "@/components/artifacts/worker-result-presentation";
 import { Hint } from "@/components/ui/hint";

@@ -2,7 +2,7 @@
 
 import { Fragment, memo, useMemo, type ReactNode } from "react";
 import dynamic from "next/dynamic";
-import { ArrowRightIcon } from "lucide-react";
+import { ArrowRightIcon } from "@/components/icons";
 import { AssistantTextResponse, Message, MessageContent } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { AnsweredCard } from "@/components/answered-card";

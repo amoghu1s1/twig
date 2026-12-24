@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Clipboa
 import { usePathname } from "next/navigation";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ViewReaderRef } from "./session-view-readers";
-import { ChevronRightIcon, PaperclipIcon, PenToolIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, PaperclipIcon, PenToolIcon, XIcon } from "@/components/icons";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
 import { isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";

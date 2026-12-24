@@ -1,7 +1,7 @@
 "use client";
 
 import { useContext, useState } from "react";
-import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon } from "@/components/icons";
 import { MistakesContext } from "@/components/mistakes-context";
 import { ERROR_TYPE_LABELS } from "@/src/core";
 import { ConfidenceRail } from "@/components/confidence-rail";

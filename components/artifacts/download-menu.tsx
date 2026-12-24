@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useRef, useState } from "react";
-import { DownloadIcon } from "lucide-react";
+import { DownloadIcon } from "@/components/icons";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 
 export interface DownloadChoice {

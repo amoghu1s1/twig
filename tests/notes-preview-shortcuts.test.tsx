@@ -383,7 +383,7 @@ describe("NotesPanel preview, shortcuts, copy, and download", () => {
 			copyBtn.click();
 		});
 		assert.deepEqual(clipboardWrites, ["Formula: $F = ma$"]);
-		assert.ok(copyBtn.querySelector(".lucide-check"), "shows CheckIcon confirmation after copying");
+		assert.ok(copyBtn.querySelector('[data-icon="check"]'), "shows CheckIcon confirmation after copying");
 	});
 
 	it("downloads .md export using session title prop, DOM title fallback, or session-notes.md default", async () => {

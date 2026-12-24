@@ -19,7 +19,7 @@
  * lifts the pick set; the chip opens the overlay in select mode).
  */
 import { memo, useCallback, useEffect, useState } from "react";
-import { ListTreeIcon } from "lucide-react";
+import { ListTreeIcon } from "@/components/icons";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { GraphCostControl } from "@/components/graph-cost-control";
 import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImport } from "@/components/notes-import.tsx";

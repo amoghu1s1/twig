@@ -28,7 +28,7 @@
  */
 
 import { cloneElement, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { MaximizeIcon } from "lucide-react";
+import { MaximizeIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import {
 	CodeBlock,

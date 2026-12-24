@@ -1,6 +1,6 @@
 "use client";
 /** The calculator button in the bar under the chat box (stats-bar.tsx). */
-import { CalculatorIcon } from "lucide-react";
+import { CalculatorIcon } from "@/components/icons";
 import { Hint } from "@/components/ui/hint";
 import { CALCULATOR_TOGGLE_EVENT } from "./calculator-host";
 

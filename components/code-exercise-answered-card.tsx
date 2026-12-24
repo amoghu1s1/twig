@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, XIcon } from "@/components/icons";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { HighlightedCode } from "@/components/highlighted-code";
 import { ThinkingBlock } from "@/components/thinking-block";

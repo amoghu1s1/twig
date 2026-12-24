@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
-import { CheckIcon, PlayIcon, XIcon } from "lucide-react";
+import { CheckIcon, PlayIcon, XIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { BrailleSpinner } from "@/components/braille-spinner";

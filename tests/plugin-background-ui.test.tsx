@@ -116,7 +116,7 @@ describe("default plugin worker transcript presentation", () => {
 		const html = renderToStaticMarkup(<SubagentSteerCard message={projectView([buildSubagentSteer(job, { ...result, text: "A **verified** answer." })])[0]!} />);
 		assert.match(html, /<details[^>]*data-testid="plugin-worker-result"/);
 		assert.doesNotMatch(html, /<details[^>]*data-testid="plugin-worker-result"[^>]*\sopen[\s=>]/);
-		assert.match(html, /<strong[^>]*>verified<\/strong>/); assert.match(html, /lucide-chevron-right/);
+		assert.match(html, /<strong[^>]*>verified<\/strong>/); assert.match(html, /data-icon="chevron-right"/);
 		assert.doesNotMatch(html, /view result|hide result/);
 		assert.match(html, /Task details/); assert.match(html, /raw authoritative worker result/);
 		assert.doesNotMatch(html, /plugin-worker-result-card|dispatch-card/);
@@ -140,7 +140,7 @@ describe("plugin background job labels", () => {
 		const feed = { jobs: [job], extractions: [] };
 		assert.equal(toBlobs(feed)[0]!.title, "Source checker");
 		const html = renderToStaticMarkup(<ActivitySection feed={feed} />);
-		assert.match(html, /Source checker/); assert.match(html, /Plugin worker/); assert.match(html, /lucide-bot/);
+		assert.match(html, /Source checker/); assert.match(html, /Plugin worker/); assert.match(html, /data-icon="bot"/);
 		assert.match(html, /End Plugin worker in Source checker/);
 		assert.doesNotMatch(html, /Researcher|Demo builder|Figure maker|PDF reader/);
 		assert.equal(toBlobs({ jobs: [{ ...job, plugin: { ...job.plugin!, label: undefined } }], extractions: [] })[0]!.title, "check_sources");

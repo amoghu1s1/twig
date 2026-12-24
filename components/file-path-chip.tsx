@@ -9,7 +9,7 @@ import {
 	FileText,
 	FileVideo,
 	Folder,
-} from "lucide-react";
+} from "@/components/icons";
 import { filePathLabel, isDirectoryReference, parseComposerTokens } from "@/src/core";
 import { CitationChip } from "./citation-chip";
 

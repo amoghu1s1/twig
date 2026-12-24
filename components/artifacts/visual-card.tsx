@@ -2,7 +2,7 @@
 
 import { useContext, useEffect, useState } from "react";
 import { ChatActionsContext } from "@/components/chat";
-import { MaximizeIcon } from "lucide-react";
+import { MaximizeIcon } from "@/components/icons";
 import { InvertDiscIcon } from "@/components/artifacts/invert-disc";
 import { Toggle } from "@/components/settings/controls";
 import { useSessionMermaid } from "@/components/session-mermaid";

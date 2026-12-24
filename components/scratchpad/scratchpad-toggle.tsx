@@ -1,6 +1,6 @@
 "use client";
 /** The scratchpad button in the bar under the chat box (stats-bar.tsx), next to the calculator's. */
-import { PencilLineIcon } from "lucide-react";
+import { PencilLineIcon } from "@/components/icons";
 import { Hint } from "@/components/ui/hint";
 import { SCRATCHPAD_TOGGLE_EVENT } from "./scratchpad-host";
 

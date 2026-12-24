@@ -11,7 +11,7 @@ import {
 	RotateCcwIcon,
 	SearchIcon,
 	TrashIcon,
-} from "lucide-react";
+} from "@/components/icons";
 import {
 	ERROR_TYPE_LABELS,
 	filterMistakes,

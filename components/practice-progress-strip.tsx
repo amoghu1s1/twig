@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDownIcon, ChevronRightIcon, RotateCcwIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, RotateCcwIcon } from "@/components/icons";
 import { foldPracticeLedger, type LhMessage, type TargetPracticeStatus } from "@/src/core";
 import { cn } from "@/lib/utils";
 

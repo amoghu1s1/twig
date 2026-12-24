@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { parseMarkdownIntoBlocks } from "streamdown";
-import { BookOpenTextIcon, CloudIcon, FocusIcon, MessageCircleQuestionIcon, MessagesSquareIcon, RotateCcwIcon, TypeIcon, Volume2Icon, VolumeXIcon, XIcon } from "lucide-react";
+import { BookOpenTextIcon, CloudIcon, FocusIcon, MessageCircleQuestionIcon, MessagesSquareIcon, RotateCcwIcon, TypeIcon, Volume2Icon, VolumeXIcon, XIcon } from "@/components/icons";
 import { AssistantTextResponse } from "@/components/ai-elements/message";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { ReaderSpeaker } from "@/components/reader-speaker";

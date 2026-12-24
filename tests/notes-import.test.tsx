@@ -159,7 +159,7 @@ it("graph menu clearly distinguishes extraction from lesson material, above unch
 	await act(async () => { root!.render(<InteractionLayersProvider><NotesImportControl importing={false} onImportFiles={(files) => selected.push(files)} /></InteractionLayersProvider>); });
 	const trigger = host.querySelector<HTMLButtonElement>('[data-testid="import-notes"]')!;
 	assert.equal(trigger.textContent, "Extract files…");
-	assert.ok(trigger.querySelector(".lucide-waypoints"));
+	assert.ok(trigger.querySelector('[data-icon="waypoints"]'));
 	await act(async () => { trigger.click(); });
 	const menu = host.querySelector('[role="menu"]')!;
 	assert.equal(menu.getAttribute("aria-label"), "Extract files into the graph");

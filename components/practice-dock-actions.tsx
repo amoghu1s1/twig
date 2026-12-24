@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownRightIcon, EyeIcon, FlagIcon, LightbulbIcon, MessageCircleQuestionIcon, MoreHorizontalIcon } from "lucide-react";
+import { ArrowDownRightIcon, EyeIcon, FlagIcon, LightbulbIcon, MessageCircleQuestionIcon, MoreHorizontalIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";

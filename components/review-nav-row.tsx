@@ -1,6 +1,6 @@
 "use client";
 
-import { RepeatIcon } from "lucide-react";
+import { RepeatIcon } from "@/components/icons";
 import { useRouter } from "next/navigation";
 import { useReviewPayload } from "@/components/review-payload-hook";
 

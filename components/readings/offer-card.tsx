@@ -8,7 +8,7 @@
  */
 
 import { useState } from "react";
-import { BookOpenIcon } from "lucide-react";
+import { BookOpenIcon } from "@/components/icons";
 import type { ArtifactPartProps, ReadingSuggestion } from "@/src/core";
 import { READING_KIND_LABEL } from "@/src/core";
 import { useSessionReadings } from "@/components/readings/api";

@@ -18,7 +18,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { parseMarkdownIntoBlocks } from "streamdown";
-import { MessageCircleQuestionIcon, SendIcon, SquareIcon } from "lucide-react";
+import { MessageCircleQuestionIcon, SendIcon, SquareIcon } from "@/components/icons";
 import {
 	exchangeIsLive,
 	markUnverifiedLinks,

@@ -9,7 +9,7 @@
  */
 
 import Link from "next/link";
-import { MessagesSquareIcon } from "lucide-react";
+import { MessagesSquareIcon } from "@/components/icons";
 import type { ReadingDiscussionMarkerDetails } from "@/src/core";
 import { useSessionReadings } from "@/components/readings/api";
 

@@ -70,7 +70,7 @@ import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImpo
 import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider } from "@/components/settings/controls";
 import Link from "next/link";
-import { FileTextIcon, ListTreeIcon, Loader2Icon, RotateCcwIcon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
+import { FileTextIcon, ListTreeIcon, Loader2Icon, RotateCcwIcon, SearchIcon, SettingsIcon, WaypointsIcon } from "@/components/icons";
 import { incrementalLayout, propositionSessionHref, seededRandom, storedPropositionNodes, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { CLUSTER_LIGHTNESS, fitTransform, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
 import { GraphCostControl } from "@/components/graph-cost-control";

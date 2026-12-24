@@ -12,7 +12,7 @@ import {
 	type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { Trash2Icon } from "lucide-react";
+import { Trash2Icon } from "@/components/icons";
 import {
 	HIGHLIGHT_COLORS,
 	type ChatHighlight,

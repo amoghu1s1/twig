@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@/components/icons";
 import type { ArtifactPartProps } from "@/src/core";
 import { ImageGallery, galleryItemsFromBlocks } from "@/components/image-gallery";
 

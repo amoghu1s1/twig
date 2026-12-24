@@ -12,7 +12,7 @@ import {
 import { imageFileName, isDisplayableImageUrl } from "@/src/core";
 import { useEscapeClaim } from "@/components/escape-claim";
 import { fitGraphView, fitZoomFor, zoomedGraphView, type Viewport } from "@/components/pan-zoom";
-import { DownloadIcon, MaximizeIcon, XIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
+import { DownloadIcon, MaximizeIcon, XIcon, ZoomInIcon, ZoomOutIcon } from "@/components/icons";
 
 /** Mount inside the session area so the app chrome stays usable. */
 const STEP = 1.25;

@@ -17,7 +17,6 @@ const nextConfig: NextConfig = {
 		// Barrel-heavy client deps: load only the named exports actually
 		// imported instead of each package's whole entry graph.
 		optimizePackageImports: [
-			"lucide-react",
 			"radix-ui",
 			"d3-force",
 			"d3-selection",

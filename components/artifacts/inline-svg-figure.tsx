@@ -25,7 +25,7 @@
  */
 
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CheckIcon, DownloadIcon, MaximizeIcon, SlidersHorizontalIcon, WrenchIcon } from "lucide-react";
+import { CheckIcon, DownloadIcon, MaximizeIcon, SlidersHorizontalIcon, WrenchIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { chartSize, useSessionMermaid } from "@/components/session-mermaid";

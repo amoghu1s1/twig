@@ -1,6 +1,6 @@
 "use client";
 
-import { XIcon } from "lucide-react";
+import { XIcon } from "@/components/icons";
 import { imageUrl } from "@/src/core";
 import type { ImageDraftProps } from "@/components/draft-images";
 

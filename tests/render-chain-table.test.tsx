@@ -209,7 +209,7 @@ describe("ChainTableBody — clusters (the outermost layer)", () => {
 		assert.ok(html.includes("Ethics lesson"), "chat label");
 		assert.ok(html.includes("ethics"), "exact basename minus extension");
 		assert.ok(!html.includes("notes/raw/ethics.md"), "import path is not a display name");
-		assert.ok(html.includes("lucide-book"), "the closed book icon");
+		assert.ok(html.includes('data-icon="book"'), "the closed book icon");
 		assert.ok(!html.includes('data-testid="chain-row-c1"'), "no chain row when collapsed");
 		assert.ok(!html.includes("Premise one"), "no chips when collapsed");
 	});
@@ -298,7 +298,7 @@ describe("ChainTableBody — chain rows (chips + connectors)", () => {
 		assert.doesNotMatch(html, />\s*→\s*</, "no textual arrow connector remains");
 		// owner ruling (round 3): the chain waypoints icons are GONE — the
 		// chips + connectors already read as chains; only folders keep icons
-		assert.ok(!html.includes("lucide-waypoints"), "no chain icon");
+		assert.ok(!html.includes('data-icon="waypoints"'), "no chain icon");
 	});
 
 	it("a singleton renders ONE lonely chip, no connector; the annotation survives only for screen readers", () => {
@@ -380,8 +380,8 @@ describe("ChainTableBody — the sortable table headers", () => {
 		assert.ok(html.includes('aria-sort="ascending"'), "default name A→Z");
 		// the small chevron (size-3 lucide) marks the ACTIVE header only —
 		// no giant text triangles (owner, round 2)
-		assert.ok(html.includes('lucide-chevron-up size-3'), "small up chevron on active name");
-		assert.ok(html.includes('lucide-chevron-down') === false, "no down chevron while ascending");
+		assert.ok(html.includes('data-icon="chevron-up" class="size-3"'), "small up chevron on active name");
+		assert.ok(html.includes('data-icon="chevron-down"') === false, "no down chevron while ascending");
 	});
 
 	it("descending state shows on the active header only", () => {
@@ -389,7 +389,7 @@ describe("ChainTableBody — the sortable table headers", () => {
 		assert.ok(html.includes('data-testid="sort-created"'));
 		assert.ok(html.includes('aria-sort="descending"'));
 		assert.ok(html.includes('aria-sort="none"'), "the inactive column");
-		assert.ok(html.includes('lucide-chevron-down size-3'), "small down chevron");
+		assert.ok(html.includes('data-icon="chevron-down" class="size-3"'), "small down chevron");
 	});
 
 	it("Props sort orders cluster rows AND chains within (largest-first by default)", () => {
@@ -425,7 +425,7 @@ describe("ChainTableBody — the floating selection bar (never shifts layout)", 
 		const del = html.match(/<button[^>]*data-testid="chain-delete"[^>]*>/)?.[0] ?? "";
 		assert.match(del, /border-destructive\/50/); // the destructive pair
 		assert.match(del, /aria-label="Delete selected sources and folders"/);
-		assert.ok(html.includes("lucide-trash-2"), "the trash icon");
+		assert.ok(html.includes('data-icon="trash-2"'), "the trash icon");
 		// the fence is before Delete in the DOM (right end of the bar)
 		assert.ok(html.indexOf('chain-danger-divider"') < html.indexOf('chain-delete"'));
 	});

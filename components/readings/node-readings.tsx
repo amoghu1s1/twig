@@ -9,7 +9,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpenIcon } from "lucide-react";
+import { BookOpenIcon } from "@/components/icons";
 import { requestReading, useReadingMode, useReadings } from "@/components/readings/api";
 
 /** Create a node reading and open it (the graph's entry point). Router-

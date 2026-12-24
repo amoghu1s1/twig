@@ -141,7 +141,7 @@ describe("side window render", () => {
 		assert.ok(bottom.nextElementSibling!.querySelector('[data-testid="side-chat-send"]'));
 		assert.equal(bottom.previousElementSibling, null, "first in its row");
 		// The bottom collapse shows the upward "fold up" chevron.
-		assert.ok(bottom.querySelector("svg.lucide-chevron-up"));
+		assert.ok(bottom.querySelector('svg[data-icon="chevron-up"]'));
 	});
 
 	it("answering: streamed text and the Stop control; no Retry while busy", () => {

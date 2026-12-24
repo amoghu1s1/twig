@@ -16,7 +16,7 @@ import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
 
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import type { LhViewMessage } from "@/src/core";
 import {

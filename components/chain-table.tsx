@@ -66,7 +66,7 @@ import {
 	ListTreeIcon,
 	SearchIcon,
 	XIcon,
-} from "lucide-react";
+} from "@/components/icons";
 import { chainsForSelection, chainSourceDirectory, folderEntryCheck, toggleSourceEntries, formatChainLine, fuzzyScore, sourceFileLabel } from "@/src/core";
 import { TIDY_SOURCE_ID, TIDY_SOURCE_LABEL } from "@/src/core";
 import type { GraphChain, GraphNode, SourceDirectory, SourceEntry, SourceFolder, SourceEntrySelection } from "@/src/core";

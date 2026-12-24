@@ -14,7 +14,7 @@
  */
 
 import { useRef, useState } from "react";
-import { CheckIcon, DownloadIcon, Trash2Icon, UploadIcon } from "lucide-react";
+import { CheckIcon, DownloadIcon, Trash2Icon, UploadIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { exportThemeFile, type AppearanceSettings, type Theme } from "@/src/core";
 

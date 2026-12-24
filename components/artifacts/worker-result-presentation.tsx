@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CheckIcon, ChevronRight } from "lucide-react";
+import { CheckIcon, ChevronRight } from "@/components/icons";
 import { Hint } from "@/components/ui/hint";
 
 /** Shared research/PDF completion grammar. The host owns the summary; only

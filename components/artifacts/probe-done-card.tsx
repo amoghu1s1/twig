@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRightIcon, ClipboardCheckIcon } from "lucide-react";
+import { ChevronRightIcon, ClipboardCheckIcon } from "@/components/icons";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { parseProbeDoneInput, type ProbeDoneResult } from "@/src/core";
 

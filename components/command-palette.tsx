@@ -20,7 +20,7 @@ import {
 	SparklesIcon,
 	Volume2Icon,
 	WaypointsIcon,
-} from "lucide-react";
+} from "@/components/icons";
 import { HostDialog } from "@/components/host-dialog";
 import { useSwrJson } from "@/components/swr-cache";
 import { useSettingsDialog } from "@/components/settings/settings-dialog.tsx";

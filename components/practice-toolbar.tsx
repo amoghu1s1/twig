@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckSquareIcon, ShieldCheckIcon } from "lucide-react";
+import { CheckSquareIcon, ShieldCheckIcon } from "@/components/icons";
 import {
 	PRACTICE_COACHING_LEVELS,
 	PRACTICE_DEPTHS,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { FilePlus2Icon, FolderOpenIcon, Loader2Icon, PaperclipIcon, UploadIcon, XIcon } from "lucide-react";
+import { FilePlus2Icon, FolderOpenIcon, Loader2Icon, PaperclipIcon, UploadIcon, XIcon } from "@/components/icons";
 import {
 	ATTACHMENT_MAX_BYTES,
 	ATTACHMENT_TYPES,

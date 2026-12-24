@@ -20,7 +20,7 @@ import {
 	type SessionTagsMap,
 } from "@/components/session-tags";
 import type { AppearanceMode, ChatDeleteMode } from "@/src/core";
-import { ArchiveIcon, BookOpenIcon, CircleXIcon, DumbbellIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PinIcon, PlusIcon, SearchIcon, SettingsIcon, TagIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, BookOpenIcon, CircleXIcon, DumbbellIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PinIcon, PlusIcon, SearchIcon, SettingsIcon, TagIcon, XIcon } from "@/components/icons";
 import { ActivitySection, toBlobs, useActivity } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";

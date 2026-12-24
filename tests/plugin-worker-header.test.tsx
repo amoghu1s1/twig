@@ -28,8 +28,8 @@ for (const status of ["succeeded", "failed", "cancelled", "interrupted"] as cons
 			assert.equal(visibleHeader.textContent, "Example worker", "no generic prefix or written status in the visible heading");
 			assert.doesNotMatch(header.textContent!, /Background result|view result|hide result/);
 			const icon = header.querySelector("svg")!;
-			const expected = status === "succeeded" ? "lucide-check" : status === "failed" ? "lucide-x" : "lucide-circle-x";
-			assert.ok(icon.classList.contains(expected), `uses existing native ${expected} glyph`);
+			const expected = status === "succeeded" ? "check" : status === "failed" ? "x" : "circle-x";
+			assert.equal(icon.getAttribute("data-icon"), expected, `uses existing native ${expected} glyph`);
 			assert.equal(icon.classList.contains("text-error"), status === "failed");
 			assert.equal(icon.getAttribute("aria-hidden"), "true", "status is announced once through text, not the glyph");
 			assert.match(html, /Readable result/);
@@ -38,7 +38,7 @@ for (const status of ["succeeded", "failed", "cancelled", "interrupted"] as cons
 				assert.equal(details.hasAttribute("open"), false);
 				assert.equal(header.tagName, "SUMMARY");
 				assert.equal(details.firstElementChild, header, "asChild preserves summary as the first native details child");
-				const chevron = header.querySelector(".lucide-chevron-right")!;
+				const chevron = header.querySelector('[data-icon="chevron-right"]')!;
 				assert.ok(chevron);
 				assert.ok(chevron.classList.contains("group-open:rotate-90"));
 				assert.equal(chevron.getAttribute("aria-hidden"), "true");
@@ -46,7 +46,7 @@ for (const status of ["succeeded", "failed", "cancelled", "interrupted"] as cons
 			} else {
 				assert.equal(document.querySelector("details"), null);
 				assert.equal(header.querySelectorAll("svg").length, 1);
-				assert.equal(header.querySelector(".lucide-chevron-right"), null);
+				assert.equal(header.querySelector('[data-icon="chevron-right"]'), null);
 			}
 		});
 	}
@@ -57,8 +57,8 @@ it("shared native brief disclosure retains its default check and view/hide wordi
 	const { document } = parseHTML(html);
 	const summary = document.querySelector("summary")!;
 	assert.equal(summary.textContent, "Native briefview briefhide brief");
-	assert.ok(summary.querySelector(".lucide-check"));
-	assert.equal(summary.querySelector(".lucide-chevron-right"), null);
+	assert.ok(summary.querySelector('[data-icon="check"]'));
+	assert.equal(summary.querySelector('[data-icon="chevron-right"]'), null);
 	assert.equal(summary.getAttribute("title"), null);
 	assert.equal(summary.getAttribute("data-slot"), null, "native brief defaults do not opt into a Hint");
 	assert.equal(document.querySelector("details")!.hasAttribute("open"), false);
@@ -89,7 +89,7 @@ it("native Research and PDF completion callers keep their captions and brief dis
 		assert.equal(summary.textContent, caption);
 		assert.equal(summary.getAttribute("data-slot"), null, "Research/PDF keep their unwrapped, tooltip-free summaries");
 		assert.equal(details.firstElementChild, summary);
-		assert.ok(summary.querySelector(".lucide-check"));
-		assert.equal(summary.querySelector(".lucide-chevron-right"), null);
+		assert.ok(summary.querySelector('[data-icon="check"]'));
+		assert.equal(summary.querySelector('[data-icon="chevron-right"]'), null);
 	}
 });
