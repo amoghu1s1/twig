@@ -356,7 +356,12 @@ export function FontMenuList({
 										i === menuIdx ? "bg-accent/40 ring-1 ring-inset ring-border" : ""
 									}${effective && i !== menuIdx ? " bg-muted/60" : ""}`}
 								>
-									<span className="truncate text-card-foreground">{family ?? "Source Sans 3"}</span>
+									<span
+										className="truncate text-card-foreground"
+										style={{ fontFamily: family ? `"${family}", sans-serif` : "var(--font-sans3), sans-serif" }}
+									>
+										{family ?? "Source Sans 3"}
+									</span>
 									<span className="shrink-0 text-muted-foreground">{isDefault ? "default" : effective && <span aria-hidden>✓</span>}</span>
 								</button>
 							</li>

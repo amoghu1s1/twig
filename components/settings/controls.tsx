@@ -10,51 +10,95 @@
  */
 
 import { useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode } from "react";
+import { ChevronDownIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
-/** A section block: pronounced mono heading + content. */
+/** A section block: calm title, optional hint, and measure-capped content. */
 export function SettingsSection({
 	title,
 	hint,
+	action,
 	children,
 	testid,
 }: {
 	title: string;
 	/** One quiet line under the header — only where it earns its place. */
 	hint?: string;
+	/** Optional right-side header action or breadcrumb. */
+	action?: ReactNode;
 	children: React.ReactNode;
 	testid?: string;
 }) {
 	return (
-		<section data-testid={testid} className="px-6 py-5">
-			<h2 className="text-sm uppercase tracking-widest text-foreground">{title}</h2>
-			{hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-			<div className="mt-4 flex flex-col gap-3">{children}</div>
+		<section data-testid={testid} className="mx-auto max-w-2xl px-6 py-5">
+			<div className="flex items-start justify-between gap-4">
+				<div className="min-w-0">
+					<h2 className="font-ui text-base font-semibold tracking-tight text-foreground">{title}</h2>
+					{hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+				</div>
+				{action}
+			</div>
+			<div className="mt-4 flex flex-col gap-4">{children}</div>
 		</section>
 	);
 }
 
-/** A labeled sub-group inside a section (owner, 2026-09-20: clear
- *  separation — Models / Tools / Prompts read as three blocks). */
-export function SettingsGroup({
-	label,
+/** A hairline-bordered tonal card grouping related settings rows. */
+export function SettingsCard({
 	children,
+	className,
 	testid,
 }: {
-	label: string;
 	children: React.ReactNode;
+	className?: string;
 	testid?: string;
 }) {
 	return (
-		<div data-testid={testid} className="mt-5 border-t border-border/60 pt-4 first:mt-0 first:border-t-0 first:pt-0">
-			<p className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">{label}</p>
-			<div className="flex flex-col gap-2">{children}</div>
+		<div
+			data-testid={testid}
+			className={cn(
+				"divide-y divide-border/50 rounded-lg border border-border/60 bg-background/40 px-3.5",
+				className,
+			)}
+		>
+			{children}
 		</div>
 	);
 }
 
-/** One label + one control. Label left (with optional muted hint), control
- *  right — the settings row shape. */
+/** A labeled sub-group inside a section. */
+export function SettingsGroup({
+	label,
+	hint,
+	action,
+	card = false,
+	children,
+	testid,
+}: {
+	label: string;
+	hint?: string;
+	action?: ReactNode;
+	/** Wrap children in a subtle hairline-bordered tonal card. */
+	card?: boolean;
+	children: React.ReactNode;
+	testid?: string;
+}) {
+	return (
+		<div data-testid={testid} className="mt-3 first:mt-0">
+			<div className="mb-2 flex items-baseline justify-between gap-3">
+				<div className="min-w-0">
+					<p className="font-ui text-xs font-medium text-muted-foreground">{label}</p>
+					{hint && <p className="text-xs text-muted-foreground/70">{hint}</p>}
+				</div>
+				{action}
+			</div>
+			{card ? <SettingsCard>{children}</SettingsCard> : <div className="flex flex-col gap-2.5">{children}</div>}
+		</div>
+	);
+}
+
+/** One label + one control. Label left (locked to font-ui so reading-prose
+ *  overrides never bloat settings chrome), control right. */
 export function SettingsRow({
 	label,
 	hint,
@@ -71,19 +115,17 @@ export function SettingsRow({
 	dimmed?: boolean;
 }) {
 	return (
-		<div data-testid={testid} className={cn("flex items-center justify-between gap-4 py-1", dimmed && "opacity-40")}>
+		<div data-testid={testid} className={cn("flex items-center justify-between gap-4 py-2", dimmed && "opacity-40")}>
 			<span className="min-w-0">
-				<span className="block font-prose text-(length:--lh-prose-size)">{label}</span>
-				{hint && <span className="block text-xs text-muted-foreground/70">{hint}</span>}
+				<span className="block font-ui text-sm font-medium text-foreground">{label}</span>
+				{hint && <span className="block text-xs text-muted-foreground/80">{hint}</span>}
 			</span>
 			{children}
 		</div>
 	);
 }
 
-/** The existing Agent/Appearance collapsed-menu look, shared with dictation.
- * `unavailable` preserves callers that gate clicks without native disabling;
- * `disabled` retains native button semantics where the caller requires them. */
+/** The shared collapsed-menu trigger. */
 export function SettingsMenuTrigger({
 	value, unavailable, disabled, className, ...props
 }: Omit<ComponentPropsWithRef<"button">, "value" | "children"> & {
@@ -95,13 +137,13 @@ export function SettingsMenuTrigger({
 		{...props}
 		disabled={disabled}
 		className={cn(
-			"flex h-7 items-center gap-1 rounded-sm border border-border bg-background px-1.5 font-ui text-xs text-foreground transition-colors",
-			disabled || unavailable ? "cursor-not-allowed" : "hover:border-muted-foreground/50",
+			"flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2 font-ui text-xs text-foreground transition-colors",
+			disabled || unavailable ? "cursor-not-allowed opacity-50" : "hover:border-muted-foreground/60 hover:bg-accent/40",
 			className,
 		)}
 	>
 		<span className="min-w-0 flex-1 truncate">{value}</span>
-		<span aria-hidden className="text-muted-foreground">▾</span>
+		<ChevronDownIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
 	</button>;
 }
 
@@ -194,8 +236,8 @@ export function ThinSelect({
 			disabled={disabled}
 			onChange={(e) => onChange(e.target.value)}
 			className={cn(
-				"h-7 rounded-sm border border-border bg-background px-1.5 font-ui text-xs text-foreground outline-none",
-				disabled && "cursor-not-allowed",
+				"h-7 max-w-[15rem] rounded-md border border-border bg-background px-2 font-ui text-xs leading-normal text-foreground outline-none transition-colors hover:border-muted-foreground/60 focus:border-ring",
+				disabled && "cursor-not-allowed opacity-50",
 			)}
 		>
 			{children}
@@ -217,8 +259,8 @@ export function SettingsSlider({ label, min, max, step, value, display, onChange
 	disabled?: boolean;
 }) {
 	return <label className={`flex flex-col gap-1${disabled ? " opacity-40" : ""}`}>
-		<span className="flex items-center justify-between text-[11px] text-muted-foreground">
-			{showLabel && label}<span className="tabular-nums">{display ?? value}</span>
+		<span className="flex items-center justify-between text-xs text-muted-foreground">
+			{showLabel && label}<span className="font-mono tabular-nums">{display ?? value}</span>
 		</span>
 		<input type="range" aria-label={label} min={min} max={max} step={step} value={value} disabled={disabled}
 			onChange={(e) => onChange(Number(e.target.value))} className="h-1.5 w-full accent-primary" />
@@ -241,11 +283,12 @@ export function CommitInput({
 	min,
 	max,
 	step,
+	unit,
+	className,
 }: {
 	/** "" = unset (the factory default). Mirrors the STORED record —
 	 *  after a clamped/normalized commit this flows back and the field
-	 *  snaps to the stored truth (owner repro: a negative size kept
-	 *  displaying "-5" while 12 was stored). */
+	 *  snaps to the stored truth. */
 	value: string;
 	placeholder?: string;
 	onCommit: (next: string) => SettingsCommitResult;
@@ -256,6 +299,9 @@ export function CommitInput({
 	min?: number;
 	max?: number;
 	step?: number;
+	/** Optional compact suffix adornment (e.g. "px", "rem", "tok", "em"). */
+	unit?: string;
+	className?: string;
 }) {
 	// Keep the native editing buffer: number inputs can display an incomplete
 	// token while exposing value="" and badInput=true. Writing a controlled
@@ -308,7 +354,7 @@ export function CommitInput({
 			pending.current.delete(version);
 		}
 	};
-	return (
+	const inputEl = (
 		<input
 			ref={input}
 			type={type}
@@ -335,7 +381,20 @@ export function CommitInput({
 					e.currentTarget.blur();
 				}
 			}}
-			className="h-7 w-40 rounded-sm border border-border bg-background px-2 font-ui text-xs text-foreground outline-none placeholder:text-muted-foreground/60"
+			className={cn(
+				"h-7 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 hover:border-muted-foreground/60 focus:border-ring",
+				unit ? "w-24 pr-8" : "w-36",
+				className,
+			)}
 		/>
+	);
+	if (!unit) return inputEl;
+	return (
+		<span className="relative inline-flex shrink-0 items-center">
+			{inputEl}
+			<span aria-hidden="true" className="pointer-events-none absolute right-2 font-ui text-xs text-muted-foreground/70">
+				{unit}
+			</span>
+		</span>
 	);
 }

@@ -32,6 +32,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { RotateCcwIcon } from "@/components/icons";
 import {
 	EXTRACTION_CHUNK_TOKENS_FLOOR,
 	PROSE_LETTER_SPACING_MAX,
@@ -50,7 +51,7 @@ import { useInteractionLayers } from "@/components/interaction-layers";
 import { Hint } from "@/components/ui/hint";
 import { BUNDLED_READING_FONTS, useAppearance } from "./appearance.tsx";
 import { FontMenuList } from "./model-menu";
-import { CommitInput, SettingsMenuTrigger, SettingsRow, ThinSelect, Toggle, type SettingsCommitResult } from "./controls.tsx";
+import { CommitInput, SettingsCard, SettingsGroup, SettingsMenuTrigger, SettingsRow, Toggle, type SettingsCommitResult } from "./controls.tsx";
 import { ModeCards } from "./mode-cards.tsx";
 import { ThemeCards } from "./theme-cards.tsx";
 
@@ -239,25 +240,85 @@ function ColorOverrideRow({
 	onCommit: (next: string) => SettingsCommitResult;
 }) {
 	const { label, note } = COLOR_LABELS[colorKey];
-	const empty = `Empty = ${themeColor}`;
+	const pickerValue = /^#[0-9a-fA-F]{6}$/.test(effective) ? effective : themeColor;
 	return (
-		<SettingsRow label={label} hint={note ? `${note} · ${empty}` : empty} testid={`row-color-${colorKey}`}>
-			<span className="flex items-center gap-2">
-				<span
-					aria-hidden
-					data-testid={`swatch-${colorKey}`}
-					className="size-4 shrink-0 rounded-sm border border-border"
-					style={{ background: effective }}
-				/>
+		<div
+			data-testid={`row-color-${colorKey}`}
+			className="flex items-center justify-between gap-2.5 rounded-md border border-border/50 bg-background/50 px-2.5 py-2"
+		>
+			<div className="flex min-w-0 items-center gap-2">
+				<label className="relative flex size-5 shrink-0 cursor-pointer items-center justify-center">
+					<span
+						aria-hidden
+						data-testid={`swatch-${colorKey}`}
+						className="size-5 rounded-sm border border-border shadow-xs"
+						style={{ background: effective }}
+					/>
+					<input
+						type="color"
+						aria-label={`Pick ${label.toLowerCase()} color`}
+						value={pickerValue}
+						onChange={(e) => {
+							void onCommit(e.target.value);
+						}}
+						className="absolute inset-0 cursor-pointer opacity-0"
+					/>
+				</label>
+				<span className="min-w-0">
+					<span className="block truncate font-ui text-xs font-medium text-foreground">{label}</span>
+					{note && <span className="block truncate text-xs text-muted-foreground/70">{note}</span>}
+				</span>
+			</div>
+			<span className="flex shrink-0 items-center gap-1">
 				<CommitInput
 					value={value}
 					placeholder={themeColor}
 					ariaLabel={`${label.toLowerCase()} hex`}
 					testid={LEGACY_TESTIDS[colorKey] ?? `input-color-${colorKey}`}
 					onCommit={onCommit}
+					className="w-22 px-1.5"
 				/>
+				{value && (
+					<button
+						type="button"
+						aria-label={`Reset ${label.toLowerCase()}`}
+						title={`Reset to ${themeColor}`}
+						onClick={() => void onCommit("")}
+						className="flex size-6 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					>
+						<RotateCcwIcon className="size-3" />
+					</button>
+				)}
 			</span>
-		</SettingsRow>
+		</div>
+	);
+}
+
+/** Live reading specimen so learners see typography & color adjustments immediately. */
+function LiveReadingSpecimen({ sessionNameSerif }: { sessionNameSerif: boolean }) {
+	return (
+		<div
+			data-testid="appearance-live-specimen"
+			className="rounded-lg border border-border/70 bg-background p-4"
+		>
+			<div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground/75">
+				<span>Live reading preview</span>
+				<span className="font-mono">a =&gt; b !== c</span>
+			</div>
+			<div
+				className={sessionNameSerif ? "font-title text-lg text-foreground" : "font-prose text-lg font-bold text-foreground"}
+			>
+				Eigenvalues &amp; invariant directions
+			</div>
+			<p className="lh-prose mt-1.5 text-foreground">
+				A vector is an <em>eigenvector</em> when a matrix scales it without rotating it: <strong>Av = λv</strong>.
+				In code, check{" "}
+				<code data-streamdown="inline-code" className="rounded px-1 py-0.5 font-mono text-[0.9em]">
+					norm(A * v - l * v) &lt;= eps
+				</code>{" "}
+				before iterating.
+			</p>
+		</div>
 	);
 }
 
@@ -379,7 +440,7 @@ export function AppearanceSection({
 			    …) render light out of the box. System (OS-follow) is preserved
 			    across theme changes — it wins over a theme's declared mode. */}
 			<div data-testid="row-mode" className="flex flex-col gap-2 py-1">
-				<span className="block font-prose text-(length:--lh-prose-size)">Mode</span>
+				<span className="block font-ui text-sm font-medium text-foreground">Mode</span>
 				<ModeCards
 					value={mode}
 					background={appearance?.background ?? null}
@@ -402,24 +463,22 @@ export function AppearanceSection({
 					if (removed.id === activeTheme.id) onSectionChange({ ...appearance, theme: "default" });
 				}}
 			/>
-			<div data-testid="group-colors" className="mt-5 flex flex-col gap-2">
-				<div className="flex items-end justify-between gap-4">
-					<p className="text-xs uppercase tracking-widest text-muted-foreground">
-						Colors{" "}
-						<span className="normal-case tracking-normal text-muted-foreground/70">
-							· overrides on top of the theme, kept when you switch
-						</span>
-					</p>
+			<SettingsGroup
+				label="Colors"
+				hint="Overrides on top of the theme, preserved when you switch themes"
+				testid="group-colors"
+				action={
 					<button
 						type="button"
 						data-testid="colors-reset"
 						onClick={() => onSectionChange(clearColorOverrides(appearance))}
-						className="h-6 shrink-0 rounded-sm px-2 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						className="h-6 shrink-0 rounded-md px-2 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
 						Reset all
 					</button>
-				</div>
-				<div className="grid grid-cols-2 gap-x-10 gap-y-2">
+				}
+			>
+				<div className="grid grid-cols-2 gap-2">
 					{THEME_COLOR_KEYS.map((key) => (
 						<ColorOverrideRow
 							key={key}
@@ -431,8 +490,10 @@ export function AppearanceSection({
 						/>
 					))}
 				</div>
-			</div>
-			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">Typography</p>
+			</SettingsGroup>
+			<SettingsGroup label="Typography" hint="Applies to reading prose, transcripts, and notes (Settings chrome stays steady)">
+				<LiveReadingSpecimen sessionNameSerif={appearance?.sessionNameSerif ?? true} />
+				<SettingsCard>
 			<SettingsRow
 				label="Dyslexia-friendly preset"
 				hint="Atkinson Hyperlegible Next · 1.9 line · 0.05em letter · 0.16em word"
@@ -450,12 +511,6 @@ export function AppearanceSection({
 				testid="row-font"
 			>
 				<span ref={fontMenuOpen ? menuAnchorRef : undefined} className="relative flex items-center gap-2">
-					{/* The shared Agent/Appearance collapsed-menu trigger.
-					    The tooltip rides the CLOSED button ONLY
-					    (owner ruling 2026-09-26: never while
-					    the dropdown is out — it popped over the open
-					    menu when the wrap covered the whole anchor
-					    span). */}
 					{(() => {
 						const triggerButton = (
 							<SettingsMenuTrigger
@@ -464,7 +519,7 @@ export function AppearanceSection({
 								aria-expanded={fontMenuOpen}
 								data-testid="font-trigger"
 								onClick={openFontMenu}
-								className="min-w-20"
+								className="min-w-28"
 							/>
 						);
 						return fontMenuOpen ? (
@@ -481,7 +536,7 @@ export function AppearanceSection({
 							anchorTestid="font-trigger"
 							testid="font-menu"
 							onClose={() => { setFontMenuOpen(false); return "closed"; }}
-							menuClass="flex w-[18rem] flex-col gap-0.5 rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
+							menuClass="lh-surface-pop lh-pop-enter flex w-[18rem] flex-col gap-0.5 rounded-xl border border-border bg-card p-2 text-xs"
 						>
 							<FontMenuList
 								families={localFonts === undefined ? undefined : (localFonts ?? [...CURATED_FALLBACK_FONTS])}
@@ -502,55 +557,91 @@ export function AppearanceSection({
 				</span>
 			</SettingsRow>
 			<SettingsRow label="Reading font size" hint={`${resolved.proseFontSize}px`} testid="row-prose-size">
-				<CommitInput
-					type="number"
-					value={String(appearance?.proseFontSize ?? "")}
-					placeholder="16"
-					ariaLabel="prose font size"
-					testid="input-prose-size"
-					onCommit={(v) => {
-						// Empty = factory default (owner, fix wave): omit the key so the record
-						// UNSETS and the field stays empty (absence, not null, is the
-						// unset for numbers). Number("") is 0, so the old clamp wrote 12.
-						if (v === "") {
-							return onSectionChange({ ...appearance, proseFontSize: undefined });
-						}
-						const n = Number(v);
-						if (!Number.isFinite(n)) return false; // bad input: no write, factory stays
-						return onSectionChange({ ...appearance, proseFontSize: Math.min(24, Math.max(12, Math.round(n))) });
-					}}
-				/>
+				<span className="flex items-center gap-2.5">
+					<input
+						type="range"
+						aria-label="Reading font size slider"
+						min={12}
+						max={24}
+						step={1}
+						value={resolved.proseFontSize}
+						onChange={(e) => void onSectionChange({ ...appearance, proseFontSize: Number(e.target.value) })}
+						className="h-1.5 w-24 accent-primary"
+					/>
+					<CommitInput
+						type="number"
+						unit="px"
+						value={String(appearance?.proseFontSize ?? "")}
+						placeholder="16"
+						ariaLabel="prose font size"
+						testid="input-prose-size"
+						onCommit={(v) => {
+							if (v === "") {
+								return onSectionChange({ ...appearance, proseFontSize: undefined });
+							}
+							const n = Number(v);
+							if (!Number.isFinite(n)) return false;
+							return onSectionChange({ ...appearance, proseFontSize: Math.min(24, Math.max(12, Math.round(n))) });
+						}}
+					/>
+				</span>
 			</SettingsRow>
 			<SettingsRow label="Reading width" hint={`${resolved.proseWidth}rem`} testid="row-prose-width">
-				<CommitInput
-					type="number"
-					value={String(appearance?.proseWidth ?? "")}
-					placeholder="46"
-					ariaLabel="reading width"
-					testid="input-prose-width"
-					onCommit={(v) => {
-						if (v === "") {
-							return onSectionChange({ ...appearance, proseWidth: undefined });
-						}
-						const n = Number(v);
-						if (!Number.isFinite(n)) return false;
-						return onSectionChange({ ...appearance, proseWidth: Math.min(72, Math.max(32, Math.round(n))) });
-					}}
-				/>
+				<span className="flex items-center gap-2.5">
+					<input
+						type="range"
+						aria-label="Reading width slider"
+						min={32}
+						max={72}
+						step={2}
+						value={resolved.proseWidth}
+						onChange={(e) => void onSectionChange({ ...appearance, proseWidth: Number(e.target.value) })}
+						className="h-1.5 w-24 accent-primary"
+					/>
+					<CommitInput
+						type="number"
+						unit="rem"
+						value={String(appearance?.proseWidth ?? "")}
+						placeholder="46"
+						ariaLabel="reading width"
+						testid="input-prose-width"
+						onCommit={(v) => {
+							if (v === "") {
+								return onSectionChange({ ...appearance, proseWidth: undefined });
+							}
+							const n = Number(v);
+							if (!Number.isFinite(n)) return false;
+							return onSectionChange({ ...appearance, proseWidth: Math.min(72, Math.max(32, Math.round(n))) });
+						}}
+					/>
+				</span>
 			</SettingsRow>
 			<SettingsRow label="Line spacing" hint={`${resolved.proseLineHeight}`} testid="row-prose-leading">
-				<CommitInput
-					type="number"
-					value={String(appearance?.proseLineHeight ?? "")}
-					placeholder="1.65"
-					ariaLabel="line spacing"
-					testid="input-prose-leading"
-					onCommit={(v) =>
-						commitBoundedDecimal(v, 1.2, 2.2, (proseLineHeight) =>
-							onSectionChange({ ...appearance, proseLineHeight }),
-						)
-					}
-				/>
+				<span className="flex items-center gap-2.5">
+					<input
+						type="range"
+						aria-label="Line spacing slider"
+						min={1.2}
+						max={2.2}
+						step={0.05}
+						value={resolved.proseLineHeight}
+						onChange={(e) => void onSectionChange({ ...appearance, proseLineHeight: Number(e.target.value) })}
+						className="h-1.5 w-24 accent-primary"
+					/>
+					<CommitInput
+						type="number"
+						value={String(appearance?.proseLineHeight ?? "")}
+						placeholder="1.65"
+						ariaLabel="line spacing"
+						testid="input-prose-leading"
+						className="w-24"
+						onCommit={(v) =>
+							commitBoundedDecimal(v, 1.2, 2.2, (proseLineHeight) =>
+								onSectionChange({ ...appearance, proseLineHeight }),
+							)
+						}
+					/>
+				</span>
 			</SettingsRow>
 			<SettingsRow
 				label="Letter spacing"
@@ -559,6 +650,7 @@ export function AppearanceSection({
 			>
 				<CommitInput
 					type="number"
+					unit="em"
 					value={String(appearance?.proseLetterSpacing ?? "")}
 					placeholder="0"
 					min={PROSE_LETTER_SPACING_MIN}
@@ -580,6 +672,7 @@ export function AppearanceSection({
 			>
 				<CommitInput
 					type="number"
+					unit="em"
 					value={String(appearance?.proseWordSpacing ?? "")}
 					placeholder="0"
 					min={PROSE_WORD_SPACING_MIN}
@@ -609,27 +702,45 @@ export function AppearanceSection({
 				/>
 			</SettingsRow>
 			<SettingsRow label="Heading weight" hint={`${resolved.mdRendering.headingWeight}`} testid="row-heading-weight">
-				<CommitInput
-					type="number"
-					value={String(md?.headingWeight ?? "")}
-					placeholder="900"
-					ariaLabel="heading weight"
-					testid="input-heading-weight"
-					onCommit={(v) => {
-						// Empty = factory default (owner, fix wave): Number("") is 0, so
-						// Absence is the unset representation — the old clamp wrote 100.
-						if (v === "") {
-							return onSectionChange({ ...appearance, mdRendering: { ...md, headingWeight: undefined } });
+				<span className="flex items-center gap-2.5">
+					<input
+						type="range"
+						aria-label="Heading weight slider"
+						min={400}
+						max={900}
+						step={100}
+						value={resolved.mdRendering.headingWeight}
+						onChange={(e) =>
+							void onSectionChange({
+								...appearance,
+								mdRendering: { ...md, headingWeight: Number(e.target.value) },
+							})
 						}
-						const n = Number(v);
-						if (!Number.isFinite(n)) return false;
-						return onSectionChange({
-							...appearance,
-							mdRendering: { ...md, headingWeight: Math.min(900, Math.max(100, Math.round(n))) },
-						});
-					}}
-				/>
+						className="h-1.5 w-24 accent-primary"
+					/>
+					<CommitInput
+						type="number"
+						value={String(md?.headingWeight ?? "")}
+						placeholder="900"
+						ariaLabel="heading weight"
+						testid="input-heading-weight"
+						className="w-24"
+						onCommit={(v) => {
+							if (v === "") {
+								return onSectionChange({ ...appearance, mdRendering: { ...md, headingWeight: undefined } });
+							}
+							const n = Number(v);
+							if (!Number.isFinite(n)) return false;
+							return onSectionChange({
+								...appearance,
+								mdRendering: { ...md, headingWeight: Math.min(900, Math.max(100, Math.round(n))) },
+							});
+						}}
+					/>
+				</span>
 			</SettingsRow>
+				</SettingsCard>
+			</SettingsGroup>
 		</>
 	);
 }
@@ -654,29 +765,14 @@ export function GraphSection({
 	// for — never a second hand-rolled default.
 	const resolved = resolveSettings(graph === undefined ? null : { version: 1, graph }).graph;
 	return (
-		<>
-			{/* EXTRACTION (renamed, owner 2026-10-06): this switch is the DATA
-			    channel — the pipeline, the auditor, the prober's graph tools. It
-			    was born labeled "Graph" and that label lied once the rendering
-			    switch below arrived: off ≠ no graph, off = the graph stops
-			    growing. The testid keeps the old name's shape (row-enabled) so
-			    this stays one rename, not a test re-pin. */}
+		<SettingsCard>
 			<SettingsRow label="Extraction" hint="Off = the graph stops growing" testid="graph-row-enabled">
 				<Toggle
 					checked={graph?.enabled ?? true}
 					label="extraction enabled"
-					onChange={(on) =>
-						// Compose, never replace-whole (the section PUT is, but the
-					// row must not drop its sibling field — fixed with the budget
-					// row's arrival: the old { enabled: on } wiped a stored budget).
-						onSectionChange({ ...graph, enabled: on })
-					}
+					onChange={(on) => onSectionChange({ ...graph, enabled: on })}
 				/>
 			</SettingsRow>
-			{/* GRAPH RENDERING (owner, 2026-10-06 — the release graph-controls
-			    round): display-only. Off = the home shows the chains view
-			    instead of the canvas. The ledgers, the pipeline, everything
-			    data keeps working — that is the extraction switch above. */}
 			<SettingsRow label="Graph rendering" hint="Off = home shows the chains view" testid="graph-row-rendering">
 				<Toggle
 					checked={graph?.rendering ?? true}
@@ -691,21 +787,17 @@ export function GraphSection({
 			>
 				<CommitInput
 					type="number"
+					unit="tok"
 					value={String(graph?.extractionChunkTokens ?? "")}
 					placeholder={String(resolved.extractionChunkTokens)}
 					ariaLabel="extraction chunk budget"
 					testid="input-chunk-tokens"
 					onCommit={(v) => {
-						// Empty = factory default (the fix-wave discipline): absence is
-						// the unset for numbers — Number("") is 0, so clamping would
-						// write the floor instead of unsetting.
 						if (v === "") {
 							return onSectionChange({ ...graph, extractionChunkTokens: undefined });
 						}
 						const n = Number(v);
-						if (!Number.isFinite(n) || n <= 0) return false; // bad input: no write
-						// Mirror the server sanitize exactly: floor only (cost
-						// protection), no ceiling — a big budget is the user's call.
+						if (!Number.isFinite(n) || n <= 0) return false;
 						return onSectionChange({
 							...graph,
 							extractionChunkTokens: Math.max(EXTRACTION_CHUNK_TOKENS_FLOOR, Math.round(n)),
@@ -713,6 +805,6 @@ export function GraphSection({
 					}}
 				/>
 			</SettingsRow>
-		</>
+		</SettingsCard>
 	);
 }

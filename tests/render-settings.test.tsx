@@ -64,7 +64,7 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 			["core-plugins", "Core plugins", "plug"],
 			["plugins", "Community plugins", "puzzle"],
 		];
-		assert.ok(document.querySelector('[data-testid="settings-nav"]')!.classList.contains("w-48"), "approved 192px sidebar leaves room for the icon and Community plugins label");
+		assert.ok(document.querySelector('[data-testid="settings-nav"]')!.classList.contains("w-52"), "grouped sidebar leaves room for icons and labels");
 		assert.ok(document.querySelector('[data-testid="settings-dialog"]')!.classList.contains("w-[920px]"), "overall dialog width is unchanged");
 		const buttons = [...document.querySelectorAll('[data-testid="settings-nav"] button')];
 		assert.deepEqual(buttons.map(button => button.textContent), expected.map(([, label]) => label));
@@ -114,10 +114,10 @@ describe("the shared settings dropdown trigger", () => {
 		for (const [html, id] of surfaces) {
 			const tag = tagOf(html, id);
 			const classes = tag.match(/class="([^"]+)"/)![1]!.split(" ");
-			for (const token of ["h-7", "rounded-sm", "border", "border-border", "bg-background", "px-1.5", "font-ui", "text-xs", "hover:border-muted-foreground/50"]) {
+			for (const token of ["h-7", "rounded-md", "border", "border-border", "bg-background", "px-2", "font-ui", "text-xs", "hover:border-muted-foreground/60"]) {
 				assert.ok(classes.includes(token), `${id}: ${token}`);
 			}
-			assert.ok(html.includes("▾"), `${id}: shared dropdown indicator`);
+			assert.ok(html.includes('data-icon="chevron-down"'), `${id}: shared dropdown indicator`);
 		}
 	});
 
@@ -134,7 +134,7 @@ describe("the shared settings dropdown trigger", () => {
 describe("Providers settings-label typography", () => {
 	it("Language uses the standard sans SettingsRow label without changing its mono trigger", () => {
 		const html = renderToStaticMarkup(<DictationLanguageSetting />);
-		assert.ok(html.includes('<span class="block font-prose text-(length:--lh-prose-size)">Language</span>'));
+		assert.ok(html.includes('<span class="block font-ui text-sm font-medium text-foreground">Language</span>'));
 		assert.ok(tagOf(html, "dictation-language").includes("font-ui text-xs"));
 	});
 
@@ -422,17 +422,17 @@ describe("AppearanceSection (thin SSR)", () => {
 		for (const id of ["input-background", "input-bold-color", "input-italic-color", "input-color-warning"]) {
 			assert.ok(html.includes(`data-testid="${id}"`), id);
 		}
-		assert.match(html, new RegExp(`Empty = ${mocha.colors.warning}`));
+		assert.ok(tagOf(html, "input-color-warning").includes(`placeholder="${mocha.colors.warning}"`));
 		assert.ok(tagOf(html, "input-color-surface").includes(`placeholder="${mocha.colors.surface}"`));
 		assert.ok(html.includes('data-testid="colors-reset"'));
 	});
 
-	it("an override shows in its input and its swatch; the theme stays the hint", () => {
+	it("an override shows in its input and its swatch; the theme stays the placeholder", () => {
 		const html = renderAppearance({ theme: "catppuccin-mocha", background: "#101010", colors: { warning: "#fab387" } });
 		assert.ok(tagOf(html, "input-background").includes('value="#101010"'));
 		assert.ok(tagOf(html, "input-color-warning").includes('value="#fab387"'));
 		assert.ok(tagOf(html, "swatch-warning").includes("#fab387"));
-		assert.match(html, /Empty = #1e1e2e/, "the background hint is Mocha's, not the override");
+		assert.ok(tagOf(html, "input-background").includes('placeholder="#1e1e2e"'), "the background placeholder is Mocha's, not the override");
 	});
 
 	it("typography keeps its rows; prose size resolves against the factory", () => {
