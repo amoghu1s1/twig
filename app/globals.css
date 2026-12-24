@@ -15,17 +15,10 @@
  *     future settings UI reassigns them (configurable per the owner).
  */
 
-/* The no-ring law (owner, UI round 2026-10-01): the browser's default
-   focus/focus-visible outline appears NOWHERE in the app. Pointer focus
-   never showed it; any keypress while a clicked element still held focus
-   DID (:focus-visible re-evaluates on key input — a clicked sidebar
-   session lit up when the quiz's ←/→ were pressed). Surfaces carry their
-   own hover/active/selected affordances; the dock's keyboard walk uses
-   its own ring utilities, unaffected by an outline reset. */
-*:focus,
-*:focus-visible {
-	outline: none;
-}
+/* Focus outline lives in @layer base below so Tailwind utility classes
+   (outline-none + focus-visible:ring-*) on Button/Input/Textarea win cleanly
+   without double-painting, while raw native controls still get a clear
+   keyboard focus-visible outline. Pointer clicks never trigger :focus-visible. */
 
 /* Palette (owner's hexes): main #141414, raised #1C1C1C, edges #434343.
    Mono chrome = JetBrains Mono; prose = Source Sans 3; titles = CMU Serif.
@@ -83,6 +76,10 @@
 	--lh-prose-width: 46rem;
 	/* Markdown heading weight (appearance settings; 900 = the Black cut). */
 	--lh-heading-weight: 900;
+	/* Restrained directional elevation & top-edge highlight (anti-slop v2). */
+	--lh-shadow-pop: 0 2px 8px -2px rgb(0 0 0 / 0.36), 0 1px 2px rgb(0 0 0 / 0.24);
+	--lh-shadow-dialog: 0 12px 32px -8px rgb(0 0 0 / 0.56), 0 2px 6px -1px rgb(0 0 0 / 0.32);
+	--lh-inset-top: inset 0 1px 0 color-mix(in oklab, var(--foreground) 7%, transparent);
 }
 
 /* The light variant ("paper": #f5f5f3 page, white raised surfaces). The
@@ -115,6 +112,9 @@
 	--lh-line-strong: var(--foreground);
 	--lh-ink-strong: var(--foreground);
 	--lh-ink-italic: var(--foreground);
+	--lh-shadow-pop: 0 2px 8px -2px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.06);
+	--lh-shadow-dialog: 0 12px 32px -8px rgb(0 0 0 / 0.16), 0 2px 6px -1px rgb(0 0 0 / 0.08);
+	--lh-inset-top: inset 0 1px 0 color-mix(in oklab, white 72%, transparent);
 }
 
 /* CMU Serif bold (titles) — bundled local file, no CDN dependency. */
@@ -127,11 +127,11 @@
 }
 
 @theme inline {
-	/* Chrome/code = JetBrains Mono; sans surfaces follow the reading font
-	   (Source Sans 3 by default). The loading-face variables attach in
-	   app/layout.tsx. Keep the sans alias pointed at the RUNTIME prose token,
-	   not the loading face, so font-sans also honors Appearance changes. */
-	--font-ui: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+	/* Chrome = Source Sans 3; code/data = JetBrains Mono; sans surfaces follow
+	   the reading font (Source Sans 3 by default). The loading-face variables
+	   attach in app/layout.tsx. Keep the sans alias pointed at the RUNTIME
+	   prose token so font-sans honors Appearance changes. */
+	--font-ui: var(--font-sans3), ui-sans-serif, system-ui, sans-serif;
 	--font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
 	--font-sans: var(--font-prose);
 	/* The modular type ladder — each size carries its own line-height.
@@ -196,6 +196,56 @@
 @layer base {
 	* {
 		border-color: var(--color-border);
+	}
+	*:focus {
+		outline: none;
+	}
+	*:focus-visible {
+		outline: 2px solid color-mix(in oklab, var(--ring) 65%, transparent);
+		outline-offset: 2px;
+	}
+}
+
+/* Unified tonal elevation & selective graph glass (anti-slop v2). */
+.lh-surface-pop {
+	box-shadow: var(--lh-inset-top), var(--lh-shadow-pop);
+}
+
+.lh-surface-dialog {
+	box-shadow: var(--lh-inset-top), var(--lh-shadow-dialog);
+}
+
+/* Crafted translucent glass reserved exclusively for floating controls over
+   the interactive graph canvas (never over flat or scrolling chrome). */
+.lh-glass {
+	background: color-mix(in oklab, var(--card) 78%, transparent);
+	border-color: color-mix(in oklab, var(--foreground) 12%, var(--border));
+	box-shadow: var(--lh-inset-top), var(--lh-shadow-pop);
+	-webkit-backdrop-filter: blur(12px) saturate(1.25);
+	backdrop-filter: blur(12px) saturate(1.25);
+}
+
+.light .lh-glass {
+	background: color-mix(in oklab, var(--card) 82%, transparent);
+	border-color: color-mix(in oklab, var(--foreground) 10%, var(--border));
+}
+
+@keyframes lh-pop-enter {
+	from {
+		transform: translateY(2px) scale(0.985);
+	}
+	to {
+		transform: translateY(0) scale(1);
+	}
+}
+
+.lh-pop-enter {
+	animation: lh-pop-enter 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.lh-pop-enter {
+		animation: none;
 	}
 }
 
@@ -323,23 +373,27 @@ body {
 	background: var(--color-muted-foreground);
 }
 
-/* Dock variant swap — quick fade/rise on content change; the shell's HEIGHT
-   morph is separate (WAAPI in DockOverlay). Re-applied via class toggling, no
-   remount, so collapsed-question state survives. */
+/* Dock variant swap — subtle rise on content change without hiding content
+   behind opacity: 0; the shell's HEIGHT morph is separate (WAAPI in
+   DockOverlay). Re-applied via class toggling, no remount. */
 @keyframes dock-variant-in {
 	from {
-		opacity: 0;
-		transform: translateY(6px);
+		transform: translateY(4px);
 	}
 
 	to {
-		opacity: 1;
 		transform: translateY(0);
 	}
 }
 
 .dock-variant {
 	animation: dock-variant-in 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.dock-variant {
+		animation: none;
+	}
 }
 
 /* ============================================================
@@ -517,11 +571,9 @@ body {
    (200ms sidebar, 150ms here); honors reduced-motion by appearing. */
 @keyframes settings-pop {
 	from {
-		opacity: 0;
-		scale: 0.98;
+		scale: 0.985;
 	}
 	to {
-		opacity: 1;
 		scale: 1;
 	}
 }
@@ -673,11 +725,9 @@ body {
    cards; honors reduced-motion by appearing. */
 @keyframes lh-card-enter {
 	from {
-		opacity: 0;
 		transform: translateY(4px);
 	}
 	to {
-		opacity: 1;
 		transform: translateY(0);
 	}
 }

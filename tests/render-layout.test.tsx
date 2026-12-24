@@ -78,12 +78,10 @@ describe("status chrome speaks the theme tokens", () => {
 				}}
 			/>,
 		);
-		// The shared StatusBadge paints the success chip at 15% via color-mix;
-		// the bg-success/10 class elsewhere in the card belongs to the selected
-		// option row, not the verdict chip.
+		// The shared StatusBadge carries the success ink and self-colored border.
 		assert.match(out, /data-slot="status-badge"/);
 		assert.match(out, /color:var\(--lh-success\)/);
-		assert.match(out, /color-mix\(in oklab, var\(--lh-success\) 15%, transparent\)/);
+		assert.match(out, /border-color:color-mix\(in oklab, var\(--lh-success\) 32%, var\(--border\)\)/);
 		assert.match(out, />correct</);
 		assert.doesNotMatch(out, /green-500/);
 	});

@@ -6,12 +6,12 @@ export function StatusBadge({ text, color }: { text: string; color?: string }) {
 		<span
 			data-slot="status-badge"
 			className={cn(
-				"rounded px-1.5 py-0.5 font-ui text-xs font-medium uppercase tracking-wide",
-				color === undefined && "bg-muted text-muted-foreground",
+				"rounded-sm border border-border/70 bg-card px-1.5 py-0.5 font-ui text-xs font-medium",
+				color === undefined && "text-muted-foreground",
 			)}
 			style={color === undefined ? undefined : {
 				color,
-				backgroundColor: `color-mix(in oklab, ${color} 15%, transparent)`,
+				borderColor: `color-mix(in oklab, ${color} 32%, var(--border))`,
 			}}
 		>
 			{text}

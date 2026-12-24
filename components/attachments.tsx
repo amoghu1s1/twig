@@ -170,7 +170,7 @@ export function useAttachmentDraft(onUploaded?: (records: AttachmentRecord[]) =>
 }
 
 const REMOVE_BUTTON =
-	"flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+	"flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 function Chip({ name, detached, onRemove, onOpen }: { name: string; detached?: boolean; onRemove?: () => void; onOpen?: () => void }) {
 	const className = "flex max-w-56 items-center gap-1 rounded-full border border-border bg-card py-1 pr-0.5 pl-2.5 font-ui text-xs text-foreground";

@@ -14,10 +14,11 @@ import CopyMathAsTex from "@/components/copy-math-as-tex";
 import { SYSTEM_MODE_SCRIPT } from "@/src/core";
 import { readThemeBoot } from "@/src/server";
 
-// Chrome = JetBrains Mono, teaching prose = Source Sans 3 (with bundled
-// Atkinson Hyperlegible Next and Lexend alternatives), titles = CMU Serif
-// (the bundled lh-cmu @font-face in globals.css — no CDN).
-const ui = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" });
+// Chrome & default reading prose = Source Sans 3 (with bundled Atkinson
+// Hyperlegible Next and Lexend alternatives); code/data & opt-in mono reading
+// font = JetBrains Mono (preload: false so first paint only fetches Source
+// Sans 3); titles = CMU Serif (bundled lh-cmu @font-face in globals.css).
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", preload: false });
 const prose = Source_Sans_3({ subsets: ["latin"], variable: "--font-sans3" });
 // Opt-in reading fonts only (preload:false): --font-atkinson/--font-lexend
 // enter the prose stack solely when the reader picks that family in
@@ -43,7 +44,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 		<html
 			lang="en"
 			data-lh-mode={mode}
-			className={`${renderedMode} ${ui.variable} ${prose.variable} ${atkinson.variable} ${lexend.variable}`}
+			className={`${renderedMode} ${mono.variable} ${prose.variable} ${atkinson.variable} ${lexend.variable}`}
 			style={vars as React.CSSProperties}
 			suppressHydrationWarning
 		>
