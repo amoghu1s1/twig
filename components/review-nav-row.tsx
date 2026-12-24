@@ -16,12 +16,12 @@ export function ReviewDoor({ dueCount, onOpen }: { dueCount: number; onOpen: () 
 			type="button"
 			data-testid="nav-review"
 			onClick={onOpen}
-			className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+			className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 font-prose text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 		>
-			<RepeatIcon className="size-3" />
+			<RepeatIcon className="size-3.5" />
 			Review
 			{dueCount > 0 && (
-				<span data-testid="nav-review-count" className="ml-auto tabular-nums text-foreground">
+				<span data-testid="nav-review-count" className="ml-auto font-mono text-xs tabular-nums text-foreground">
 					{dueCount}
 				</span>
 			)}

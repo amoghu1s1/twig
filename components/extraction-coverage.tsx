@@ -6,6 +6,7 @@ import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { useSettingsSaved } from "@/components/settings-signal";
 import { formatTokens } from "@/components/usage-format";
+import { BrailleSpinner } from "@/components/braille-spinner";
 import { Hint } from "@/components/ui/hint";
 import { timeAgo } from "@/components/sidebar";
 import { resolveSettings } from "@/src/core";
@@ -190,8 +191,8 @@ export function CoverageMenuBody({
 		<div data-testid="ctx-coverage" className="flex flex-col gap-1 px-2.5 pt-1 pb-2">
 			{busy ? (
 				<span className="flex items-center gap-1.5 text-muted-foreground" data-testid="ctx-coverage-running">
-					<span className="size-1.5 animate-pulse rounded-full bg-foreground/70" aria-hidden />
-					extracting…
+					<BrailleSpinner label="Extracting" />
+					Extracting…
 				</span>
 			) : complete ? (
 				<span className="text-muted-foreground">fully extracted</span>
@@ -323,7 +324,7 @@ export function CoverageRing({ chatId, refreshKey = 0 }: { chatId: string; refre
 					ref={panelRef}
 					data-testid="coverage-ring-popover"
 					style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }}
-					className="absolute top-full right-0 mt-1.5 w-64 rounded-xl border bg-card p-3 text-xs shadow-xl"
+					className="lh-surface-pop lh-pop-enter absolute top-full right-0 mt-1.5 w-64 rounded-xl border bg-card p-3 text-xs"
 				>
 					<CoverageRingDetail coverage={coverage} chunkTokens={graph.chunkTokens} />
 				</div>
@@ -340,7 +341,8 @@ export function CoverageRingGlyph({ fill, running }: { fill: number; running: bo
 	return (
 		<svg
 			viewBox="0 0 16 16"
-			className={running ? "size-full animate-pulse" : "size-full"}
+			data-running={running ? "true" : undefined}
+			className="size-full"
 			aria-hidden="true"
 		>
 			<circle cx="8" cy="8" r="6" fill="none" strokeWidth="2.5" className="stroke-border" />
@@ -350,7 +352,7 @@ export function CoverageRingGlyph({ fill, running }: { fill: number; running: bo
 				r="6"
 				fill="none"
 				strokeWidth="2.5"
-				className="stroke-foreground/70"
+				className={running ? "stroke-foreground" : "stroke-foreground/70"}
 				strokeDasharray={`${fill * C} ${C}`}
 				strokeLinecap="round"
 				transform="rotate(-90 8 8)"

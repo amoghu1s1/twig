@@ -123,7 +123,7 @@ function ImageLightbox({ url, onClose }: { url: string; onClose: () => void }) {
 			data-testid="image-lightbox"
 			tabIndex={-1}
 			onKeyDown={onKeyDown}
-			className="absolute inset-0 z-50 flex items-center justify-center bg-background/80 p-6 backdrop-blur-sm"
+			className="absolute inset-0 z-50 flex items-center justify-center bg-background/92 p-6"
 		>
 			<div className="absolute right-4 top-4 z-10 flex gap-2">
 				<button type="button" aria-label="Zoom in" onClick={() => zoomBy(STEP)} className={btn}>

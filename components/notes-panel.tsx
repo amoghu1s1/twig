@@ -259,7 +259,7 @@ export function NotesChip() {
 					blurAfterPointerClick(e);
 					controller?.setOpen(!visible);
 				}}
-				className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+				className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground"
 			>
 				<NotebookPenIcon className="size-3.5 text-primary" aria-hidden />
 				Notes

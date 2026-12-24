@@ -28,6 +28,7 @@
  */
 
 import { cloneElement, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { BrailleSpinner } from "@/components/braille-spinner";
 import { MaximizeIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import {
@@ -132,7 +133,7 @@ function MermaidInline({ chart }: { chart: string }) {
 	if (incomplete || (svg === null && error === null)) {
 		return (
 			<div data-testid="md-mermaid" className="my-4 flex justify-center p-4" aria-busy="true">
-				<span className="inline-block size-4 animate-spin rounded-full border border-current border-b-2 text-muted-foreground" />
+				<BrailleSpinner label="Rendering diagram" className="text-muted-foreground" />
 			</div>
 		);
 	}

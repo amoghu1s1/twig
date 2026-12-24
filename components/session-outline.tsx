@@ -272,7 +272,7 @@ export function SessionOutlineChip({
 						blurAfterPointerClick(e);
 						setOpen((v) => !v);
 					}}
-					className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+					className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
 				>
 					<ListTreeIcon className="size-3.5 text-primary" aria-hidden />
 					Outline
@@ -283,7 +283,7 @@ export function SessionOutlineChip({
 					role="dialog"
 					aria-label="Session outline"
 					data-testid="session-outline-popover"
-					className="lh-no-drag absolute right-0 top-full z-50 mt-2 flex max-h-[70vh] w-80 flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl"
+					className="lh-no-drag lh-surface-pop lh-pop-enter absolute right-0 top-full z-50 mt-2 flex max-h-[70vh] w-80 flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground"
 				>
 					<div className="flex items-center gap-2 border-b px-3 py-2">
 						<SearchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -314,7 +314,7 @@ export function SessionOutlineChip({
 						)}
 						{nodes.length > 0 && (
 							<section>
-								<div className="mb-1 px-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+								<div className="mb-1 px-1.5 text-xs font-medium text-muted-foreground">
 									Strands
 								</div>
 								<div className="flex flex-col gap-0.5">
@@ -348,7 +348,7 @@ export function SessionOutlineChip({
 						)}
 						{filteredHeadings.length > 0 && (
 							<section>
-								<div className="mb-1 px-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+								<div className="mb-1 px-1.5 text-xs font-medium text-muted-foreground">
 									Headings
 								</div>
 								<div className="flex flex-col gap-0.5">
@@ -371,7 +371,7 @@ export function SessionOutlineChip({
 						)}
 						{filteredQuestions.length > 0 && (
 							<section>
-								<div className="mb-1 px-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+								<div className="mb-1 px-1.5 text-xs font-medium text-muted-foreground">
 									Questions
 								</div>
 								<div className="flex flex-col gap-0.5">
@@ -385,12 +385,12 @@ export function SessionOutlineChip({
 											}}
 											className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-accent"
 										>
-											<span className="shrink-0 text-[10px] font-medium uppercase text-muted-foreground">
+											<span className="shrink-0 text-xs font-medium text-muted-foreground">
 												{q.kindLabel}
 											</span>
 											<span className="min-w-0 flex-1 truncate">{q.excerpt}</span>
 											{q.badge && (
-												<span className="shrink-0 text-[10px] text-muted-foreground">{q.badge}</span>
+												<span className="shrink-0 text-xs text-muted-foreground">{q.badge}</span>
 											)}
 										</button>
 									))}
@@ -399,7 +399,7 @@ export function SessionOutlineChip({
 						)}
 						{filteredHighlights.length > 0 && (
 							<section>
-								<div className="mb-1 px-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+								<div className="mb-1 px-1.5 text-xs font-medium text-muted-foreground">
 									Highlights
 								</div>
 								<div className="flex flex-col gap-0.5">

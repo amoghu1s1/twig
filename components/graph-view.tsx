@@ -70,7 +70,9 @@ import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImpo
 import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider } from "@/components/settings/controls";
 import Link from "next/link";
-import { FileTextIcon, ListTreeIcon, Loader2Icon, RotateCcwIcon, SearchIcon, SettingsIcon, WaypointsIcon } from "@/components/icons";
+import { FileTextIcon, ListTreeIcon, RotateCcwIcon, SearchIcon, SettingsIcon } from "@/components/icons";
+import { BrailleSpinner } from "@/components/braille-spinner";
+import { LhMark } from "@/components/lh-mark";
 import { incrementalLayout, propositionSessionHref, seededRandom, storedPropositionNodes, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { CLUSTER_LIGHTNESS, fitTransform, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
 import { GraphCostControl } from "@/components/graph-cost-control";
@@ -309,11 +311,17 @@ function tokenHex(cssVar: string): string {
  *  while repeated feeds (snapshot refetches, focus ticks) reuse the
  *  string instead of paying a computed-style read each time. */
 let bodyFontCache: { mode: string; colors: unknown; fontFamily: string } | null = null;
+function resolveCanvasFontFamily(): string {
+	const root = getComputedStyle(document.documentElement);
+	const raw = root.getPropertyValue("--font-prose").trim();
+	if (!raw) return getComputedStyle(document.body).fontFamily;
+	return raw.replace(/var\((--[^,)]+)(?:,[^)]+)?\)/g, (_, name: string) => root.getPropertyValue(name).trim() || "sans-serif");
+}
 function bodyFontFamily(mode: string, colors: unknown): string {
 	if (bodyFontCache && bodyFontCache.mode === mode && bodyFontCache.colors === colors) {
 		return bodyFontCache.fontFamily;
 	}
-	const fontFamily = getComputedStyle(document.body).fontFamily;
+	const fontFamily = resolveCanvasFontFamily();
 	bodyFontCache = { mode, colors, fontFamily };
 	return fontFamily;
 }
@@ -369,7 +377,7 @@ function GraphSettingsControl({
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen((o) => !o)}
-				className={`flex size-9 items-center justify-center rounded-xl border bg-card/85 shadow-lg backdrop-blur transition-colors hover:bg-accent ${
+				className={`lh-glass flex size-9 items-center justify-center rounded-xl border transition-colors hover:bg-accent ${
 					open ? "text-foreground" : "text-muted-foreground hover:text-foreground"
 				}`}
 			>
@@ -388,7 +396,7 @@ function GraphSettingsControl({
 				// (pr-2.5) -> scrollbar -> 10px (p-2.5) -> panel edge. The
 				// scrollbar itself does NOT move: it stays pinned at the same
 				// distance from the panel's right border.
-				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 flex max-h-[60vh] w-72 flex-col rounded-xl border bg-card/85 p-2.5 shadow-lg backdrop-blur">
+				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="lh-glass lh-pop-enter absolute right-0 top-full mt-2 flex max-h-[60vh] w-72 flex-col rounded-xl border p-2.5">
 					<div className="flex flex-col gap-2 overflow-y-auto pr-2.5">
 							{/* Size/zoom/region sliders: LADDER-mapped 0-100, step 10 (11
 							    stops, every DEFAULT dead-center at 50, every value a nice
@@ -778,7 +786,7 @@ export function GraphChromeRow({
 	return (
 		<>
 			{!isEmpty && (
-				<div className="graph-chrome-fade-in w-56 min-w-0 shrink rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
+				<div className="lh-glass graph-chrome-fade-in w-56 min-w-0 shrink rounded-xl border px-1 py-[3px]">
 					<Hint
 						// ⌘F focuses node search (surface-scoped registry action).
 						label="Search nodes"
@@ -794,18 +802,18 @@ export function GraphChromeRow({
 							placeholder="Search nodes…"
 							aria-label="Search nodes"
 							spellCheck={false}
-							className="h-7 w-full rounded-lg border bg-background pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
+							className="h-7 w-full rounded-lg border bg-background/90 pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
 						/>
 					</div>
 					</Hint>
 					{noMatch && (
-						<div className="px-1.5 pt-1 text-[11px] text-muted-foreground">No matching nodes.</div>
+						<div className="px-1.5 pt-1 text-xs text-muted-foreground">No matching nodes.</div>
 					)}
 				</div>
 			)}
 			{/* The chain table (chains overlay, owner plan 2026-09-29). Own
 			    container (36px band), between the search and Import. */}
-			<div className="graph-chrome-fade-in shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
+			<div className="lh-glass graph-chrome-fade-in shrink-0 rounded-xl border px-1 py-[3px]">
 					<Hint label="Every reasoning chain" side="bottom">
 						<button
 							type="button"
@@ -843,7 +851,7 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 		<>
 			<ToolContentResponse
 				mode="static"
-				className={`${NODE_CARD_TYPE} font-medium [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.375]`}
+				className={`${NODE_CARD_TYPE} font-semibold [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.375]`}
 			>
 				{name}
 			</ToolContentResponse>
@@ -1564,8 +1572,8 @@ export const GraphView = memo(function GraphView({
 				// The empty graph keeps the first action clear without zero-valued statistics.
 				<div className="flex h-full w-full items-center justify-center px-4">
 					<div className="flex flex-col items-center gap-3 text-center text-muted-foreground">
-						<WaypointsIcon className="size-10 opacity-40" strokeWidth={1.25} />
-						<div className="text-lg font-medium text-foreground">Knowledge graph</div>
+						<LhMark className="size-8 text-muted-foreground/45" />
+						<div className="font-title text-2xl text-foreground">Knowledge graph</div>
 						<div className="max-w-sm text-sm">
 							<p>Start a session to begin learning.</p>
 							<p className="mt-1 text-xs">Attach your material with the paperclip or drag and drop.</p>
@@ -1599,7 +1607,7 @@ export const GraphView = memo(function GraphView({
 					onClose={() => { setCtxNode(null); return "closed"; }}
 					testid="node-context-menu"
 					preferredSide="down"
-					menuClass="flex w-fit flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
+					menuClass="lh-surface-pop lh-pop-enter flex w-fit flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs"
 				>
 					<button
 						type="button"
@@ -1698,12 +1706,12 @@ export const GraphView = memo(function GraphView({
 			{pipelineRuns.map((run) => (
 				<div
 					key={run.id}
-					className="flex items-center gap-2 rounded-full border bg-card/85 px-3 py-1.5 text-xs text-muted-foreground shadow-lg backdrop-blur"
+					className="lh-glass flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground"
 				>
-					<Loader2Icon className="size-3.5 shrink-0 animate-spin" />
+					<BrailleSpinner label="Pipeline running" />
 					<span className="capitalize">{run.phase}</span>
 					<span className="max-w-48 truncate text-foreground">{run.title}</span>
-					<span className="tabular-nums">{Math.max(0, Math.round((Date.now() - run.startedAt) / 1000))}s</span>
+					<span className="font-mono tabular-nums">{Math.max(0, Math.round((Date.now() - run.startedAt) / 1000))}s</span>
 				</div>
 			))}
 			</div>
@@ -1718,7 +1726,7 @@ export const GraphView = memo(function GraphView({
 					// lh-no-drag: the card is placed anywhere on the canvas —
 					// when it lands in the top strip it must stay interactive
 					// over home.tsx's drag surface (2026-09-17).
-					className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
+					className="lh-no-drag lh-surface-pop absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left"
 				>
 					<NodeCardText name={selected.node.name} statement={selected.node.statement} />
 					{selected.sourceIds.length > 0 ? (

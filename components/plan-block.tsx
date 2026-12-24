@@ -301,9 +301,8 @@ export const GRAPH_PAD = 8;
  *  reaches GLOW_MARGIN + 3·GLOW_BLUR past the node — any surface that
  *  shows the glow must pad its viewBox by GLOW_REACH or the blur clips
  *  at the frame edge (owner: extend the container padding to fit it). */
-export const GLOW_MARGIN = 8;
-export const GLOW_BLUR = 5;
-export const GLOW_REACH = GLOW_MARGIN + 3 * GLOW_BLUR;
+/** Current-node double-outline offset (replaces blurred halo filter). */
+export const CURRENT_OUTLINE_OFFSET = 3;
 /** Node titles render at text-xs (12.5px) in svg units. The in-chat block
  *  scales up to fill the column but NEVER past the chat prose size
  *  (--lh-prose-size, 16px — the ladder's reading rung) — the width cap
@@ -577,12 +576,6 @@ export function PlanDiagram({
 				>
 					<path d={ARROW_HEAD} className="fill-border" />
 				</marker>
-				{/* The current node's highlight: a faint yellow fill BLURRED so it
-				    bleeds out over the node's edges (owner). Generous filter region
-				    so the blur never clips at its own bounds. */}
-				<filter id={`${markerId}-glow`} x="-60%" y="-60%" width="220%" height="220%">
-					<feGaussianBlur stdDeviation={GLOW_BLUR} />
-				</filter>
 			</defs>
 			{edges.map((e) => {
 				// Dagre's route for this edge: border-intersected waypoints —
@@ -624,7 +617,8 @@ export function PlanDiagram({
 				// horizontally too now (text-first sizing round, 2026-10-07).
 				const h = layout.nodeH.get(n.id) ?? NODE_H;
 				const w = layout.nodeW.get(n.id) ?? NODE_W_MIN;
-				const y0 = (h - lines.length * LINE_H) / 2 + 10;
+				const y0 = h / 2 - ((lines.length - 1) * LINE_H) / 2;
+				const pickOffset = glow ? CURRENT_OUTLINE_OFFSET + 3 : 3;
 				return (
 					<g
 						key={n.id}
@@ -640,26 +634,22 @@ export function PlanDiagram({
 							strokeWidth={STROKE_W}
 						/>
 						{glow && (
-							// The current node's highlight: faint yellow, blurred so it
-							// bleeds over the edges — static, no pulse (owner, round 6).
-							// Paints ABOVE the box fill (owner, round 10): the round-9
-							// background fill no longer dims the glow inside the box,
-							// while edges behind the box still dim under that fill.
 							<rect
-								x={-GLOW_MARGIN}
-								y={-GLOW_MARGIN}
-								width={w + 2 * GLOW_MARGIN}
-								height={h + 2 * GLOW_MARGIN}
-								className="fill-yellow-400/25"
-								filter={`url(#${markerId}-glow)`}
+								x={-CURRENT_OUTLINE_OFFSET}
+								y={-CURRENT_OUTLINE_OFFSET}
+								width={w + 2 * CURRENT_OUTLINE_OFFSET}
+								height={h + 2 * CURRENT_OUTLINE_OFFSET}
+								className="fill-none stroke-foreground"
+								strokeWidth={1.5}
+								data-testid="plan-current-outline"
 							/>
 						)}
 						{pickedId === n.id && !monochrome && (
 							<rect
-								x={-3}
-								y={-3}
-								width={w + 6}
-								height={h + 6}
+								x={-pickOffset}
+								y={-pickOffset}
+								width={w + 2 * pickOffset}
+								height={h + 2 * pickOffset}
 								className="fill-none stroke-primary"
 								strokeWidth={1.5}
 								data-testid="plan-picked-outline"
@@ -671,6 +661,7 @@ export function PlanDiagram({
 								x={w / 2}
 								y={y0 + i * LINE_H}
 								textAnchor="middle"
+								dominantBaseline="central"
 								className={monochrome ? MONO_TEXT : TEXT[status]}
 							>
 								{line}
@@ -725,7 +716,7 @@ export function PlanBlock({ data, onOpen }: { data: PlanBlockData; onOpen: () =>
 // ─── The live plan popup ──────────────────────────────────────────────────────
 /** The popup shows the glow, so its frame pads by the glow's reach —
  *  the in-chat block (monochrome, no glow) stays tight at GRAPH_PAD. */
-const POPUP_PAD = GLOW_REACH;
+const POPUP_PAD = 12;
 
 // The pan/zoom math now lives in components/pan-zoom.ts (shared with the
 // mermaid focus overlay since the session-overlay wave, 2026-09-19) — same
@@ -890,7 +881,7 @@ export function PlanPopup({
 			// SESSION-SCOPED (absolute, not fixed): the chat page mounts this
 			// INSIDE the session-area div — below the drag bar, right of the
 			// sidebar. 80% + blur: the transcript ghosts through.
-			className="pointer-events-auto absolute inset-0 z-40 flex flex-col bg-background/80 p-4 backdrop-blur-sm"
+			className="pointer-events-auto absolute inset-0 z-40 flex flex-col bg-background/95 p-4"
 			// Ranked inside the session's bounded view stack, below app modals.
 			style={{ zIndex: 100 + layer.order }}
 			role="region"
@@ -901,7 +892,7 @@ export function PlanPopup({
 		>
 			<div className="mb-2 flex items-center gap-2">
 				<span className="text-sm font-medium">The plan</span>
-				<span className="text-xs text-muted-foreground">live — statuses derive from your check outcomes</span>
+				<span className="text-xs text-muted-foreground">live: statuses derive from your check outcomes</span>
 				<Hint label="Close" binding="escape" side="left">
 <button
 					type="button"
@@ -982,7 +973,7 @@ export function PlanPopup({
 								{picked && tree.nodes.some((n) => n.id === picked) ? (
 									<div
 										data-testid="plan-read-deeper"
-										className="pointer-events-auto flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 font-ui text-xs shadow-lg"
+										className="lh-surface-pop pointer-events-auto flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 font-ui text-xs"
 									>
 										<span className="max-w-[18rem] truncate font-medium">{tree.nodes.find((n) => n.id === picked)!.title}</span>
 										{onJumpToNode && (
@@ -995,7 +986,7 @@ export function PlanPopup({
 													onJumpToNode(picked);
 													onClose();
 												}}
-												className="flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-1 font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-45"
+												className="flex items-center gap-1 rounded-md border border-border bg-background px-2.5 py-1 font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-45"
 											>
 												<CornerDownRightIcon className="size-3.5" /> Jump to lesson
 											</button>
@@ -1012,7 +1003,7 @@ export function PlanPopup({
 													if (err) setReadError(err);
 													else onClose();
 												}}
-												className="flex items-center gap-1.5 rounded-full bg-primary px-2.5 py-1 font-medium text-primary-foreground hover:bg-primary/80 disabled:opacity-60"
+												className="flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 font-medium text-primary-foreground hover:bg-primary/80 disabled:opacity-60"
 											>
 												<BookOpenIcon className="size-3.5" /> Read deeper
 											</button>
@@ -1020,7 +1011,7 @@ export function PlanPopup({
 										{readError && <span className="text-destructive">{readError}</span>}
 									</div>
 								) : (
-									<span className="rounded-full bg-background/70 px-2.5 py-1 font-ui text-xs text-muted-foreground/70">
+									<span className="rounded-md bg-background/85 px-2.5 py-1 font-ui text-xs text-muted-foreground/80">
 										{onReadDeeper && onJumpToNode
 											? "Click an idea to jump to it or read deeper"
 											: onReadDeeper
@@ -1038,7 +1029,7 @@ export function PlanPopup({
 									type="button"
 									aria-label="Zoom out"
 									onClick={() => stepZoom(1 / 1.25)}
-									className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
+									className="lh-surface-pop pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 								>
 									<MinusIcon className="size-3.5" />
 								</button>
@@ -1049,7 +1040,7 @@ export function PlanPopup({
 									aria-label="Fit plan to screen"
 									onClick={fitView}
 									data-testid="plan-popup-fit"
-									className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
+									className="lh-surface-pop pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 								>
 									<MaximizeIcon className="size-3.5" />
 								</button>
@@ -1059,7 +1050,7 @@ export function PlanPopup({
 									type="button"
 									aria-label="Zoom in"
 									onClick={() => stepZoom(1.25)}
-									className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
+									className="lh-surface-pop pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 								>
 									<PlusIcon className="size-3.5" />
 								</button>

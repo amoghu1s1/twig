@@ -308,7 +308,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 				// view's floating top-right buttons (import notes, gear,
 				// coverage) — blurred, fuller opacity, shadowed — so the
 				// graph no longer bleeds through these pills.
-				className="flex items-center gap-1.5 rounded-full border bg-card/85 px-2.5 py-1 shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+				className="lh-surface-pop flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1 transition-colors hover:border-border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
 			>
 				{/* Just the level — the button reads like the model button reads
 				   the model name (owner, stats-control round 1). */}
@@ -327,7 +327,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 					anchorRef={containerRef}
 					testid="model-menu" onClose={() => { setOpen(null); return "closed"; }}
 					preferredSide="up"
-					menuClass="flex w-[22rem] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl"
+					menuClass="lh-surface-pop lh-pop-enter flex w-[22rem] flex-col rounded-xl border bg-card p-2 text-xs"
 				>
 					{error && <div className="mb-1.5 text-destructive">{error}</div>}
 					<ModelMenuList
@@ -351,7 +351,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 					anchorRef={containerRef}
 					testid="thinking-menu" onClose={() => { setOpen(null); return "closed"; }}
 					preferredSide="up"
-					menuClass="flex w-44 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
+					menuClass="lh-surface-pop lh-pop-enter flex w-44 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs"
 				>
 					<ThinkingMenuList
 						levels={catalog ? levels : []}

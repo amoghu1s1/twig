@@ -289,9 +289,9 @@ export function SidebarToggle() {
 					type="button"
 					data-testid="closed-sidebar-activity"
 					onClick={toggle}
-					aria-label={`${activeCount} background ${activeCount === 1 ? "process" : "processes"} running — open sidebar`}
-					title={`${activeCount} background ${activeCount === 1 ? "process" : "processes"} running — click to open sidebar`}
-					className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-card/70 px-2 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					aria-label={`${activeCount} background ${activeCount === 1 ? "process" : "processes"} running: open sidebar`}
+					title={`${activeCount} background ${activeCount === 1 ? "process" : "processes"} running: click to open sidebar`}
+					className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 				>
 					<BrailleSpinner />
 					<span className="tabular-nums">{activeCount}</span>
@@ -410,22 +410,18 @@ export const SessionRow = memo(function SessionRow({
 					{sessionMeta(chat)}
 				</span>
 				{tags && tags.length > 0 && (
-					<span data-testid="session-row-tags" className="mt-1 flex flex-wrap items-center gap-1">
-						{tags.slice(0, 2).map((tag) => (
-							<span
-								key={tag}
-								data-testid="session-row-tag"
-								className="inline-block max-w-[8.5rem] truncate rounded-sm border border-border/60 bg-background/60 px-1.5 py-px text-[10px] leading-tight text-muted-foreground"
-							>
-								{tag}
+					<span data-testid="session-row-tags" className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground/80">
+						{tags.slice(0, 2).map((tag, idx) => (
+							<span key={tag} className="inline-flex items-center gap-1.5">
+								{idx > 0 && <span aria-hidden="true" className="text-muted-foreground/50">·</span>}
+								<span data-testid="session-row-tag" className="max-w-[8.5rem] truncate">
+									{tag}
+								</span>
 							</span>
 						))}
 						{tags.length > 2 && (
-							<span
-								data-testid="session-row-tag-overflow"
-								className="inline-block rounded-sm px-1 py-px text-[10px] leading-tight text-muted-foreground/80 tabular-nums"
-							>
-								+{tags.length - 2}
+							<span data-testid="session-row-tag-overflow" className="tabular-nums text-muted-foreground/70">
+								· +{tags.length - 2}
 							</span>
 						)}
 					</span>
@@ -552,7 +548,7 @@ export function SessionTagsDialog({
 			frame={
 				<div
 					data-testid="session-tags-dialog"
-					className="w-full max-w-sm rounded-xl border bg-card p-4 text-xs shadow-2xl"
+					className="lh-surface-dialog w-full max-w-sm rounded-xl border bg-card p-4 text-xs"
 					onClick={(e) => e.stopPropagation()}
 				/>
 			}
@@ -605,7 +601,7 @@ export function SessionTagsDialog({
 
 			{tags.length > 0 && (
 				<div className="mt-3">
-					<div className="mb-1.5 text-[10px] uppercase tracking-widest text-muted-foreground/70">Assigned</div>
+					<div className="mb-1.5 text-xs font-medium text-muted-foreground">Assigned</div>
 					<div className="flex flex-wrap gap-1.5">
 						{tags.map((tag) => (
 							<span
@@ -632,7 +628,7 @@ export function SessionTagsDialog({
 
 			{availableTags.length > 0 && (
 				<div className="mt-3">
-					<div className="mb-1.5 text-[10px] uppercase tracking-widest text-muted-foreground/70">Existing subjects</div>
+					<div className="mb-1.5 text-xs font-medium text-muted-foreground">Existing subjects</div>
 					<div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
 						{availableTags.map((tag) => {
 							const assigned = assignedLower.has(tag.toLowerCase());
@@ -1104,9 +1100,9 @@ export function SessionsSidebar() {
 						data-testid="new-session"
 						title="Teaching"
 						onClick={() => void newSession()}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						className="flex min-w-0 w-full items-center gap-2 rounded-md px-2 py-1.5 font-prose text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
-						<PlusIcon className="size-3 shrink-0" />
+						<PlusIcon className="size-3.5 shrink-0" />
 						<span className="min-w-0 truncate">Teaching</span>
 						<span className="sr-only">create a new teaching session</span>
 					</button>
@@ -1115,9 +1111,9 @@ export function SessionsSidebar() {
 						data-testid="new-session-practice"
 						title="Practice"
 						onClick={() => router.push("/chat/new?mode=practice")}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						className="flex min-w-0 w-full items-center gap-2 rounded-md px-2 py-1.5 font-prose text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
-						<DumbbellIcon className="size-3 shrink-0" />
+						<DumbbellIcon className="size-3.5 shrink-0" />
 						<span className="min-w-0 truncate">Practice</span>
 						<span className="sr-only">create a new practice session</span>
 					</button>
@@ -1128,11 +1124,11 @@ export function SessionsSidebar() {
 						href="/readings"
 						data-testid="nav-readings"
 						className={cn(
-							"flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-							pathname?.startsWith("/readings") && "bg-accent text-foreground",
+							"flex w-full items-center gap-2 rounded-md px-2 py-1.5 font-prose text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+							pathname?.startsWith("/readings") && "bg-accent font-medium text-foreground",
 						)}
 					>
-						<BookOpenIcon className="size-3" />
+						<BookOpenIcon className="size-3.5" />
 						Readings
 					</Link>
 					{/* Mistakes (mistakes fork): every miss from every session,
@@ -1141,17 +1137,17 @@ export function SessionsSidebar() {
 						href="/mistakes"
 						data-testid="nav-mistakes"
 						className={cn(
-							"flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-							pathname?.startsWith("/mistakes") && "bg-accent text-foreground",
+							"flex w-full items-center gap-2 rounded-md px-2 py-1.5 font-prose text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+							pathname?.startsWith("/mistakes") && "bg-accent font-medium text-foreground",
 						)}
 					>
-						<CircleXIcon className="size-3" />
+						<CircleXIcon className="size-3.5" />
 						Mistakes
 					</Link>
 				</PluginSidebarActions>
 
 				<div className="mx-3 mb-2 flex items-center gap-2">
-					<span className="text-xs uppercase tracking-widest text-muted-foreground/70">Sessions</span>
+					<span className="text-xs font-medium text-muted-foreground">Sessions</span>
 					<Hint label="Search sessions" action="sessions-search" side="bottom">
 					<span className="relative flex-1">
 						<Input

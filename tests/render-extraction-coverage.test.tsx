@@ -132,7 +132,7 @@ describe("CoverageMenuBody — the context-menu block", () => {
 			<CoverageMenuBody coverage={coverage({ running: true })} extracting={false} onExtract={() => {}} />,
 		);
 		assert.ok(html.includes('data-testid="ctx-coverage-running"'));
-		assert.match(html, /extracting…/);
+		assert.match(html, /Extracting…/);
 		assert.ok(html.includes(">Running</button>"), "the affordance reads Running while in flight");
 		assert.ok(html.includes("disabled"), "no double-fire");
 	});
@@ -161,9 +161,10 @@ describe("CoverageRingGlyph — the donut", () => {
 		assert.ok(html.includes(`stroke-dasharray="0 ${C}"`));
 	});
 
-	it("running: the whole ring pulses (motion = the working-state signal)", () => {
+	it("running: marks the ring active without pulsing", () => {
 		const html = renderToStaticMarkup(<CoverageRingGlyph fill={0.3} running />);
-		assert.ok(html.includes("animate-pulse"), "the implementer's visual call: pulse, not a spinner");
+		assert.ok(html.includes('data-running="true"'), "marks active extraction cleanly");
+		assert.ok(!html.includes("animate-pulse"), "no animate-pulse");
 	});
 });
 

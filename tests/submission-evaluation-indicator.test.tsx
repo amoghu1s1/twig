@@ -127,6 +127,6 @@ for (const evaluating of [true, false]) test(`pending indicator renders one unch
 	const html = renderToStaticMarkup(<PendingTurnIndicator evaluating={evaluating} />);
 	assert.equal((html.match(/data-testid="braille-spinner"/g) ?? []).length, 1);
 	assert.match(html, new RegExp(`aria-label="${evaluating ? "Evaluating" : "Thinking"}"`));
-	assert.ok(html.includes(evaluating ? "EVALUATING…" : "THINKING…"));
-	assert.ok(!html.includes(evaluating ? "THINKING…" : "EVALUATING…"));
+	assert.ok(html.includes(evaluating ? "Evaluating…" : "Thinking…"));
+	assert.ok(!html.includes(evaluating ? "Thinking…" : "Evaluating…"));
 });

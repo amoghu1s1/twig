@@ -177,7 +177,7 @@ export function ChatTopBar({
 								if (readingsTray.open) readingsTray.setOpen(false);
 								else readingsTray.seam.open();
 							}}
-							className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+							className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
 						>
 							<BookOpenIcon className="size-3.5 text-primary" aria-hidden />
 							Readings
@@ -196,7 +196,7 @@ export function ChatTopBar({
 								blurAfterPointerClick(e);
 								onOpenPlan();
 							}}
-							className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+							className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
 						>
 							<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
 							Plan
@@ -220,7 +220,7 @@ export function ChatTopBar({
 						data-testid="phase-chip"
 						data-phase="practice"
 						aria-hidden="true"
-						className="pointer-events-none flex shrink-0 select-none items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground"
+						className="pointer-events-none flex shrink-0 select-none items-center gap-1 text-xs font-medium text-muted-foreground"
 					>
 						<DumbbellIcon className="size-3" />
 						Practice
@@ -230,7 +230,7 @@ export function ChatTopBar({
 						data-testid="phase-chip"
 						data-phase="capstone"
 						aria-hidden="true"
-						className="pointer-events-none flex shrink-0 select-none items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground"
+						className="pointer-events-none flex shrink-0 select-none items-center gap-1 text-xs font-medium text-muted-foreground"
 					>
 						<ArchiveIcon className="size-3" />
 						Archived capstone

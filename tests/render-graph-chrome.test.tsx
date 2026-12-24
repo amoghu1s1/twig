@@ -137,7 +137,7 @@ describe("node detail card text", () => {
 	it("keeps the card's own type rather than the chat prose font and size", () => {
 		const html = render("Name", "Statement");
 		assert.equal(html.split("[--font-prose:var(--font-ui)]").length - 1, 2, "both lines stay in the UI font");
-		assert.match(html, /class="[^"]*font-medium[^"]*\[--lh-prose-size:var\(--text-sm\)\][^"]*"/, "the name keeps its size and weight");
+		assert.match(html, /class="[^"]*font-semibold[^"]*\[--lh-prose-size:var\(--text-sm\)\][^"]*"/, "the name keeps its size and weight");
 		assert.match(html, /class="[^"]*text-muted-foreground[^"]*\[--lh-prose-size:var\(--text-xs\)\][^"]*"/, "the statement keeps its size and colour");
 	});
 });

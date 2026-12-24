@@ -73,7 +73,7 @@ export function AbortTurnBody({
 	const copy = COPY[mode];
 	const frame = (
 			<div
-				className="mx-4 w-full max-w-sm rounded-xl border bg-card p-5 shadow-lg"
+				className="lh-surface-dialog mx-4 w-full max-w-sm rounded-xl border bg-card p-5"
 				onClick={(e) => e.stopPropagation()}
 			>
 				<h2 className="text-sm font-semibold text-card-foreground" data-testid="abort-turn-title">
@@ -106,7 +106,7 @@ export function AbortTurnBody({
 	);
 	if (renderFrame) return renderFrame(frame);
 	return <div role="dialog" aria-modal="true" aria-label={copy.title} data-testid="abort-turn-dialog"
-		className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm"
+		className="fixed inset-0 z-50 flex items-center justify-center bg-background/85"
 		{...backdropDismiss}>{frame}</div>;
 }
 
@@ -126,7 +126,7 @@ export function AbortTurnDialog({
 	return <AbortTurnBody mode={mode} onClose={onClose} onConfirm={() => onConfirm(mode)} busy={busy}
 		renderFrame={(frame) => <HostDialog open frame={frame} aria-label={COPY[mode].title}
 			onClose={() => { onClose(); return "closed"; }}
-			backdropProps={{ className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm", "data-testid": "abort-turn-dialog" }}>
+			backdropProps={{ className: "fixed inset-0 z-50 flex items-center justify-center bg-background/85", "data-testid": "abort-turn-dialog" }}>
 			{frame.props.children}
 		</HostDialog>} />;
 }
