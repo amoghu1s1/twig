@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 export interface SegmentedOption<T extends string> {
 	value: T;
 	label: string;
+	title?: string;
 	testId?: string;
 }
 
@@ -17,6 +18,7 @@ export function SegmentedControl<T extends string>({
 	testId,
 	size = "default",
 	fullWidth = false,
+	disabled = false,
 	className,
 }: {
 	value: T;
@@ -26,6 +28,7 @@ export function SegmentedControl<T extends string>({
 	testId?: string;
 	size?: "sm" | "default";
 	fullWidth?: boolean;
+	disabled?: boolean;
 	className?: string;
 }) {
 	return (
@@ -49,9 +52,13 @@ export function SegmentedControl<T extends string>({
 						type="button"
 						data-testid={option.testId}
 						aria-pressed={active}
-						onClick={() => onChange(option.value)}
+						title={option.title}
+						disabled={disabled}
+						onClick={() => {
+							if (!active && !disabled) onChange(option.value);
+						}}
 						className={cn(
-							"flex h-full items-center justify-center rounded-sm font-ui text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+							"flex h-full cursor-pointer items-center justify-center rounded-sm font-ui text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
 							size === "sm" ? "px-2" : "px-2.5",
 							fullWidth && "flex-1",
 							active

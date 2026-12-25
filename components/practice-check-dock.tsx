@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckIcon, ChevronRightIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ToolContentResponse } from "@/components/ai-elements/message";
@@ -9,6 +9,7 @@ import { PracticeDockActionBar } from "@/components/practice-dock-actions";
 import { useOptionalInteractionLayers } from "@/components/interaction-layers";
 import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
 import { formatBlockquoteInsertion, type RegisterQuoteTarget } from "@/components/chat/use-quote-router";
+import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { cn } from "@/lib/utils";
 import {
 	gradePracticeCheck,
@@ -67,6 +68,15 @@ export function PracticeCheckDock({
 	const [missedBanner, setMissedBanner] = useState<string | null>(null);
 	const thinkingRef = useRef(thinking);
 	thinkingRef.current = thinking;
+
+	useDictationTarget(
+		useCallback((t: string) => {
+			const next = joinDictation(thinkingRef.current, t);
+			thinkingRef.current = next;
+			setThinking(next);
+		}, []),
+		true,
+	);
 	const thinkingInputRef = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {

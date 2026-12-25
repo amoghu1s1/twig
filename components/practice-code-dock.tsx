@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { CheckIcon, ChevronRightIcon, PlayIcon, XIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ToolContentResponse } from "@/components/ai-elements/message";
@@ -9,6 +9,7 @@ import { HighlightedCode } from "@/components/highlighted-code";
 import { codeRuntimeFor } from "@/components/code-runtime";
 import { PracticeDockActionBar } from "@/components/practice-dock-actions";
 import { formatBlockquoteInsertion, type RegisterQuoteTarget } from "@/components/chat/use-quote-router";
+import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { cn } from "@/lib/utils";
 import {
 	canRun,
@@ -69,6 +70,15 @@ export function PracticeCodeDock({
 	const [thinking, setThinking] = useState("");
 	const thinkingRef = useRef(thinking);
 	thinkingRef.current = thinking;
+
+	useDictationTarget(
+		useCallback((t: string) => {
+			const next = joinDictation(thinkingRef.current, t);
+			thinkingRef.current = next;
+			setThinking(next);
+		}, []),
+		true,
+	);
 	const thinkingInputRef = useRef<HTMLInputElement>(null);
 	const editorRef = useRef<HTMLTextAreaElement>(null);
 	const highlightRef = useRef<HTMLDivElement>(null);

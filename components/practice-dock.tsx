@@ -7,7 +7,7 @@ import type { ViewReaderRef } from "./session-view-readers";
 import { ChevronRightIcon, PaperclipIcon, PenToolIcon, XIcon } from "@/components/icons";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
-import { isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
+import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
@@ -193,40 +193,56 @@ export function PracticeDock({
 		const imgs = imagesRef.current;
 
 		if (action !== "submit") {
-			const text = thinkingRef.current;
-			if (action === "ask" && !text.trim() && imgs.length === 0) {
-				thinkingInputRef.current?.focus();
-				return;
+			const dispatchAction = () => {
+				const text = thinkingRef.current;
+				const currentImgs = imagesRef.current;
+				if (action === "ask" && !text.trim() && currentImgs.length === 0) {
+					thinkingInputRef.current?.focus();
+					return;
+				}
+				// Hint preserves the learner's text draft so they can keep refining in place.
+				if (action !== "hint") {
+					thinkingRef.current = "";
+					setThinking("");
+				}
+				if (currentImgs.length > 0) {
+					imagesRef.current = [];
+					setAttachedImages([]);
+				}
+				setAttachNotice(null);
+				onSubmit(text, action, currentImgs.length > 0 ? currentImgs : undefined);
+			};
+			if (isDictationActive()) {
+				void finishDictation().then(dispatchAction);
+			} else {
+				dispatchAction();
 			}
-			// Hint preserves the learner's text draft so they can keep refining in place.
-			if (action !== "hint") {
-				thinkingRef.current = "";
-				setThinking("");
-			}
-			if (imgs.length > 0) {
-				imagesRef.current = [];
-				setAttachedImages([]);
-			}
-			setAttachNotice(null);
-			onSubmit(text, action, imgs.length > 0 ? imgs : undefined);
 			return;
 		}
 
 		// When there are native attached images and no customInput, pass directly so images reach the turn.
 		if (!customInput && imgs.length > 0) {
-			const text = thinkingRef.current.trim();
-			thinkingRef.current = "";
-			setThinking("");
-			imagesRef.current = [];
-			setAttachedImages([]);
-			setAttachNotice(null);
-			onSubmit(text, "submit", imgs);
+			const dispatchWithImages = () => {
+				const text = thinkingRef.current.trim();
+				const currentImgs = imagesRef.current;
+				thinkingRef.current = "";
+				setThinking("");
+				imagesRef.current = [];
+				setAttachedImages([]);
+				setAttachNotice(null);
+				onSubmit(text, "submit", currentImgs);
+			};
+			if (isDictationActive()) {
+				void finishDictation().then(dispatchWithImages);
+			} else {
+				dispatchWithImages();
+			}
 			return;
 		}
 
 		const prepare = customInput?.prepare ?? onPrepareSubmission;
 		if (prepare) {
-			if (customInput ? !customInput.ready : !thinkingRef.current.trim() && !hasPendingInput) return;
+			if (customInput ? !customInput.ready : !thinkingRef.current.trim() && !hasPendingInput && !isDictationActive()) return;
 			let capturedRevision = editRevision.current;
 			prepare(
 				() => {
@@ -245,12 +261,19 @@ export function PracticeDock({
 			);
 			return;
 		}
-		const text = thinkingRef.current.trim();
-		if (text.length === 0) return;
-		thinkingRef.current = "";
-		setThinking("");
-		setAttachNotice(null);
-		onSubmit(text, "submit");
+		const dispatchDirect = () => {
+			const text = thinkingRef.current.trim();
+			if (text.length === 0) return;
+			thinkingRef.current = "";
+			setThinking("");
+			setAttachNotice(null);
+			onSubmit(text, "submit");
+		};
+		if (isDictationActive()) {
+			void finishDictation().then(dispatchDirect);
+		} else {
+			dispatchDirect();
+		}
 	};
 
 	/* Window-level Enter-from-anywhere only fires while voice dictation is active
@@ -275,7 +298,7 @@ export function PracticeDock({
 
 	const canSubmit = customInput
 		? customInput.ready
-		: thinking.trim().length > 0 || attachedImages.length > 0 || hasPendingInput;
+		: thinking.trim().length > 0 || attachedImages.length > 0 || hasPendingInput || isDictationActive();
 
 	/* ── always mount the expanded form (hidden when collapsed) so cursor/draft/images survive scroll ── */
 	return (

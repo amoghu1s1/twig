@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckSquareIcon, ShieldCheckIcon } from "@/components/icons";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
 	PRACTICE_COACHING_LEVELS,
 	PRACTICE_DEPTHS,
@@ -30,53 +31,17 @@ const PRESENTATION_LABELS: Record<PracticePresentation, { label: string; title: 
 	applied: { label: "Applied", title: "Concrete scenarios, calculations, and debugging" },
 };
 
-function SegmentedDial<T extends string>({
-	testIdPrefix,
-	ariaLabel,
-	options,
-	value,
-	labels,
-	disabled,
-	onChange,
-}: {
-	testIdPrefix: string;
-	ariaLabel: string;
-	options: readonly T[];
-	value: T;
-	labels: Record<T, { label: string; title: string }>;
-	disabled?: boolean;
-	onChange: (next: T) => void;
-}) {
-	return (
-		<div
-			role="group"
-			aria-label={ariaLabel}
-			className="flex items-center rounded-md border border-border/70 bg-background/60 p-0.5"
-		>
-			{options.map((opt) => {
-				const active = value === opt;
-				return (
-					<button
-						key={opt}
-						type="button"
-						data-testid={`${testIdPrefix}-${opt}`}
-						aria-pressed={active}
-						title={labels[opt].title}
-						disabled={disabled}
-						onClick={() => {
-							if (!active) onChange(opt);
-						}}
-						className={cn(
-							"cursor-pointer rounded-sm px-2 py-0.5 font-ui text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-							active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
-						)}
-					>
-						{labels[opt].label}
-					</button>
-				);
-			})}
-		</div>
-	);
+function dialOptions<T extends string>(
+	testIdPrefix: string,
+	options: readonly T[],
+	labels: Record<T, { label: string; title: string }>,
+) {
+	return options.map((opt) => ({
+		value: opt,
+		label: labels[opt].label,
+		title: labels[opt].title,
+		testId: `${testIdPrefix}-${opt}`,
+	}));
 }
 
 /**
@@ -102,30 +67,27 @@ export function PracticeToolbar({
 			className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-background px-4 py-1.5"
 		>
 			<div className="mx-auto flex w-full max-w-[46rem] flex-wrap items-center gap-2">
-				<SegmentedDial
-					testIdPrefix="practice-dial-coaching"
+				<SegmentedControl
+					size="sm"
 					ariaLabel="Coaching level"
-					options={PRACTICE_COACHING_LEVELS}
+					options={dialOptions("practice-dial-coaching", PRACTICE_COACHING_LEVELS, COACHING_LABELS)}
 					value={meta.coaching}
-					labels={COACHING_LABELS}
 					disabled={disabled}
 					onChange={(coaching) => onChange({ coaching })}
 				/>
-				<SegmentedDial
-					testIdPrefix="practice-dial-depth"
+				<SegmentedControl
+					size="sm"
 					ariaLabel="Difficulty and depth"
-					options={PRACTICE_DEPTHS}
+					options={dialOptions("practice-dial-depth", PRACTICE_DEPTHS, DEPTH_LABELS)}
 					value={meta.depth}
-					labels={DEPTH_LABELS}
 					disabled={disabled}
 					onChange={(depth) => onChange({ depth })}
 				/>
-				<SegmentedDial
-					testIdPrefix="practice-dial-style"
+				<SegmentedControl
+					size="sm"
 					ariaLabel="Presentation style"
-					options={PRACTICE_PRESENTATIONS}
+					options={dialOptions("practice-dial-style", PRACTICE_PRESENTATIONS, PRESENTATION_LABELS)}
 					value={meta.presentation}
-					labels={PRESENTATION_LABELS}
 					disabled={disabled}
 					onChange={(presentation) => onChange({ presentation })}
 				/>
@@ -177,30 +139,27 @@ export function PracticeDraftDials({
 			data-testid="practice-draft-dials"
 			className="pointer-events-auto mb-2 flex flex-wrap items-center gap-1.5"
 		>
-			<SegmentedDial
-				testIdPrefix="practice-draft-coaching"
+			<SegmentedControl
+				size="sm"
 				ariaLabel="Coaching level"
-				options={PRACTICE_COACHING_LEVELS}
+				options={dialOptions("practice-draft-coaching", PRACTICE_COACHING_LEVELS, COACHING_LABELS)}
 				value={meta.coaching}
-				labels={COACHING_LABELS}
 				disabled={disabled}
 				onChange={(coaching) => onChange({ ...meta, coaching })}
 			/>
-			<SegmentedDial
-				testIdPrefix="practice-draft-depth"
+			<SegmentedControl
+				size="sm"
 				ariaLabel="Difficulty and depth"
-				options={PRACTICE_DEPTHS}
+				options={dialOptions("practice-draft-depth", PRACTICE_DEPTHS, DEPTH_LABELS)}
 				value={meta.depth}
-				labels={DEPTH_LABELS}
 				disabled={disabled}
 				onChange={(depth) => onChange({ ...meta, depth })}
 			/>
-			<SegmentedDial
-				testIdPrefix="practice-draft-style"
+			<SegmentedControl
+				size="sm"
 				ariaLabel="Presentation style"
-				options={PRACTICE_PRESENTATIONS}
+				options={dialOptions("practice-draft-style", PRACTICE_PRESENTATIONS, PRESENTATION_LABELS)}
 				value={meta.presentation}
-				labels={PRESENTATION_LABELS}
 				disabled={disabled}
 				onChange={(presentation) => onChange({ ...meta, presentation })}
 			/>
