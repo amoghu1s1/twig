@@ -15,6 +15,7 @@ import { parseHTML } from "linkedom";
 import {
 	applyClusterLabels,
 	arrowGeometry,
+	computeFocusNeighborhood,
 	isImpNodeId,
 	boxBlurRound,
 	fitTransform,
@@ -509,6 +510,8 @@ function setupRendererDom(clientWidth = 800, clientHeight = 600): MockCanvasEnv 
 			fillText(text: string, x: number, y: number) {
 				if (!isRegionCanvas) fillTextCalls.push({ text, x, y });
 			},
+			strokeText() {},
+			fillRect() {},
 			createRadialGradient() {
 				return { addColorStop() {} };
 			},
@@ -860,5 +863,34 @@ describe("buildRegions scratch buffer reuse and draw viewport culling", () => {
 			renderer.destroy();
 			env.cleanup();
 		}
+	});
+});
+
+describe("computeFocusNeighborhood (1-hop + imp-chain traversal)", () => {
+	const edges = [
+		{ from: "a", to: "b" },
+		{ from: "b", to: "c" },
+		{ from: "p1", to: "arg_1" },
+		{ from: "p2", to: "arg_1" },
+		{ from: "arg_1", to: "concl" },
+		{ from: "x", to: "y" },
+	];
+
+	it("collects direct 1-hop neighbors and incident edges", () => {
+		const res = computeFocusNeighborhood("a", edges);
+		assert.deepEqual([...res.nodes].sort(), ["a", "b"]);
+		assert.deepEqual(res.edges, [{ from: "a", to: "b" }]);
+	});
+
+	it("traverses through arg_* implication junctions so multi-premise chains illuminate together", () => {
+		const res = computeFocusNeighborhood("p1", edges);
+		assert.deepEqual([...res.nodes].sort(), ["arg_1", "concl", "p1", "p2"]);
+		assert.equal(res.edges.length, 3);
+	});
+
+	it("respects search visibility filters", () => {
+		const res = computeFocusNeighborhood("a", edges, new Set(["a"]));
+		assert.deepEqual([...res.nodes], ["a"]);
+		assert.deepEqual(res.edges, []);
 	});
 });

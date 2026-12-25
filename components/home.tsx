@@ -289,7 +289,7 @@ export function Home({
 						data-testid="home-composer"
 						data-attachment-composer=""
 						data-image-composer
-						className="flex flex-wrap items-end gap-1.5 rounded-2xl border bg-card p-1.5 shadow-lg"
+						className="lh-surface-pop flex flex-wrap items-end gap-1.5 rounded-2xl p-1.5"
 					onSubmit={(e) => {
 						e.preventDefault();
 						void start();
@@ -354,7 +354,7 @@ export function Home({
 										data-testid={`home-mode-${m}`}
 										onClick={() => setMode(m)}
 										className={
-											"flex items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors " +
+											"flex items-center gap-1 rounded-sm px-2 py-0.5 font-ui text-xs font-medium transition-colors " +
 											(mode === m
 												? "bg-accent text-foreground"
 												: "text-muted-foreground hover:text-foreground")

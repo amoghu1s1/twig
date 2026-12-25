@@ -237,7 +237,7 @@ export function Composer({
 						type="submit"
 						data-testid="next-problem-button"
 						aria-label={nextLabel}
-						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium uppercase tracking-wide text-background transition-colors hover:bg-success/85"
+						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium text-background transition-colors hover:bg-success/85"
 					>
 						{nextLabel}
 						<ArrowRightIcon className="size-4" />

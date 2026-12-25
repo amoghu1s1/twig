@@ -461,10 +461,10 @@ function GraphSettingsControl({
 						    the whole build (splat/blur/readback/blit), not just
 						    the paint. */}
 						<div className="mt-1.5 flex flex-col gap-1.5 border-t pt-1.5">
-							<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+							<span className="font-ui text-xs font-medium text-muted-foreground">
 								Regions
 							</span>
-							<label className="flex cursor-pointer items-center justify-between text-[11px] text-muted-foreground">
+							<label className="flex cursor-pointer items-center justify-between text-xs text-muted-foreground">
 								<span>Background colors</span>
 								<input
 									type="checkbox"
@@ -521,7 +521,7 @@ function GraphSettingsControl({
 									}))}
 							/>
 							<label
-								className={`flex items-center justify-between gap-2 text-[11px] text-muted-foreground${!regionTuning.enabled ? " opacity-40" : ""}`}
+								className={`flex items-center justify-between gap-2 text-xs text-muted-foreground${!regionTuning.enabled ? " opacity-40" : ""}`}
 							>
 								<span>Bitmap resolution</span>
 								<select
@@ -547,7 +547,7 @@ function GraphSettingsControl({
 							    the Background colors switch above — labels follow
 							    their own clusterLabels toggle. Size is screen px
 							    (constant at any zoom, unlike node labels). */}
-							<label className="flex cursor-pointer items-center justify-between text-[11px] text-muted-foreground">
+							<label className="flex cursor-pointer items-center justify-between text-xs text-muted-foreground">
 								<span>Cluster labels</span>
 								<input
 									type="checkbox"
@@ -582,7 +582,7 @@ function GraphSettingsControl({
 						    Order (user 2026-09-17): general forces first; depth
 						    anchor + its gray-out-able controls last. */}
 						<div className="mt-1.5 flex flex-col gap-1.5 border-t pt-1.5">
-							<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+							<span className="font-ui text-xs font-medium text-muted-foreground">
 								Physics
 							</span>
 							<SettingSlider
@@ -735,7 +735,7 @@ function GraphSettingsControl({
 								data-testid="graph-settings-reset"
 								aria-label="Restore graph display defaults"
 								onClick={() => changeSettings(() => defaultRenderSettings())}
-								className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-2.5 py-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+								className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-2.5 py-1.5 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 							>
 								<RotateCcwIcon className="size-3.5" />
 								Restore defaults
@@ -1506,6 +1506,8 @@ export const GraphView = memo(function GraphView({
 				edge: tokenHex("--muted-foreground"),
 				label: tokenHex("--muted-foreground"),
 				hoverText: tokenHex("--foreground"),
+				background: tokenHex("--background"),
+				dot: tokenHex("--muted-foreground"),
 				clusterLightness: CLUSTER_LIGHTNESS[resolvedMode],
 			},
 			// Match the app typography (Geist via the body's stack).
@@ -1545,6 +1547,12 @@ export const GraphView = memo(function GraphView({
 		rendererRef.current?.setPhysicsTuning(physicsTuning);
 	}, [physicsTuning, isEmpty, focusTick]);
 
+	// Feed #6 — selected node ring + 1-hop neighborhood illumination while
+	// the node detail card is open.
+	useEffect(() => {
+		rendererRef.current?.setSelectedId(selected?.node.id ?? null);
+	}, [selected, isEmpty, focusTick]);
+
 	// Open the detail card for a `?node=<id>` deep link once graph data + layout exist.
 	useEffect(() => {
 		const sel = appliedFocusSelectionRef.current;
@@ -1569,8 +1577,9 @@ export const GraphView = memo(function GraphView({
 	return (
 		<div className="relative h-full w-full">
 			{isEmpty ? (
-				// The empty graph keeps the first action clear without zero-valued statistics.
-				<div className="flex h-full w-full items-center justify-center px-4">
+				// The empty graph keeps the first action clear without zero-valued statistics,
+				// optically lifted above the floating home composer.
+				<div className="flex h-full w-full items-center justify-center px-4 pb-36">
 					<div className="flex flex-col items-center gap-3 text-center text-muted-foreground">
 						<LhMark className="size-8 text-muted-foreground/45" />
 						<div className="font-title text-2xl text-foreground">Knowledge graph</div>
