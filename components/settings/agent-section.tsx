@@ -608,25 +608,39 @@ export function AgentSection({
 						<Button
 							type="button"
 							size="xs"
-							variant="ghost"
+							variant={open ? "secondary" : "outline"}
+							data-testid={`prompt-edit-${info.path}`}
 							onClick={() => {
 								setOpenSegment(open ? null : info.path);
 								setSegmentStatus(null);
 							}}
-							className="text-muted-foreground hover:text-foreground"
 						>
-							{open ? "Hide text" : "Show text"}
+							{open ? "Close" : fileExists ? "Edit override" : "Edit"}
 						</Button>
 						{/* Graying ruling: ONLY the toggle dims without an
 						    override file — the file name above stays
-						    full-contrast (the whole-row dim is dead). */}
-						<span className={fileExists ? undefined : "opacity-40"}>
-							<Toggle
-								checked={info.enabled}
-								disabled={!fileExists}
-								label={`prompt ${info.path}`}
-								onChange={(on) => onSectionChange(composePromptSwitch(agent, info.path, on))}
-							/>
+						    full-contrast. Clicking the dimmed wrapper opens
+						    the editor so the control never feels dead. */}
+						<span
+							className={fileExists ? undefined : "cursor-pointer opacity-40"}
+							title={fileExists ? undefined : "Save an override first to enable"}
+							onClick={
+								fileExists
+									? undefined
+									: () => {
+											setOpenSegment(info.path);
+											setSegmentStatus(null);
+										}
+							}
+						>
+							<span className={fileExists ? "inline-flex" : "pointer-events-none inline-flex"}>
+								<Toggle
+									checked={info.enabled}
+									disabled={!fileExists}
+									label={`prompt ${info.path}`}
+									onChange={(on) => onSectionChange(composePromptSwitch(agent, info.path, on))}
+								/>
+							</span>
 						</span>
 					</div>
 				</SettingsRow>
@@ -634,7 +648,7 @@ export function AgentSection({
 					<div className="mb-2 mt-1 flex flex-col gap-2.5 rounded-md border border-border/60 bg-card/50 p-3">
 						<div>
 							<div className="mb-1 flex items-baseline justify-between gap-2">
-								<p className="font-ui text-xs font-medium text-muted-foreground">Source</p>
+								<p className="font-ui text-xs font-medium text-muted-foreground">Default prompt (read-only)</p>
 								<span className="font-mono text-xs tabular-nums text-muted-foreground/70">{sourceLines} lines</span>
 							</div>
 							<textarea
@@ -645,16 +659,27 @@ export function AgentSection({
 							/>
 						</div>
 						<div>
-							<div className="mb-1 flex items-baseline justify-between gap-2">
-								<p className="font-ui text-xs font-medium text-muted-foreground">Override</p>
-								<span className="font-mono text-xs tabular-nums text-muted-foreground/70">{draftLines} lines</span>
+							<div className="mb-1 flex items-center justify-between gap-2">
+								<p className="font-ui text-xs font-medium text-foreground">Your override</p>
+								<div className="flex items-center gap-2">
+									{draft !== info.sourceText && (
+										<button
+											type="button"
+											onClick={() => setSegmentDraft({ ...segmentDraft, [info.path]: info.sourceText })}
+											className="font-ui text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+										>
+											Copy default to start
+										</button>
+									)}
+									<span className="font-mono text-xs tabular-nums text-muted-foreground/70">{draftLines} lines</span>
+								</div>
 							</div>
 							<textarea
 								value={draft}
 								onChange={(e) => setSegmentDraft({ ...segmentDraft, [info.path]: e.target.value })}
 								aria-label="Your version of the instructions"
-								placeholder="Add your own instructions…"
-								className="h-28 w-full resize-y rounded-md border border-border bg-background p-2.5 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-ring"
+								placeholder="Write or paste custom instructions here, or click “Copy default to start”…"
+								className="h-32 w-full resize-y rounded-md border border-border bg-background p-2.5 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-ring"
 							/>
 						</div>
 						<div className="flex items-center gap-2">
@@ -663,9 +688,9 @@ export function AgentSection({
 								size="xs"
 								variant="default"
 								disabled={!dirty}
-								onClick={() => void saveSegment(info.path, segmentDraft[info.path] ?? "")}
+								onClick={() => void saveSegment(info.path, draft)}
 							>
-								Save
+								Save &amp; enable
 							</Button>
 							{fileExists && (
 								<Button
@@ -675,7 +700,7 @@ export function AgentSection({
 									onClick={() => void deleteSegment(info.path)}
 									className="text-muted-foreground hover:text-destructive"
 								>
-									Delete
+									Delete override
 								</Button>
 							)}
 							{segmentStatus && (
@@ -1189,7 +1214,11 @@ export function AgentSection({
 			)}
 
 			{showGroup("prompts") && (
-			<SettingsGroup label="System prompts" testid="group-prompts">
+			<SettingsGroup
+				label="System prompts"
+				hint="Click Edit on any segment to write a custom override. Saving enables your version automatically."
+				testid="group-prompts"
+			>
 				{prompts === null ? (
 					<p className="text-xs text-muted-foreground/70">Loading prompt segments…</p>
 				) : (
