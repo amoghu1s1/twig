@@ -587,16 +587,16 @@ export const READER_DYSLEXIA_PRESET = {
 
 export const DEFAULT_READER_PREFS: ReaderPrefs = {
 	style: "blur",
-	fontSize: 20,
+	fontSize: 32,
 	autoRead: false,
 	voice: DEFAULT_TTS_VOICE,
 	rate: 1,
 	cloud: false,
-	fontFamily: "inherit",
-	lineHeight: null,
-	letterSpacing: null,
-	wordSpacing: null,
-	spotlight: false,
+	fontFamily: "Lexend",
+	lineHeight: 2.05,
+	letterSpacing: 0.11,
+	wordSpacing: 0.29,
+	spotlight: true,
 };
 
 /** Whether every dyslexia-friendly comfort knob matches the preset. */
@@ -624,8 +624,9 @@ export function parseReaderPrefs(raw: string | null): ReaderPrefs {
 	}
 	const num = (x: unknown, lo: number, hi: number, fallback: number) =>
 		typeof x === "number" && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : fallback;
-	const optNum = (x: unknown, lo: number, hi: number): number | null => {
-		if (typeof x !== "number" || !Number.isFinite(x)) return null;
+	const optNum = (x: unknown, lo: number, hi: number, fallback: number | null): number | null => {
+		if (x === null) return null;
+		if (typeof x !== "number" || !Number.isFinite(x)) return fallback;
 		const rounded = Math.round(Math.min(hi, Math.max(lo, x)) * 100) / 100;
 		return rounded === 0 ? 0 : rounded;
 	};
@@ -640,9 +641,9 @@ export function parseReaderPrefs(raw: string | null): ReaderPrefs {
 			typeof o.fontFamily === "string" && (READER_FONT_FAMILIES as readonly string[]).includes(o.fontFamily)
 				? (o.fontFamily as ReaderFontFamily)
 				: d.fontFamily,
-		lineHeight: optNum(o.lineHeight, READER_LINE_HEIGHT_MIN, READER_LINE_HEIGHT_MAX),
-		letterSpacing: optNum(o.letterSpacing, READER_LETTER_SPACING_MIN, READER_LETTER_SPACING_MAX),
-		wordSpacing: optNum(o.wordSpacing, READER_WORD_SPACING_MIN, READER_WORD_SPACING_MAX),
+		lineHeight: optNum(o.lineHeight, READER_LINE_HEIGHT_MIN, READER_LINE_HEIGHT_MAX, d.lineHeight),
+		letterSpacing: optNum(o.letterSpacing, READER_LETTER_SPACING_MIN, READER_LETTER_SPACING_MAX, d.letterSpacing),
+		wordSpacing: optNum(o.wordSpacing, READER_WORD_SPACING_MIN, READER_WORD_SPACING_MAX, d.wordSpacing),
 		spotlight: typeof o.spotlight === "boolean" ? o.spotlight : d.spotlight,
 	};
 }

@@ -289,25 +289,29 @@ describe("SentenceReader local overrides & Focus spotlight", () => {
 				const sentences = () => [...document.querySelectorAll<HTMLElement>('[data-revealed]')];
 
 				assert.equal(progress(), "1 / 3");
-				// Inherits global tokens by default (none overridden on the reader container).
-				assert.equal(contentDiv().style.getPropertyValue("--lh-prose-leading"), "");
-				assert.equal(contentDiv().style.getPropertyValue("--lh-prose-letter-spacing"), "");
-				assert.equal(contentDiv().style.getPropertyValue("--lh-prose-word-spacing"), "");
-				assert.equal(contentDiv().style.getPropertyValue("--font-prose"), "");
+				// Default reader typography & spotlight preset.
+				assert.equal(contentDiv().style.getPropertyValue("--lh-prose-size"), "32px");
+				assert.equal(contentDiv().style.getPropertyValue("--lh-prose-leading"), "2.05");
+				assert.equal(contentDiv().style.getPropertyValue("--lh-prose-letter-spacing"), "0.11em");
+				assert.equal(contentDiv().style.getPropertyValue("--lh-prose-word-spacing"), "0.29em");
+				assert.match(contentDiv().style.getPropertyValue("--font-prose"), /--font-lexend/);
 
 				// Advance to sentence 2 via Space.
 				await sendKey(" ");
 				assert.equal(progress(), "2 / 3");
 
-				// Enable Spotlight: sentence 1 dims to opacity-45 while sentence 2 stays full contrast.
+				// Spotlight starts ON by default: sentence 1 dims to opacity-45 while sentence 2 stays full contrast.
 				const spotlightBtn = () => document.querySelector<HTMLButtonElement>('[data-testid="sentence-reader-spotlight"]')!;
-				assert.equal(spotlightBtn().getAttribute("aria-pressed"), "false");
-				await act(async () => spotlightBtn().click());
-				assert.equal(progress(), "2 / 3", "clicking Spotlight must not advance sentence");
 				assert.equal(spotlightBtn().getAttribute("aria-pressed"), "true");
 				assert.ok(sentences()[0]!.className.includes("opacity-45"), "earlier sentence dims in spotlight mode");
 				assert.ok(!sentences()[1]!.className.includes("opacity-45"), "active sentence stays full contrast");
 				assert.equal(sentences()[1]!.getAttribute("data-current"), "true");
+				// Toggle Spotlight off and back on without advancing sentence.
+				await act(async () => spotlightBtn().click());
+				assert.equal(progress(), "2 / 3", "clicking Spotlight must not advance sentence");
+				assert.equal(spotlightBtn().getAttribute("aria-pressed"), "false");
+				await act(async () => spotlightBtn().click());
+				assert.equal(spotlightBtn().getAttribute("aria-pressed"), "true");
 
 				// Open Type / Dyslexia popover.
 				const typeTrigger = () => document.querySelector<HTMLButtonElement>('[data-testid="sentence-reader-type-trigger"]')!;

@@ -228,11 +228,11 @@ describe("parseReaderPrefs", () => {
 		assert.equal(p.rate, 0.7);
 		assert.equal(p.voice, DEFAULT_READER_PREFS.voice);
 		assert.equal(p.autoRead, false);
-		assert.equal(p.fontFamily, "inherit");
-		assert.equal(p.lineHeight, null);
-		assert.equal(p.letterSpacing, null);
-		assert.equal(p.wordSpacing, null);
-		assert.equal(p.spotlight, false);
+		assert.equal(p.fontFamily, DEFAULT_READER_PREFS.fontFamily);
+		assert.equal(p.lineHeight, DEFAULT_READER_PREFS.lineHeight);
+		assert.equal(p.letterSpacing, DEFAULT_READER_PREFS.letterSpacing);
+		assert.equal(p.wordSpacing, DEFAULT_READER_PREFS.wordSpacing);
+		assert.equal(p.spotlight, DEFAULT_READER_PREFS.spotlight);
 	});
 
 	it("parses and clamps local typography overrides and spotlight backward-compatibly", () => {
@@ -260,18 +260,18 @@ describe("parseReaderPrefs", () => {
 				spotlight: "yes",
 			}),
 		);
-		assert.equal(clamped.fontFamily, "inherit");
+		assert.equal(clamped.fontFamily, DEFAULT_READER_PREFS.fontFamily);
 		assert.equal(clamped.lineHeight, 2.4);
 		assert.equal(clamped.letterSpacing, 0);
 		assert.equal(clamped.wordSpacing, 0.4);
-		assert.equal(clamped.spotlight, false);
+		assert.equal(clamped.spotlight, DEFAULT_READER_PREFS.spotlight);
 
 		const invalidNumbers = parseReaderPrefs(
 			JSON.stringify({ lineHeight: "1.9", letterSpacing: null, wordSpacing: "bad" }),
 		);
-		assert.equal(invalidNumbers.lineHeight, null);
+		assert.equal(invalidNumbers.lineHeight, DEFAULT_READER_PREFS.lineHeight);
 		assert.equal(invalidNumbers.letterSpacing, null);
-		assert.equal(invalidNumbers.wordSpacing, null);
+		assert.equal(invalidNumbers.wordSpacing, DEFAULT_READER_PREFS.wordSpacing);
 	});
 });
 
