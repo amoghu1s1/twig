@@ -33,6 +33,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run plugins:setup
+      - name: Install bubblewrap sandbox for code-exercise tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run typecheck
       - run: npm test
       - run: npm run lint
