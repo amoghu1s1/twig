@@ -207,11 +207,11 @@ describe("snapshots", () => {
 
 	it("the writer prompt composes base, mode, kind and the shared law", () => {
 		const p = composeWriterPrompt("primer", "model");
-		assert.match(p, /# The writer/);
+		assert.match(p, /# Writing readings/);
 		assert.match(p, /model-knowledge mode/);
 		assert.match(p, /a primer/);
 		assert.match(p, /## Accuracy/);
-		assert.match(composeWriterPrompt("overview", "model"), /Describe the map without deriving it/);
+		assert.match(composeWriterPrompt("overview", "model"), /Map the territory without deriving it/);
 	});
 });
 

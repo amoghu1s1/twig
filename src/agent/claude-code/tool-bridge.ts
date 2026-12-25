@@ -166,6 +166,42 @@ function isAuthorized(header: string | undefined, expected: Buffer): boolean {
 
 const MAX_BRIDGE_BODY_BYTES = 16 * 1024 * 1024;
 
+function readJsonBody(req: http.IncomingMessage): Promise<{ ok: true; parsed: unknown } | { ok: false; status: number }> {
+	return new Promise((resolve) => {
+		const chunks: Buffer[] = [];
+		let receivedBytes = 0;
+		let settled = false;
+		const finish = (result: { ok: true; parsed: unknown } | { ok: false; status: number }) => {
+			if (settled) return;
+			settled = true;
+			resolve(result);
+		};
+		req.on("data", (chunk: Buffer) => {
+			receivedBytes += chunk.length;
+			if (receivedBytes > MAX_BRIDGE_BODY_BYTES) {
+				req.destroy();
+				finish({ ok: false, status: 413 });
+				return;
+			}
+			chunks.push(chunk);
+		});
+		req.on("end", () => {
+			const raw = Buffer.concat(chunks).toString("utf8");
+			if (!raw.trim()) {
+				finish({ ok: true, parsed: undefined });
+				return;
+			}
+			try {
+				finish({ ok: true, parsed: JSON.parse(raw) });
+			} catch {
+				// Let invalid JSON surface cleanly as a JSON-RPC parse error.
+				finish({ ok: false, status: 400 });
+			}
+		});
+		req.on("error", () => finish({ ok: false, status: 400 }));
+	});
+}
+
 function createHttpServer(transport: StreamableHTTPServerTransport, authorization: string): http.Server {
 	const expected = Buffer.from(authorization);
 
@@ -188,18 +224,27 @@ function createHttpServer(transport: StreamableHTTPServerTransport, authorizatio
 			req.destroy();
 			return;
 		}
-		let receivedBytes = 0;
-		const onData = (chunk: Buffer) => {
-			receivedBytes += chunk.length;
-			if (receivedBytes > MAX_BRIDGE_BODY_BYTES) {
-				req.off("data", onData);
-				if (!res.headersSent) res.writeHead(413, { Connection: "close" }).end();
-				req.destroy();
+		const handle = async () => {
+			if (req.method === "POST") {
+				const body = await readJsonBody(req);
+				if (!body.ok) {
+					if (!res.headersSent) {
+						if (body.status === 413) {
+							res.writeHead(413, { Connection: "close" }).end();
+						} else {
+							res.writeHead(400, { "Content-Type": "application/json" }).end(
+								JSON.stringify({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error: Invalid JSON" }, id: null }),
+							);
+						}
+					}
+					return;
+				}
+				await transport.handleRequest(req, res, body.parsed);
+				return;
 			}
+			await transport.handleRequest(req, res);
 		};
-		req.on("data", onData);
-
-		transport.handleRequest(req, res).catch((error: unknown) => {
+		handle().catch((error: unknown) => {
 			console.error("claude-code tool bridge request failed", error);
 
 			if (!res.headersSent) res.writeHead(500);

@@ -549,11 +549,8 @@ class ClaudeProcess implements LiveProcess {
 			try {
 				process.kill(-pid, signal ?? "SIGTERM");
 				return;
-			} catch (err) {
-				if ((err as NodeJS.ErrnoException).code !== "ESRCH") {
-					try { this.child.kill(signal); } catch { /* already gone */ }
-				}
-				return;
+			} catch {
+				// Child may not be a process-group leader (e.g. non-detached launcher) — fall through to direct child.kill().
 			}
 		}
 		try { this.child.kill(signal); } catch { /* already gone */ }
@@ -637,8 +634,7 @@ class ClaudeProcess implements LiveProcess {
 
 	private handleLine(line: string): void {
 		if (this.stopping || !line.trim()) return;
-		let parsed: unknown;
-		try { parsed = JSON.parse(line); } catch { return; }
+		const parsed: unknown = JSON.parse(line);
 		if (this.contextProbe?.handle(parsed)) return;
 		const event = parseCliLine(line);
 		if (!event) return;

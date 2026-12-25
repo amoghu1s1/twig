@@ -229,7 +229,7 @@ describe("side instructions", () => {
 	it("compose the side base with the shared voice/accuracy/formatting appendix", () => {
 		const prompt = composeSideChatInstructions();
 		assert.match(prompt, /## Side questions/);
-		assert.match(prompt, /OPEN question/);
+		assert.match(prompt, /\*\*OPEN\*\* question/);
 		assert.match(prompt, /## Voice/);
 		assert.match(prompt, /## Accuracy/);
 		assert.match(prompt, /## Formatting/);

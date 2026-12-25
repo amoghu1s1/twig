@@ -274,7 +274,8 @@ describe("practice display surfaces", () => {
 		assert.deepEqual(activeProblemOf(messages)?.input, input);
 		const problem = projectView(messages)[0]!.parts.find((p) => p.type === "tool-problem")!;
 		assert.ok(problem.state && problem.toolCallId);
-		assert.deepEqual(problem.input, input);
+		// Active posed problems strip modelSolution from the client view until conclusion.
+		assert.deepEqual(problem.input, { statement: input.statement });
 		const statementHtml = renderToStaticMarkup(<ProblemCard part={{ ...problem, state: problem.state, toolCallId: problem.toolCallId }} />);
 		assertMath(statementHtml);
 		assert.ok(!statementHtml.includes("COMMITTED"));

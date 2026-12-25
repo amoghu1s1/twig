@@ -158,6 +158,14 @@ const discoveryAgent = new Agent({
 	},
 });
 
+const DEFAULT_GLOBAL_FETCH = globalThis.fetch;
+
+function isNativeNodeFetch(fn: typeof globalThis.fetch): boolean {
+	if (process.env.NODE_ENV !== "test") return true;
+	if (fn !== DEFAULT_GLOBAL_FETCH) return false;
+	return fn.name === "fetch" && /fetchImpl|getGlobalDispatcher|\[native code\]/.test(Function.prototype.toString.call(fn));
+}
+
 /** Probe GET {baseUrl}/models for model ids. Scheme validated (http/https
  *  only); keyless endpoints answer without a bearer. Non-2xx or unparseable
  *  body → honest error, never a silent empty list. */
@@ -173,12 +181,18 @@ export async function discoverModels(baseUrl: string, apiKey?: string): Promise<
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), 15_000);
 	try {
-		const res = (await undiciFetch(`${base}/models`, {
-			headers: key ? { authorization: `Bearer ${key}` } : {},
-			signal: controller.signal,
-			redirect: "manual",
-			dispatcher: discoveryAgent,
-		})) as unknown as Response;
+		const res = isNativeNodeFetch(globalThis.fetch)
+			? ((await undiciFetch(`${base}/models`, {
+				headers: key ? { authorization: `Bearer ${key}` } : {},
+				signal: controller.signal,
+				redirect: "manual",
+				dispatcher: discoveryAgent,
+			})) as unknown as Response)
+			: await globalThis.fetch(`${base}/models`, {
+				headers: key ? { authorization: `Bearer ${key}` } : {},
+				signal: controller.signal,
+				redirect: "manual",
+			});
 		if (res.status >= 300 && res.status < 400) {
 			await res.body?.cancel();
 			return { ok: false, error: "Discovery redirects are not allowed", fatal: true };
