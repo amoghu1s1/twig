@@ -223,4 +223,30 @@ describe("foldPracticeLedger & formatPracticeLedgerForPrompt", () => {
 		const finalLedger = foldPracticeLedger(messages);
 		assert.equal(finalLedger.retestQueue.length, 0);
 	});
+
+	it("tracks per-topic mastery rows in free-form sessions without graph targets", () => {
+		const messages: LhMessage[] = [
+			...poseCall("p1", "problem", { statement: "Q1", topic: "Errors and approximations (Unit IV)", mode: "composition", modelSolution: "S" }),
+			...concludeCall("c1", { outcome: "surrendered", verdict: "Missed", rung: "R3", missClass: "wrongMethod", retest: true }),
+			...poseCall("p2", "practice_check", { statement: "Q2", topic: "Quadratic forms", mode: "recall", modelSolution: "S", options: [{ label: "A" }, { label: "B" }], correctAnswer: "A" }),
+			...concludeCall("c2", { outcome: "solved", verdict: "Clean", rung: null, missClass: null, retest: false }),
+			...poseCall("p3", "problem", { statement: "Q3", topic: "errors and approximations (unit iv)", mode: "recall", modelSolution: "S" }),
+			...concludeCall("c3", { outcome: "solved", verdict: "Clean", rung: null, missClass: null, retest: false }),
+		];
+		const ledger = foldPracticeLedger(messages);
+		assert.equal(ledger.targets.length, 0);
+		assert.equal(ledger.topics.length, 2);
+		const errTopic = ledger.topics[0]!;
+		assert.equal(errTopic.name, "Errors and approximations (Unit IV)");
+		assert.equal(errTopic.status, "solid");
+		assert.equal(errTopic.attempts, 2);
+		assert.deepEqual(errTopic.modesTested, ["composition", "recall"]);
+		assert.equal(errTopic.needsRetest, false);
+		const quadTopic = ledger.topics[1]!;
+		assert.equal(quadTopic.name, "Quadratic forms");
+		assert.equal(quadTopic.status, "solid");
+		const formatted = formatPracticeLedgerForPrompt(ledger);
+		assert.match(formatted, /Topics status:/);
+		assert.match(formatted, /Errors and approximations \(Unit IV\): solid/);
+	});
 });

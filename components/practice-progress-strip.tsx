@@ -27,8 +27,9 @@ export function PracticeProgressStrip({ messages }: { messages: readonly LhMessa
 	const [open, setOpen] = useState(false);
 	const ledger = useMemo(() => foldPracticeLedger(messages), [messages]);
 
-	if (ledger.problemsAttempted === 0 && ledger.targets.length === 0) return null;
+	if (ledger.problemsAttempted === 0 && ledger.targets.length === 0 && ledger.topics.length === 0) return null;
 
+	const rows = ledger.targets.length > 0 ? ledger.targets : ledger.topics;
 	const touched = ledger.targets.filter((t) => t.attempts > 0).length;
 	const parts: string[] = [
 		`${ledger.problemsAttempted} ${ledger.problemsAttempted === 1 ? "problem" : "problems"}`,
@@ -42,6 +43,8 @@ export function PracticeProgressStrip({ messages }: { messages: readonly LhMessa
 		parts.push(`${ledger.retestQueue.length} to retest`);
 	}
 
+	const expandable = rows.length > 0 || ledger.retestQueue.length > 0;
+
 	return (
 		<div data-testid="practice-progress-strip" className="border-b border-border/50 bg-background px-4">
 			<div className="mx-auto w-full max-w-[46rem]">
@@ -49,19 +52,19 @@ export function PracticeProgressStrip({ messages }: { messages: readonly LhMessa
 					type="button"
 					data-testid="practice-progress-toggle"
 					aria-expanded={open}
-					disabled={ledger.targets.length === 0 && ledger.retestQueue.length === 0}
+					disabled={!expandable}
 					onClick={() => setOpen((v) => !v)}
 					className="flex w-full cursor-pointer items-center gap-2 rounded-md py-1.5 text-left font-ui text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default disabled:hover:text-muted-foreground"
 				>
-					{(ledger.targets.length > 0 || ledger.retestQueue.length > 0) &&
+					{expandable &&
 						(open ? <ChevronDownIcon className="size-3.5 shrink-0" /> : <ChevronRightIcon className="size-3.5 shrink-0" />)}
 					<span className="tabular-nums">{parts.join(" · ")}</span>
 				</button>
 				{open && (
 					<div data-testid="practice-progress-panel" className="mb-2 space-y-2 rounded-lg border bg-card p-3 text-xs">
-						{ledger.targets.length > 0 && (
+						{rows.length > 0 && (
 							<div className="space-y-1.5">
-								{ledger.targets.map((t) => {
+								{rows.map((t) => {
 									const st = STATUS_BADGE[t.status];
 									return (
 										<div key={t.id} className="flex items-center gap-2">
@@ -83,7 +86,7 @@ export function PracticeProgressStrip({ messages }: { messages: readonly LhMessa
 							</div>
 						)}
 						{ledger.retestQueue.length > 0 && (
-							<div className={ledger.targets.length > 0 ? "border-t border-border/60 pt-2 text-xs text-muted-foreground" : "text-xs text-muted-foreground"}>
+							<div className={rows.length > 0 ? "border-t border-border/60 pt-2 text-xs text-muted-foreground" : "text-xs text-muted-foreground"}>
 								<span className="font-medium text-foreground">Queued for fresh-surface retest: </span>
 								{ledger.retestQueue.map((r) => r.targetNames.join(", ") || r.topic || "untagged").join("; ")}
 							</div>

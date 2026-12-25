@@ -55,6 +55,7 @@ export interface PracticeLedger {
 	problemsRevealed: number;
 	problemsVoided: number;
 	targets: TargetPracticeState[];
+	topics: TargetPracticeState[];
 	retestQueue: PracticeRetestItem[];
 	activeProblem: ActivePracticeCounters | null;
 }
@@ -95,6 +96,8 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 
 	const targetOrder: string[] = [];
 	const targetMap = new Map<string, TargetPracticeState>();
+	const topicOrder: string[] = [];
+	const topicMap = new Map<string, TargetPracticeState>();
 	const ensureTarget = (id: string, name?: string): TargetPracticeState => {
 		let entry = targetMap.get(id);
 		if (!entry) {
@@ -111,6 +114,24 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 			targetOrder.push(id);
 		} else if (name && entry.name === entry.id) {
 			entry.name = name;
+		}
+		return entry;
+	};
+	const ensureTopic = (label: string): TargetPracticeState => {
+		const key = label.trim().toLowerCase();
+		let entry = topicMap.get(key);
+		if (!entry) {
+			entry = {
+				id: `topic:${key}`,
+				name: label.trim(),
+				status: "untested",
+				modesTested: [],
+				attempts: 0,
+				highestRung: null,
+				needsRetest: false,
+			};
+			topicMap.set(key, entry);
+			topicOrder.push(key);
 		}
 		return entry;
 	};
@@ -187,6 +208,7 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 				const targets = normalizeTargets(args.target);
 				const topic = typeof args.topic === "string" && args.topic.trim().length > 0 ? args.topic.trim() : undefined;
 				for (const tid of targets) ensureTarget(tid);
+				if (targets.length === 0 && topic) ensureTopic(topic);
 				activePose = {
 					toolCallId: block.id,
 					toolName: block.name,
@@ -251,6 +273,29 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 					}
 				}
 
+				if (pose.targets.length === 0 && pose.topic) {
+					const t = ensureTopic(pose.topic);
+					t.attempts += 1;
+					if (pose.mode && !t.modesTested.includes(pose.mode)) {
+						t.modesTested.push(pose.mode);
+					}
+					if (rung !== null && (t.highestRung === null || rung > t.highestRung)) {
+						t.highestRung = rung;
+					}
+					if (outcome === "solved" && (rung === null || rung <= 1)) {
+						t.status = "solid";
+						if (!wantsRetest) t.needsRetest = false;
+					} else if (outcome === "solved" || outcome === "solvedWithHints") {
+						if (t.status !== "missed") t.status = "shaky";
+						if (!wantsRetest) t.needsRetest = false;
+					} else if (outcome === "surrendered" || outcome === "movedOn") {
+						t.status = "missed";
+					}
+					if (wantsRetest) {
+						t.needsRetest = true;
+					}
+				}
+
 				// Clear matching queued retests once a later non-voided problem succeeded on those targets.
 				if (clearedTargets.size > 0) {
 					retestQueue = retestQueue.flatMap((item) => {
@@ -298,6 +343,7 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 		problemsRevealed,
 		problemsVoided,
 		targets: targetOrder.map((id) => targetMap.get(id)!),
+		topics: topicOrder.map((key) => topicMap.get(key)!),
 		retestQueue,
 		activeProblem: activePose
 			? {
@@ -390,6 +436,14 @@ export function formatPracticeLedgerForPrompt(
 			const rung = t.highestRung !== null ? ` · max hint R${t.highestRung}` : "";
 			const retest = t.needsRetest ? " · NEEDS RETEST" : "";
 			lines.push(`- [${t.id}] ${t.name}: ${t.status} (attempts: ${t.attempts}, modes: ${modes}${rung}${retest})`);
+		}
+	} else if (ledger.topics.length > 0) {
+		lines.push("", "Topics status:");
+		for (const t of ledger.topics) {
+			const modes = t.modesTested.length > 0 ? t.modesTested.join(", ") : "none yet";
+			const rung = t.highestRung !== null ? ` · max hint R${t.highestRung}` : "";
+			const retest = t.needsRetest ? " · NEEDS RETEST" : "";
+			lines.push(`- ${t.name}: ${t.status} (attempts: ${t.attempts}, modes: ${modes}${rung}${retest})`);
 		}
 	}
 
