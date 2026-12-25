@@ -13,6 +13,7 @@ import { describe, it } from "node:test";
 import { BUILTIN_THEMES } from "../src/core/themes.ts";
 
 const AA_NORMAL = 4.5;
+const AA_UI = 3.0;
 
 /** sRGB relative luminance for #rgb / #rrggbb (WCAG 2.1). */
 function luminance(hex: string): number {
@@ -29,9 +30,9 @@ function contrast(a: string, b: string): number {
 	return (hi! + 0.05) / (lo! + 0.05);
 }
 
-const INKS = ["textMuted", "error", "success", "warning"] as const;
+const INKS = ["text", "textMuted", "bold", "italic", "code", "error", "success", "warning"] as const;
 
-describe("every preset's muted/status tokens clear WCAG AA", () => {
+describe("every preset's readable inks and UI accent clear WCAG AA", () => {
 	for (const theme of BUILTIN_THEMES) {
 		it(`${theme.id} (${theme.mode})`, () => {
 			for (const ink of INKS) {
@@ -43,6 +44,19 @@ describe("every preset's muted/status tokens clear WCAG AA", () => {
 					);
 				}
 			}
+			for (const surface of ["background", "surface"] as const) {
+				const ratio = contrast(theme.colors.accent, theme.colors[surface]);
+				assert.ok(
+					ratio >= AA_UI,
+					`${theme.id}: accent on ${surface} is ${ratio.toFixed(2)}:1 (need ≥ ${AA_UI}:1)`,
+				);
+			}
+			// Toggle checked disc uses --background against --lh-accent.
+			const disc = contrast(theme.colors.background, theme.colors.accent);
+			assert.ok(
+				disc >= AA_UI,
+				`${theme.id}: toggle disc (background) on accent is ${disc.toFixed(2)}:1 (need ≥ ${AA_UI}:1)`,
+			);
 		});
 	}
 });
