@@ -10,6 +10,7 @@ import { createPluginAgentRecordStore } from "../store/plugin-agent-records.ts";
 import { createPluginTaskRecordStore, readPluginTaskRecord, recoverPluginTaskRecords } from "../store/plugin-task-records.ts";
 import corePluginIds from "../../core-plugins.json";
 import { assertGraphFormat } from "../store/graph-format.ts";
+import { readMistakes } from "../store/mistakes.ts";
 import { createPluginLearningData } from "./plugin-learning.ts";
 import { sideChats } from "./side-chat.ts";
 import { createPluginInference } from "./plugin-inference.ts";
@@ -43,6 +44,7 @@ function runtime(): Runtime {
 	if (global.__lhPlugins) return global.__lhPlugins;
 	const learning = createPluginLearningData({
 		directory: PATHS.data, chatStore: stores.chatStore, graphStore: stores.graphStore,
+		readingStore: stores.readingStore, readMistakes,
 		isBusy: isTurnRunning, isCompacting: compactionInFlight,
 		projectSideThreads: (record) => sideChats.projectThreads(record),
 		readMetadata(name) {

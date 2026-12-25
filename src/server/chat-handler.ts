@@ -305,6 +305,65 @@ setJobRespawn((jobId) => void jobRunner.runJob(jobId));
 // tools read it fresh per call (allowed folders + the app's private paths).
 setFileAccessPolicy(fileAccessPolicy);
 
+/**
+ * Run registered plugin prompt middleware and propagate any system-prompt change
+ * into the constructed agent state.
+ *
+ * Pi `Agent` (and Antigravity's ACP proxy over it) derives `state.systemPrompt`
+ * via a read-only getter over `state.messages` (`getCurrentSystemPrompt`), while
+ * provider adapters (Anthropic, OpenAI, Google, Claude Code, Antigravity) read
+ * either the leading `role: "system"` message or `state.systemPrompt`. Updating
+ * the leading system message (preserving tool declarations) keeps every real
+ * provider adapter in sync, and writing `state.systemPrompt` when writable also
+ * keeps test doubles or custom adapters in lockstep. Unmodified prompts leave
+ * `state` untouched.
+ */
+export async function applyPromptMiddleware(
+	constructed: Pick<TeachingAgent, "state">,
+	promptMiddleware: ReturnType<typeof getPluginMiddlewareSync>,
+	context: { chatId: string; agent: "prober" | "teacher" | "practice" },
+): Promise<boolean> {
+	if (!promptMiddleware?.hasPromptHooks() || !constructed.state || typeof constructed.state.systemPrompt !== "string") {
+		return false;
+	}
+	const initialPrompt = constructed.state.systemPrompt;
+	const promptRes = await promptMiddleware.runPrompt({
+		chatId: context.chatId,
+		agent: context.agent,
+		systemPrompt: initialPrompt,
+	});
+	if (promptRes.systemPrompt === initialPrompt) return false;
+	const msgs = Array.isArray(constructed.state.messages) ? constructed.state.messages : [];
+	const first = msgs[0];
+	constructed.state.messages = first?.role === "system"
+		? [{ ...first, content: promptRes.systemPrompt }, ...msgs.slice(1)]
+		: [
+			{
+				role: "system",
+				content: promptRes.systemPrompt,
+				...(Array.isArray(constructed.state.tools) && constructed.state.tools.length > 0
+					? {
+						toolsAdded: constructed.state.tools.map((t) => ({
+							name: t.name,
+							description: t.description,
+							parameters: t.parameters,
+						})),
+					}
+					: {}),
+				timestamp: 0,
+			},
+			...msgs,
+		];
+	if (constructed.state.systemPrompt !== promptRes.systemPrompt) {
+		const desc = Object.getOwnPropertyDescriptor(constructed.state, "systemPrompt");
+		const writable = !desc || desc.writable === true || typeof desc.set === "function";
+		if (writable) {
+			(constructed.state as { systemPrompt: string }).systemPrompt = promptRes.systemPrompt;
+		}
+	}
+	return true;
+}
+
 /** The route-facing entry: parse {chatId, input} and run one turn. */
 export async function handleChatRequest(
 	req: Request,
@@ -1068,22 +1127,8 @@ export async function handleChatInput(
 							agentOpts,
 						);
 
-	const promptMiddleware = getPluginMiddlewareSync();
-	if (promptMiddleware?.hasPromptHooks() && constructed.state && typeof constructed.state.systemPrompt === "string") {
-		const agentKind = record.kind === "practice" ? "practice" : teaching ? "teacher" : "prober";
-		const promptRes = await promptMiddleware.runPrompt({
-			chatId,
-			agent: agentKind,
-			systemPrompt: constructed.state.systemPrompt,
-		});
-		if (promptRes.systemPrompt !== constructed.state.systemPrompt) {
-			const msgs = constructed.state.messages;
-			const first = msgs[0];
-			constructed.state.messages = first?.role === "system"
-				? [{ ...first, content: promptRes.systemPrompt }, ...msgs.slice(1)]
-				: [{ role: "system", content: promptRes.systemPrompt, timestamp: 0 }, ...msgs];
-		}
-	}
+	const agentKind = record.kind === "practice" ? "practice" : teaching ? "teacher" : "prober";
+	await applyPromptMiddleware(constructed, getPluginMiddlewareSync(), { chatId, agent: agentKind });
 
 	// A test-injected agent gets no usage collector (tests assert the
 	// transcript, not the money channel); when it's ours, usage flows through

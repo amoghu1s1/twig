@@ -5,6 +5,7 @@ import type {
 } from "@/src/core";
 
 import { preparePluginShortcut, copyPluginSubmissionTarget, preparePluginSubmissionInterceptor, type PluginSubmissionInterceptor, type PluginSubmissionTarget } from "../src/core/index.ts";
+import { stashOpeningPrompt } from "./opening-prompt.ts";
 import { orderSubmissionInterceptors, type SubmissionInterceptorRegistration } from "./plugin-submission-runner.ts";
 
 export type PluginMount = (container: HTMLElement, signal: AbortSignal) => ReturnType<PluginView["mount"]>;
@@ -518,6 +519,36 @@ export class PluginFrontendManager {
 				pathname: () => this.host.pathname(),
 				openHome: () => { if (this.current(life)) this.host.navigate("/"); },
 				openSession: id => { if (this.current(life)) this.host.navigate(`/chat/${encodeURIComponent(id)}`); },
+				createSession: async input => {
+					if (!this.current(life)) throw new Error("Plugin is no longer active");
+					if (!input || typeof input !== "object") throw new TypeError("Session creation requires an input object");
+					if (typeof input.title !== "string") throw new TypeError("Session title must be a string");
+					if (input.kind !== "teaching" && input.kind !== "practice") {
+						throw new TypeError('Session kind must be "teaching" or "practice"');
+					}
+					if (input.openingPrompt !== undefined && typeof input.openingPrompt !== "string") {
+						throw new TypeError("Session openingPrompt must be a string");
+					}
+					const body = await this.json("/api/chats", {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: JSON.stringify({
+							title: input.title,
+							...(input.kind === "practice" ? { kind: "practice" } : {}),
+						}),
+						signal: life.controller.signal,
+					}) as { id?: unknown };
+					if (!this.current(life)) throw new Error("Plugin is no longer active");
+					if (!body || typeof body.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(body.id)) {
+						throw new Error("Server returned an invalid session id");
+					}
+					if (input.openingPrompt && input.openingPrompt.length > 0) {
+						stashOpeningPrompt(body.id, input.openingPrompt, false);
+					}
+					return { chatId: body.id };
+				},
+				openReading: id => { if (this.current(life)) this.host.navigate(`/readings/${encodeURIComponent(id)}`); },
+				openMistakes: () => { if (this.current(life)) this.host.navigate("/mistakes"); },
 				openView: id => { if (this.current(life)) this.host.navigate(pluginViewPath(info.id, id)); },
 				openSettings: () => { if (this.current(life)) this.host.openSettings?.(info.id); },
 			},

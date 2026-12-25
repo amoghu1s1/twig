@@ -29,5 +29,5 @@ it("plugin learning reader preserves native data and provides reads only", () =>
 	assert.deepEqual(graph.positions, { node: { x: 1, y: 2 } });
 	assert.throws(() => reader.getSession("../../auth"), /Invalid/);
 	assert.throws(() => reader.readGraphFile("../../auth.json" as never), /Unknown/);
-	assert.deepEqual(Object.keys(reader).sort(), ["directory", "getSession", "graph", "listSessions", "readGraphFile"]);
+	assert.deepEqual(Object.keys(reader).sort(), ["directory", "getReading", "getSession", "graph", "listMistakes", "listReadings", "listSessions", "readGraphFile"]);
 });

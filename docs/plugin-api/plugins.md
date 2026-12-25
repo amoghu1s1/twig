@@ -13,6 +13,7 @@
 - [PluginCleanup](#plugincleanup)
 - [PluginCodeBlockProps](#plugincodeblockprops)
 - [PluginCodeBlockRenderer](#plugincodeblockrenderer)
+- [PluginCreateSessionInput](#plugincreatesessioninput)
 - [PluginFrontendContext](#pluginfrontendcontext)
 - [PluginFrontendModule](#pluginfrontendmodule)
 - [PluginGraphFileData](#plugingraphfiledata)
@@ -653,12 +654,50 @@ mount(container: HTMLElement, block: PluginCodeBlockProps): void | PluginCleanup
 
 **Returns:** `void \| PluginCleanup \| Promise<void \| PluginCleanup>`.
 
-## PluginFrontendContext
+## PluginCreateSessionInput
 
-Public SDK type, exported as `PluginFrontendContext`. Import with `import type`; the SDK has no runtime exports.
+Public SDK type, exported as `PluginCreateSessionInput`. Import with `import type`; the SDK has no runtime exports.
 
 Frontend activation scope, once per enabled plugin per window. Registrations,
 subscriptions and UI expire with this activation; backend work is server-owned.
+
+```ts
+export interface PluginCreateSessionInput {
+    title: string;
+    kind: "teaching" | "practice";
+    openingPrompt?: string;
+}
+```
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [title](#plugincreatesessioninput-title)
+- [kind](#plugincreatesessioninput-kind)
+- [openingPrompt](#plugincreatesessioninput-openingprompt)
+
+### PluginCreateSessionInput title
+
+```ts
+title: string;
+```
+
+### PluginCreateSessionInput kind
+
+```ts
+kind: "teaching" | "practice";
+```
+
+### PluginCreateSessionInput openingPrompt
+
+Optional concise learner opening message staged via Twig's opening-prompt handover.
+
+```ts
+openingPrompt?: string;
+```
+
+## PluginFrontendContext
+
+Public SDK type, exported as `PluginFrontendContext`. Import with `import type`; the SDK has no runtime exports.
 
 ```ts
 export interface PluginFrontendContext {
@@ -698,6 +737,11 @@ export interface PluginFrontendContext {
     app: {
         pathname(): string;
         openSession(id: string): void;
+        createSession(input: PluginCreateSessionInput): Promise<{
+            chatId: string;
+        }>;
+        openReading(id: string): void;
+        openMistakes(): void;
         openHome(): void;
         openView(id: string): void;
         openSettings(): void;
@@ -705,7 +749,7 @@ export interface PluginFrontendContext {
 }
 ```
 
-**Related types:** [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginStreamChunk](plugin-v2.md#pluginstreamchunk), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
+**Related types:** [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginCreateSessionInput](plugins.md#plugincreatesessioninput), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginStreamChunk](plugin-v2.md#pluginstreamchunk), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -734,6 +778,9 @@ export interface PluginFrontendContext {
 - [app](#pluginfrontendcontext-app)
 - [app.pathname](#pluginfrontendcontext-apppathname)
 - [app.openSession](#pluginfrontendcontext-appopensession)
+- [app.createSession](#pluginfrontendcontext-appcreatesession)
+- [app.openReading](#pluginfrontendcontext-appopenreading)
+- [app.openMistakes](#pluginfrontendcontext-appopenmistakes)
 - [app.openHome](#pluginfrontendcontext-appopenhome)
 - [app.openView](#pluginfrontendcontext-appopenview)
 - [app.openSettings](#pluginfrontendcontext-appopensettings)
@@ -1095,6 +1142,11 @@ Navigation methods are inert after activation expiry and do not await mounts.
 app: {
     pathname(): string;
     openSession(id: string): void;
+    createSession(input: PluginCreateSessionInput): Promise<{
+        chatId: string;
+    }>;
+    openReading(id: string): void;
+    openMistakes(): void;
     openHome(): void;
     openView(id: string): void;
     openSettings(): void;
@@ -1122,6 +1174,47 @@ openSession(id: string): void;
 | Parameter | Type |
 | --- | --- |
 | `id` | `string` |
+
+**Returns:** `void`.
+
+### PluginFrontendContext app.createSession
+
+Create a native teaching or practice session via POST /api/chats and
+optionally stage an opening prompt for automatic delivery when opened.
+
+```ts
+createSession(input: PluginCreateSessionInput): Promise<{
+    chatId: string;
+}>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `input` | `PluginCreateSessionInput` |
+
+**Returns:** `Promise<{             chatId: string;         }>`.
+
+### PluginFrontendContext app.openReading
+
+Navigate to a native reading by ID.
+
+```ts
+openReading(id: string): void;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `id` | `string` |
+
+**Returns:** `void`.
+
+### PluginFrontendContext app.openMistakes
+
+Navigate to the native Mistakes library.
+
+```ts
+openMistakes(): void;
+```
 
 **Returns:** `void`.
 
@@ -1533,18 +1626,26 @@ export interface PluginLearningData {
     readonly directory: string;
     listSessions(): ChatListItem[];
     getSession(id: string): ChatRecord | null;
+    listReadings(): ReadingSummary[];
+    getReading(id: string): ReadingRecord | null;
+    listMistakes(filter?: {
+        chatId?: string;
+    }): MistakeRecord[];
     graph(): GraphSnapshot;
     readGraphFile<K extends keyof PluginGraphFileData>(name: K): PluginGraphFileData[K];
 }
 ```
 
-**Related types:** [ChatListItem](contracts-chat.md#chatlistitem), [ChatRecord](contracts-chat.md#chatrecord), [GraphSnapshot](contracts-graph.md#graphsnapshot), [PluginGraphFileData](plugins.md#plugingraphfiledata).
+**Related types:** [ChatListItem](contracts-chat.md#chatlistitem), [ChatRecord](contracts-chat.md#chatrecord), [GraphSnapshot](contracts-graph.md#graphsnapshot), [MistakeRecord](mistakes.md#mistakerecord), [PluginGraphFileData](plugins.md#plugingraphfiledata), [ReadingRecord](contracts-readings.md#readingrecord), [ReadingSummary](contracts-readings.md#readingsummary).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
 - [directory](#pluginlearningdata-directory)
 - [listSessions](#pluginlearningdata-listsessions)
 - [getSession](#pluginlearningdata-getsession)
+- [listReadings](#pluginlearningdata-listreadings)
+- [getReading](#pluginlearningdata-getreading)
+- [listMistakes](#pluginlearningdata-listmistakes)
 - [graph](#pluginlearningdata-graph)
 - [readGraphFile](#pluginlearningdata-readgraphfile)
 
@@ -1580,6 +1681,46 @@ getSession(id: string): ChatRecord | null;
 | `id` | `string` |
 
 **Returns:** `ChatRecord \| null`.
+
+### PluginLearningData listReadings
+
+List saved native reading summaries; returns an empty list if none exist.
+
+```ts
+listReadings(): ReadingSummary[];
+```
+
+**Returns:** `ReadingSummary[]`.
+
+### PluginLearningData getReading
+
+Read a complete saved native reading, or null when absent. Invalid IDs throw.
+
+```ts
+getReading(id: string): ReadingRecord | null;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `id` | `string` |
+
+**Returns:** `ReadingRecord \| null`.
+
+### PluginLearningData listMistakes
+
+List saved native mistakes, optionally filtered by session chatId.
+
+```ts
+listMistakes(filter?: {
+    chatId?: string;
+}): MistakeRecord[];
+```
+
+| Parameter | Type |
+| --- | --- |
+| `filter?` | `{         chatId?: string;     }` |
+
+**Returns:** `MistakeRecord[]`.
 
 ### PluginLearningData graph
 

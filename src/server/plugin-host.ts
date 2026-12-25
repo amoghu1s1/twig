@@ -388,6 +388,9 @@ export function createPluginHost(deps: PluginHostDependencies) {
 						get directory() { enforcer.assert("learning:read"); return services.learning.directory; },
 						listSessions() { enforcer.assert("learning:read"); return services.learning.listSessions(); },
 						getSession(id) { enforcer.assert("learning:read"); return services.learning.getSession(id); },
+						listReadings() { enforcer.assert("learning:read"); return services.learning.listReadings(); },
+						getReading(id) { enforcer.assert("learning:read"); return services.learning.getReading(id); },
+						listMistakes(filter) { enforcer.assert("learning:read"); return services.learning.listMistakes(filter); },
 						graph() { enforcer.assert("learning:read"); return services.learning.graph(); },
 						readGraphFile(name) { enforcer.assert("learning:read"); return services.learning.readGraphFile(name); },
 					};

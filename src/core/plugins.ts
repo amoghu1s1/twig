@@ -6,9 +6,13 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "typebox";
 import type { ChatRecord, ChatListItem } from "./contracts/chat.ts";
 import type { ModelCatalogResponse } from "./contracts/models.ts";
+import type { ReadingRecord, ReadingSummary } from "./contracts/readings.ts";
+import type { MistakeRecord } from "./mistakes.ts";
 import type { GraphSnapshot, GraphNode, GraphChain, SessionCheckpoint, CoverageEntry, NotesSource, Position } from "./contracts.ts";
 export type { ChatRecord, ChatListItem } from "./contracts/chat.ts";
 export type { ModelCatalogResponse } from "./contracts/models.ts";
+export type { ReadingRecord, ReadingSummary } from "./contracts/readings.ts";
+export type { MistakeRecord } from "./mistakes.ts";
 export type { GraphSnapshot, GraphNode, GraphChain, SessionCheckpoint, CoverageEntry, NotesSource, Position } from "./contracts.ts";
 import type { ServerEvent } from "./events.ts";
 import type { PluginAgentService, PluginCallPurpose, PluginModelSpec } from "./plugin-agents.ts";
@@ -81,6 +85,12 @@ export interface PluginLearningData {
 	/** Read a complete saved native session, or null when absent. Invalid IDs throw.
 	 * Transcripts preserve learner answers/thinking not represented by the graph. */
 	getSession(id: string): ChatRecord | null;
+	/** List saved native reading summaries; returns an empty list if none exist. */
+	listReadings(): ReadingSummary[];
+	/** Read a complete saved native reading, or null when absent. Invalid IDs throw. */
+	getReading(id: string): ReadingRecord | null;
+	/** List saved native mistakes, optionally filtered by session chatId. */
+	listMistakes(filter?: { chatId?: string }): MistakeRecord[];
 	/** Read the current graph projection and raw records, without a second query
 	 * language. This is not a complete learner-response transcript. */
 	graph(): GraphSnapshot;
@@ -278,6 +288,12 @@ export interface PluginToolRenderer {
 }
 /** Frontend activation scope, once per enabled plugin per window. Registrations,
  * subscriptions and UI expire with this activation; backend work is server-owned. */
+export interface PluginCreateSessionInput {
+	title: string;
+	kind: "teaching" | "practice";
+	/** Optional concise learner opening message staged via Twig's opening-prompt handover. */
+	openingPrompt?: string;
+}
 export interface PluginFrontendContext {
 	readonly manifest: PluginManifest;
 	/** Aborted when this window's activation ends. Use shorter per-mount signals
@@ -364,6 +380,13 @@ export interface PluginFrontendContext {
 		pathname(): string;
 		/** Navigate to a native session by ID; does not create or run a session. */
 		openSession(id: string): void;
+		/** Create a native teaching or practice session via POST /api/chats and
+		 * optionally stage an opening prompt for automatic delivery when opened. */
+		createSession(input: PluginCreateSessionInput): Promise<{ chatId: string }>;
+		/** Navigate to a native reading by ID. */
+		openReading(id: string): void;
+		/** Navigate to the native Mistakes library. */
+		openMistakes(): void;
 		/** Navigate to the host home page. */
 		openHome(): void;
 		/** Navigate to this plugin's registered view ID, not another plugin's view. */

@@ -34,8 +34,10 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 - [contracts-models](contracts-models.md)
 - [contracts-plan](contracts-plan.md)
 - [contracts-practice](contracts-practice.md)
+- [contracts-readings](contracts-readings.md)
 - [events](events.md)
 - [highlights](highlights.md)
+- [mistakes](mistakes.md)
 - [native-messages](native-messages.md)
 - [phases](phases.md)
 - [plugin-agents](plugin-agents.md)
@@ -69,6 +71,7 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [GraphWriteMiddlewareResult](plugin-v2.md#graphwritemiddlewareresult) | `plugin-v2` |
 | [GraphWriteOperation](plugin-v2.md#graphwriteoperation) | `plugin-v2` |
 | [JsonValue](plugin-questions.md#jsonvalue) | `plugin-questions` |
+| [MistakeRecord](mistakes.md#mistakerecord) | `mistakes` |
 | [ModelCatalogResponse](contracts-models.md#modelcatalogresponse) | `contracts-models` |
 | [NativePluginProblemDefinition](plugin-problems.md#nativepluginproblemdefinition) | `plugin-problems` |
 | [NotesSource](contracts-graph.md#notessource) | `contracts-graph` |
@@ -104,6 +107,7 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer) | `plugins` |
 | [PluginComposerProps](plugin-ui.md#plugincomposerprops) | `plugin-ui` |
 | [PluginConfigStore](plugin-v2.md#pluginconfigstore) | `plugin-v2` |
+| [PluginCreateSessionInput](plugins.md#plugincreatesessioninput) | `plugins` |
 | [PluginDialogProps](plugin-ui.md#plugindialogprops) | `plugin-ui` |
 | [PluginDictationHandle](plugin-ui.md#plugindictationhandle) | `plugin-ui` |
 | [PluginDictationProps](plugin-ui.md#plugindictationprops) | `plugin-ui` |
@@ -226,6 +230,8 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PromptMiddlewareContext](plugin-v2.md#promptmiddlewarecontext) | `plugin-v2` |
 | [PromptMiddlewareFn](plugin-v2.md#promptmiddlewarefn) | `plugin-v2` |
 | [PromptMiddlewareResult](plugin-v2.md#promptmiddlewareresult) | `plugin-v2` |
+| [ReadingRecord](contracts-readings.md#readingrecord) | `contracts-readings` |
+| [ReadingSummary](contracts-readings.md#readingsummary) | `contracts-readings` |
 | [SessionCheckpoint](contracts-graph.md#sessioncheckpoint) | `contracts-graph` |
 | [TurnAfterMiddlewareContext](plugin-v2.md#turnaftermiddlewarecontext) | `plugin-v2` |
 | [TurnAfterMiddlewareFn](plugin-v2.md#turnaftermiddlewarefn) | `plugin-v2` |
@@ -275,12 +281,28 @@ These are reachable through public data, event, inheritance or helper-type relat
 - [PracticeDepth](contracts-practice.md#practicedepth) — `contracts-practice`
 - [PracticePresentation](contracts-practice.md#practicepresentation) — `contracts-practice`
 - [PracticeSessionMeta](contracts-practice.md#practicesessionmeta) — `contracts-practice`
+- [FurtherReadingItem](contracts-readings.md#furtherreadingitem) — `contracts-readings`
+- [GlossaryTerm](contracts-readings.md#glossaryterm) — `contracts-readings`
+- [OverviewSection](contracts-readings.md#overviewsection) — `contracts-readings`
+- [ReadingAnchor](contracts-readings.md#readinganchor) — `contracts-readings`
+- [ReadingKind](contracts-readings.md#readingkind) — `contracts-readings`
+- [ReadingMode](contracts-readings.md#readingmode) — `contracts-readings`
+- [ReadingProposition](contracts-readings.md#readingproposition) — `contracts-readings`
+- [ReadingSnapshot](contracts-readings.md#readingsnapshot) — `contracts-readings`
+- [ReadingSource](contracts-readings.md#readingsource) — `contracts-readings`
+- [ReadingStatus](contracts-readings.md#readingstatus) — `contracts-readings`
 - [ServerEvent](events.md#serverevent) — `events`
 - [ServerEvents](events.md#serverevents) — `events`
 - [ServerEventType](events.md#servereventtype) — `events`
 - [ChatHighlight](highlights.md#chathighlight) — `highlights`
 - [HIGHLIGHT_COLORS](highlights.md#highlight_colors) — `highlights`
 - [HighlightColor](highlights.md#highlightcolor) — `highlights`
+- [ERROR_TYPES](mistakes.md#error_types) — `mistakes`
+- [ErrorType](mistakes.md#errortype) — `mistakes`
+- [MistakeAnalysis](mistakes.md#mistakeanalysis) — `mistakes`
+- [MistakeDraft](mistakes.md#mistakedraft) — `mistakes`
+- [MistakeKind](mistakes.md#mistakekind) — `mistakes`
+- [MistakeStatus](mistakes.md#mistakestatus) — `mistakes`
 - [LhMarkerMessage](native-messages.md#lhmarkermessage) — `native-messages`
 - [LhMessage](native-messages.md#lhmessage) — `native-messages`
 - [Phase3](phases.md#phase3) — `phases`
@@ -317,4 +339,4 @@ These are reachable through public data, event, inheritance or helper-type relat
 
 Standard JavaScript/DOM types (`Promise`, `AbortSignal`, `File`, `HTMLElement`, and utility types) use their standard contracts. Pi model/messages/tools and TypeBox schemas use the exact peer versions declared by the bundled SDK's `package.json`. Supply those peers when typechecking; they are development types, not permission to import private LearnHarness runtime modules.
 
-Coverage: **178 public types**, **72 supporting declarations**, **1062 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.
+Coverage: **182 public types**, **88 supporting declarations**, **1152 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.
