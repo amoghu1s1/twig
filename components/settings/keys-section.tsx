@@ -305,7 +305,7 @@ function KeyTableRow({
 				aria-expanded={expanded}
 				data-testid={`${testid}-row`}
 				onClick={() => !envOwned && onToggle()}
-				className={`-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-md px-2 py-2 text-left ${
+				className={`-mx-3.5 flex w-[calc(100%+1.75rem)] items-center justify-between gap-3 px-3.5 py-2.5 text-left ${
 					envOwned ? "cursor-default" : "cursor-pointer transition-colors hover:bg-accent/50"
 				}`}
 			>
@@ -386,7 +386,7 @@ function AddProviderRow({
 				aria-expanded={open}
 				data-testid="add-provider"
 				onClick={() => setOpen((v) => !v)}
-				className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 text-left font-ui text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+				className="-mx-3.5 flex w-[calc(100%+1.75rem)] cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-left font-ui text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
 			>
 				<span className="flex items-center gap-1.5">
 					<PlusIcon aria-hidden="true" className="size-3.5" />
@@ -812,7 +812,7 @@ function CustomEndpointRow({
 				data-testid="custom-endpoint-row-btn"
 				aria-expanded={expanded}
 				onClick={onToggle}
-				className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent/50"
+				className="-mx-3.5 flex w-[calc(100%+1.75rem)] cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-accent/50"
 			>
 				<span className="flex min-w-0 items-center gap-2">
 					<span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${healthy ? "bg-(--lh-mastered)" : "bg-warning"}`} />

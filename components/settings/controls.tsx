@@ -57,7 +57,7 @@ export function SettingsCard({
 		<div
 			data-testid={testid}
 			className={cn(
-				"divide-y divide-border/50 rounded-lg border border-border/60 bg-background/40 px-3.5",
+				"divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60 bg-background/40 px-3.5",
 				className,
 			)}
 		>
