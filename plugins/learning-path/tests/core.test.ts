@@ -180,3 +180,56 @@ test("buildSystemBrief includes watchpoints, linked reading, workspace titles-on
 	assert.ok(res.text.includes("Confused syscall trap"));
 	assert.ok(res.text.includes("trap table at boot time"));
 });
+
+test("completeDraft hydrates uploaded sourceSpine variants and heals real LLM node synonyms", () => {
+	const knownSources = [{
+		sourceId: "08c115c5-eb31-47ac-9f41-1f85335460ae",
+		name: "Modern C23.pdf",
+		uploadedAt: "2026-12-25T14:37:48.768Z",
+		byteSize: 1088384,
+	}];
+
+	// Variant 1: sources with fileName/title (no name/uploadedAt) + description + artifactConfig.prompt
+	const p1 = completeDraft({
+		title: "Modern C23 Mastery",
+		goal: "Become comfortable understanding and writing C.",
+		sourceSpine: {
+			mode: "uploaded",
+			sources: [{ sourceId: "08c115c5-eb31-47ac-9f41-1f85335460ae", fileName: "Modern C23.pdf", title: "Modern C" }],
+		},
+		modules: [{
+			title: "Level 0: Encounter",
+			nodes: [{
+				type: "holistic",
+				title: "How a C Program Becomes Execution",
+				description: "Map how a C program compiles and runs.",
+				sourceAnchor: { reference: "Modern C", chapter: "Ch. 1" },
+				artifactConfig: { type: "relational_map", prompt: "Draw a map." },
+			}],
+		}],
+	}, null, "arch-1", "2026-12-25T14:40:00.000Z", { knownSources });
+	assert.equal(p1.sourceSpine.mode, "uploaded");
+	assert.equal(p1.sourceSpine.sources[0]?.name, "Modern C23.pdf");
+	assert.equal(p1.sourceSpine.sources[0]?.uploadedAt, "2026-12-25T14:37:48.768Z");
+	assert.equal(p1.modules[0]?.nodes[0]?.goal, "Map how a C program compiles and runs.");
+	assert.equal(p1.modules[0]?.nodes[0]?.artifactConfig?.instructions, "Draw a map.");
+
+	// Variant 2: sourceIds array + summary + string sourceAnchor
+	const p2 = completeDraft({
+		title: "Modern C23 Mastery 2",
+		goal: "Learn C memory model.",
+		sourceSpine: { mode: "uploaded", sourceIds: ["08c115c5-eb31-47ac-9f41-1f85335460ae"] },
+		modules: [{
+			title: "Level 0",
+			nodes: [{
+				type: "holistic",
+				title: "Anatomy of C",
+				summary: "See how C grammar and compilation connect.",
+				sourceAnchor: "Modern C, Level 0: Ch. 1",
+			}],
+		}],
+	}, null, "arch-2", "2026-12-25T14:40:00.000Z", { knownSources });
+	assert.equal(p2.sourceSpine.mode, "uploaded");
+	assert.equal(p2.sourceSpine.sources[0]?.name, "Modern C23.pdf");
+	assert.equal(p2.modules[0]?.nodes[0]?.sourceAnchor.reference, "Modern C, Level 0: Ch. 1");
+});

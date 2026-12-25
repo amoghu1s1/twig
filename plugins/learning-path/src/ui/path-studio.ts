@@ -54,6 +54,7 @@ export function mountPathHub(
 	let surfaceHandle: PluginWidgetHandle<unknown> | null = null;
 	let childDisposers: Array<() => void> = [];
 	let architectRef: ReturnType<typeof createArchitectPane> | null = null;
+	let activeArchChatId: string | null = null;
 
 	const showError = (msg: string | null) => {
 		if (disposed || signal.aborted) return;
@@ -77,9 +78,20 @@ export function mountPathHub(
 		stage.replaceChildren();
 	};
 
-	const refreshAll = async (preserveScreen = true) => {
+	const refreshAll = async (opts: { preserveScreen?: boolean; selectCreatedPathId?: string; configOnly?: boolean } = {}) => {
+		const { preserveScreen = true, selectCreatedPathId, configOnly = false } = opts;
 		if (disposed || signal.aborted) return;
 		try {
+			if (configOnly) {
+				const cfgRes = await rpcCall(ctx, "settings.get", {});
+				if (disposed || signal.aborted) return;
+				config = cfgRes.config;
+				// Never unmount an active Architect pane just because settings changed!
+				if (screen === "studio" && rightTab === "architect") return;
+				renderCurrent();
+				return;
+			}
+
 			const [listRes, cfgRes] = await Promise.all([
 				rpcCall(ctx, "paths.list", {}),
 				rpcCall(ctx, "settings.get", {}),
@@ -94,6 +106,13 @@ export function mountPathHub(
 				selectedNodeId = target.nodeId ?? null;
 				screen = "studio";
 				rightTab = "node";
+				rightOpen = true;
+			} else if (selectCreatedPathId && screen === "studio" && !activePathId) {
+				// Architect just created a brand-new path from the solo-Architect view:
+				// seamlessly open Path Studio showing the new topology map beside the live Architect conversation!
+				activePathId = selectCreatedPathId;
+				selectedNodeId = null;
+				rightTab = "architect";
 				rightOpen = true;
 			}
 
@@ -115,6 +134,8 @@ export function mountPathHub(
 					activeWorkspace = null;
 				}
 			}
+			// Preserve live Architect conversation ID across Studio re-renders
+			activeArchChatId = architectRef?.activeChatId() ?? activeArchChatId;
 			renderCurrent();
 		} catch (e) {
 			showError(describeError(e));
@@ -124,6 +145,7 @@ export function mountPathHub(
 	const openPath = (pathId: string, nodeId?: string) => {
 		activePathId = pathId;
 		selectedNodeId = nodeId ?? null;
+		activeArchChatId = null;
 		screen = "studio";
 		rightTab = "node";
 		rightOpen = true;
@@ -136,10 +158,10 @@ export function mountPathHub(
 		activePath = null;
 		activeWorkspace = null;
 		selectedNodeId = null;
+		activeArchChatId = null;
 		rightTab = "architect";
 		rightOpen = true;
 		renderCurrent();
-		architectRef?.startNewDraft();
 	};
 
 	const mountRightContent = (paneBody: HTMLElement, subSig: AbortSignal, inSurface = false) => {
@@ -198,7 +220,7 @@ export function mountPathHub(
 				onError: showError,
 			});
 			architectRef = arch;
-			void arch.loadForPath(activePath);
+			void arch.loadForPath(activePath, activeArchChatId);
 			childDisposers.push(() => arch.dispose());
 		}
 	};
@@ -308,41 +330,51 @@ export function mountPathHub(
 		stage.append(studio);
 	};
 
+	const handleDataEvent = (kind: string, data: unknown) => {
+		if (disposed || signal.aborted) return;
+		if (kind === "architect") {
+			const d = data as { id?: string } | undefined;
+			if (d?.id) architectRef?.onProgress(d.id);
+			return;
+		}
+		if (kind === "settings") {
+			void refreshAll({ configOnly: true });
+			return;
+		}
+		if (kind === "paths") {
+			const d = data as { pathId?: string; reason?: string } | undefined;
+			void refreshAll({ selectCreatedPathId: d?.reason === "architect" ? d.pathId : undefined });
+			return;
+		}
+		if (kind === "workspace" || kind === "bridge") {
+			// Skip destructive re-render when the user is actively composing in the solo Architect view
+			if (screen === "studio" && !activePathId && rightTab === "architect") return;
+			void refreshAll();
+		}
+	};
+
 	// Live SSE stream subscription (ctx.stream) + fallback notifications/resync
 	const startStream = async () => {
 		if (typeof ctx.stream !== "function") return;
 		try {
 			for await (const chunk of ctx.stream(STREAM_RPC_NAME, {}, { signal })) {
 				if (disposed || signal.aborted) break;
-				if (chunk.event === "architect.progress") {
-					const d = chunk.data as { id?: string } | undefined;
-					if (d?.id) architectRef?.onProgress(d.id);
-				} else if (
-					chunk.event === "paths.changed"
-					|| chunk.event === "workspace.changed"
-					|| chunk.event === "settings.changed"
-					|| chunk.event === "bridge.changed"
-				) {
-					void refreshAll();
-				}
+				if (chunk.event === "architect.progress") handleDataEvent("architect", chunk.data);
+				else if (chunk.event === "paths.changed") handleDataEvent("paths", chunk.data);
+				else if (chunk.event === "workspace.changed") handleDataEvent("workspace", chunk.data);
+				else if (chunk.event === "settings.changed") handleDataEvent("settings", chunk.data);
+				else if (chunk.event === "bridge.changed") handleDataEvent("bridge", chunk.data);
 			}
 		} catch { /* fallback notifications stay active */ }
 	};
 	void startStream();
 
 	const unsubNotif = ctx.onNotification((n) => {
-		if (disposed || signal.aborted) return;
-		if (n.topic === EVENT_ARCHITECT_CHANGED) {
-			const d = n.data as { id?: string } | undefined;
-			if (d?.id) architectRef?.onProgress(d.id);
-		} else if (
-			n.topic === EVENT_PATHS_CHANGED
-			|| n.topic === EVENT_WORKSPACE_CHANGED
-			|| n.topic === EVENT_SETTINGS_CHANGED
-			|| n.topic === EVENT_BRIDGE_CHANGED
-		) {
-			void refreshAll();
-		}
+		if (n.topic === EVENT_ARCHITECT_CHANGED) handleDataEvent("architect", n.data);
+		else if (n.topic === EVENT_PATHS_CHANGED) handleDataEvent("paths", n.data);
+		else if (n.topic === EVENT_WORKSPACE_CHANGED) handleDataEvent("workspace", n.data);
+		else if (n.topic === EVENT_SETTINGS_CHANGED) handleDataEvent("settings", n.data);
+		else if (n.topic === EVENT_BRIDGE_CHANGED) handleDataEvent("bridge", n.data);
 	});
 	const unsubResync = ctx.onResync(() => { void refreshAll(); });
 

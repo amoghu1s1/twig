@@ -6,7 +6,7 @@ import {
 	defaultArtifactFor, formatSourceAnchor, parseLearningPath,
 	type ArtifactConfig, type ArtifactType, type ChildSessionKind, type ErrorEntry,
 	type LearningPath, type NodeType, type PathNode, type PluginConfig,
-	type SourceSpine, type WorkspaceManifest,
+	type SourceSpine, type UploadedSourceReference, type WorkspaceManifest,
 } from "./schema.ts";
 import type { ArtifactWidgetTypeId } from "./tool-names.ts";
 
@@ -405,15 +405,157 @@ const valueOfPathWrapper = (args: Record<string, unknown>): Record<string, unkno
 	return args;
 };
 
+export interface CompleteDraftContext {
+	readonly knownSources?: readonly UploadedSourceReference[];
+	readonly knownReadings?: ReadonlyArray<{ readonly id: string; readonly title: string }>;
+}
+
+function hydrateSourceSpine(
+	rawSpine: unknown,
+	ctx: CompleteDraftContext,
+	nowIso: string,
+): unknown {
+	if (!isRecord(rawSpine)) return rawSpine;
+	const sourceById = new Map((ctx.knownSources ?? []).map((s) => [s.sourceId, s] as const));
+	const readingById = new Map((ctx.knownReadings ?? []).map((r) => [r.id, r] as const));
+	const mode = rawSpine.mode;
+
+	const toUploadedRef = (entry: unknown): UploadedSourceReference | null => {
+		if (typeof entry === "string") {
+			const hit = sourceById.get(entry.trim());
+			return hit ?? { sourceId: entry.trim(), name: entry.trim(), uploadedAt: nowIso };
+		}
+		if (!isRecord(entry)) return null;
+		const sid = typeof entry.sourceId === "string" ? entry.sourceId.trim() : typeof entry.id === "string" ? entry.id.trim() : "";
+		if (!sid) return null;
+		const hit = sourceById.get(sid);
+		if (hit) return hit;
+		const name = (typeof entry.name === "string" && entry.name.trim())
+			|| (typeof entry.fileName === "string" && entry.fileName.trim())
+			|| (typeof entry.title === "string" && entry.title.trim())
+			|| sid;
+		const uploadedAt = typeof entry.uploadedAt === "string" && entry.uploadedAt.trim() ? entry.uploadedAt.trim() : nowIso;
+		return { sourceId: sid, name, uploadedAt };
+	};
+
+	const toCanonicalRef = (entry: unknown) => {
+		if (typeof entry === "string" && entry.trim()) return { title: entry.trim(), kind: "textbook" as const };
+		if (!isRecord(entry)) return entry;
+		const title = (typeof entry.title === "string" && entry.title.trim()) || (typeof entry.name === "string" && entry.name.trim()) || "";
+		const kind = entry.kind === "textbook" || entry.kind === "course" || entry.kind === "specification" ? entry.kind : "textbook";
+		return {
+			title,
+			kind,
+			...(typeof entry.author === "string" && entry.author.trim() ? { author: entry.author.trim() } : {}),
+			...(typeof entry.edition === "string" && entry.edition.trim() ? { edition: entry.edition.trim() } : {}),
+		};
+	};
+
+	const toReadingRef = (entry: unknown) => {
+		if (typeof entry === "string") {
+			const id = entry.trim();
+			return { readingId: id, title: readingById.get(id)?.title ?? id };
+		}
+		if (!isRecord(entry)) return null;
+		const id = typeof entry.readingId === "string" ? entry.readingId.trim() : typeof entry.id === "string" ? entry.id.trim() : "";
+		if (!id) return null;
+		const title = (typeof entry.title === "string" && entry.title.trim()) || readingById.get(id)?.title || id;
+		return { readingId: id, title };
+	};
+
+	if (mode === "uploaded") {
+		const rawList = Array.isArray(rawSpine.sources)
+			? rawSpine.sources
+			: Array.isArray(rawSpine.sourceIds)
+				? rawSpine.sourceIds
+				: Array.isArray(rawSpine.references)
+					? rawSpine.references
+					: [];
+		const sources = rawList.map(toUploadedRef).filter((s): s is UploadedSourceReference => s !== null);
+		const supplements = Array.isArray(rawSpine.supplements) ? rawSpine.supplements.map(toCanonicalRef) : undefined;
+		return { mode: "uploaded", sources, ...(supplements?.length ? { supplements } : {}) };
+	}
+
+	if (mode === "reading") {
+		const rawList = Array.isArray(rawSpine.readings)
+			? rawSpine.readings
+			: Array.isArray(rawSpine.readingIds)
+				? rawSpine.readingIds
+				: [];
+		const readings = rawList.map(toReadingRef).filter((r): r is { readingId: string; title: string } => r !== null);
+		const supplements = Array.isArray(rawSpine.supplements) ? rawSpine.supplements.map(toCanonicalRef) : undefined;
+		return { mode: "reading", readings, ...(supplements?.length ? { supplements } : {}) };
+	}
+
+	if (mode === "canonical") {
+		const references = Array.isArray(rawSpine.references) ? rawSpine.references.map(toCanonicalRef) : [];
+		const supplements = Array.isArray(rawSpine.supplements)
+			? rawSpine.supplements.map(toUploadedRef).filter((s): s is UploadedSourceReference => s !== null)
+			: undefined;
+		return { mode: "canonical", references, ...(supplements?.length ? { supplements } : {}) };
+	}
+	return rawSpine;
+}
+
+function healNodeDraft(rawNode: Record<string, unknown>, fallbackRef: string): Record<string, unknown> {
+	const out: Record<string, unknown> = { ...rawNode };
+	// Accept natural LLM synonyms: description/summary -> goal
+	if (typeof out.goal !== "string" || !out.goal.trim()) {
+		const alt = (typeof rawNode.summary === "string" && rawNode.summary.trim())
+			|| (typeof rawNode.description === "string" && rawNode.description.trim())
+			|| (typeof rawNode.objective === "string" && rawNode.objective.trim());
+		if (alt) out.goal = alt;
+	}
+	// Accept string sourceAnchor -> { reference }
+	if (typeof rawNode.sourceAnchor === "string" && rawNode.sourceAnchor.trim()) {
+		out.sourceAnchor = { reference: rawNode.sourceAnchor.trim() };
+	} else if (isRecord(rawNode.sourceAnchor)) {
+		const a = rawNode.sourceAnchor;
+		const ref = (typeof a.reference === "string" && a.reference.trim())
+			|| (typeof a.source === "string" && a.source.trim())
+			|| fallbackRef;
+		out.sourceAnchor = {
+			reference: ref,
+			...(typeof a.chapter === "string" && a.chapter.trim() ? { chapter: a.chapter.trim() } : {}),
+			...(typeof a.section === "string" && a.section.trim() ? { section: a.section.trim() } : {}),
+			...(typeof a.pages === "string" && a.pages.trim() ? { pages: a.pages.trim() } : {}),
+			...(typeof a.readingId === "string" && a.readingId.trim() ? { readingId: a.readingId.trim() } : {}),
+		};
+	} else if (!rawNode.sourceAnchor && fallbackRef) {
+		out.sourceAnchor = { reference: fallbackRef };
+	}
+	// Accept artifactConfig.prompt -> instructions
+	if (isRecord(rawNode.artifactConfig)) {
+		const ac = rawNode.artifactConfig;
+		const instr = (typeof ac.instructions === "string" && ac.instructions.trim())
+			|| (typeof ac.prompt === "string" && ac.prompt.trim())
+			|| undefined;
+		out.artifactConfig = { type: ac.type, ...(instr ? { instructions: instr } : {}) };
+	}
+	return out;
+}
+
 export function completeDraft(
 	rawDraft: unknown,
 	existingPath: LearningPath | null,
 	chatId: string,
 	nowIso: string = new Date().toISOString(),
+	ctx: CompleteDraftContext = {},
 ): LearningPath {
 	const normalized = normalizeDraftArguments(rawDraft);
 	if (!isRecord(normalized)) throw new DraftError("Draft must be an object.");
 	if (!Array.isArray(normalized.modules)) throw new DraftError("Draft must include a modules array.");
+
+	const hydratedSpine = hydrateSourceSpine(normalized.sourceSpine, ctx, nowIso);
+	const fallbackRef = isRecord(hydratedSpine)
+		? (hydratedSpine.mode === "uploaded" && Array.isArray(hydratedSpine.sources) && isRecord(hydratedSpine.sources[0]) && typeof hydratedSpine.sources[0].name === "string"
+			? hydratedSpine.sources[0].name
+			: hydratedSpine.mode === "canonical" && Array.isArray(hydratedSpine.references) && isRecord(hydratedSpine.references[0]) && typeof hydratedSpine.references[0].title === "string"
+				? hydratedSpine.references[0].title
+				: hydratedSpine.mode === "reading" && Array.isArray(hydratedSpine.readings) && isRecord(hydratedSpine.readings[0]) && typeof hydratedSpine.readings[0].title === "string"
+					? hydratedSpine.readings[0].title
+					: "")
+		: "";
 
 	const prevModules = new Map(existingPath?.modules.map((m) => [m.id, m] as const) ?? []);
 	const prevNodes = new Map(existingPath?.modules.flatMap((m) => m.nodes.map((n) => [n.id, n] as const)) ?? []);
@@ -439,17 +581,18 @@ export function completeDraft(
 		const id = typeof rawMod.id === "string" ? rawMod.id : globalThis.crypto.randomUUID();
 		const nodes = Array.isArray(rawMod.nodes) ? rawMod.nodes.map((rawNode) => {
 			if (!isRecord(rawNode)) return rawNode;
-			const old = typeof rawNode.id === "string" ? prevNodes.get(rawNode.id) : undefined;
-			const nodeId = typeof rawNode.id === "string" ? rawNode.id : globalThis.crypto.randomUUID();
+			const healed = healNodeDraft(rawNode, fallbackRef);
+			const old = typeof healed.id === "string" ? prevNodes.get(healed.id) : undefined;
+			const nodeId = typeof healed.id === "string" ? healed.id : globalThis.crypto.randomUUID();
 			const node = {
-				...old, ...rawNode, id: nodeId,
-				progression: old?.progression ?? rawNode.progression ?? "unstarted",
-				interleavesNodeIds: rawNode.interleavesNodeIds ?? old?.interleavesNodeIds ?? preceding.slice(-2),
-				childSessions: old?.childSessions ?? rawNode.childSessions ?? [],
-				errors: old?.errors ?? rawNode.errors ?? [],
-				pivotSuggestions: old?.pivotSuggestions ?? rawNode.pivotSuggestions ?? [],
+				...old, ...healed, id: nodeId,
+				progression: old?.progression ?? healed.progression ?? "unstarted",
+				interleavesNodeIds: healed.interleavesNodeIds ?? old?.interleavesNodeIds ?? preceding.slice(-2),
+				childSessions: old?.childSessions ?? healed.childSessions ?? [],
+				errors: old?.errors ?? healed.errors ?? [],
+				pivotSuggestions: old?.pivotSuggestions ?? healed.pivotSuggestions ?? [],
 				...(old?.artifactNote !== undefined ? { artifactNote: old.artifactNote } : {}),
-				...(old?.readingId !== undefined && rawNode.readingId === undefined ? { readingId: old.readingId } : {}),
+				...(old?.readingId !== undefined && healed.readingId === undefined ? { readingId: old.readingId } : {}),
 				...(old?.graphConceptLinks !== undefined ? { graphConceptLinks: old.graphConceptLinks } : {}),
 			};
 			preceding.push(nodeId);
@@ -461,6 +604,7 @@ export function completeDraft(
 	return parseLearningPath({
 		...(existingPath?.artifactDefault !== undefined ? { artifactDefault: existingPath.artifactDefault } : {}),
 		...normalized,
+		sourceSpine: hydratedSpine,
 		...(existingPath?.tags !== undefined ? { tags: existingPath.tags } : {}),
 		...(existingPath?.folder !== undefined ? { folder: existingPath.folder } : {}),
 		id: existingPath?.id ?? (typeof normalized.id === "string" ? normalized.id : globalThis.crypto.randomUUID()),

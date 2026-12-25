@@ -10,6 +10,7 @@ import type {
 import {
 	ARTIFACT_TYPES,
 	DomainValidationError,
+	NODE_TYPES,
 	parseLearningPath,
 	type ArchitectModelConfig,
 	type LearningPath,
@@ -219,7 +220,13 @@ function makeTools(ctx: PluginBackendContextV2, opts: ArchitectOptions): PluginA
 			const normalized = normalizeDraftArguments(draft);
 			const idField = normalized && typeof normalized === "object" && !Array.isArray(normalized) ? (normalized as { id?: unknown }).id : undefined;
 			const existing = typeof idField === "string" ? opts.store.path(idField) : null;
-			const completed = completeDraft(normalized, existing, chatId);
+			const knownReadings = (() => {
+				try { return ctx.learning.listReadings().map((r) => ({ id: r.id, title: r.title })); } catch { return []; }
+			})();
+			const completed = completeDraft(normalized, existing, chatId, new Date().toISOString(), {
+				knownSources: opts.store.sources(),
+				knownReadings,
+			});
 			const parsed = parseLearningPath(completed);
 
 			// Verify referenced uploaded sources exist
@@ -250,16 +257,63 @@ function makeTools(ctx: PluginBackendContextV2, opts: ArchitectOptions): PluginA
 		}
 	};
 
+	const litUnion = <T extends readonly string[]>(vals: T) =>
+		Type.Union(vals.map((v) => Type.Literal(v)) as [ReturnType<typeof Type.Literal>, ...ReturnType<typeof Type.Literal>[]]);
+
+	const nodeDraftSchema = Type.Object({
+		id: Type.Optional(Type.String()),
+		type: litUnion(NODE_TYPES),
+		title: Type.String(),
+		goal: Type.String({ description: "Concrete learning objective for this node." }),
+		sourceAnchor: Type.Object({
+			reference: Type.String({ description: "Title of the textbook, uploaded source, or Twig reading." }),
+			chapter: Type.Optional(Type.String()),
+			section: Type.Optional(Type.String()),
+			pages: Type.Optional(Type.String()),
+			readingId: Type.Optional(Type.String()),
+		}),
+		lightPreReading: Type.Optional(Type.String()),
+		interleavesNodeIds: Type.Optional(Type.Array(Type.String())),
+		artifactConfig: Type.Optional(Type.Object({
+			type: litUnion(ARTIFACT_TYPES),
+			instructions: Type.Optional(Type.String()),
+		})),
+	});
+
+	const sourceSpineDraftSchema = Type.Object({
+		mode: Type.Union([Type.Literal("canonical"), Type.Literal("uploaded"), Type.Literal("reading")]),
+		references: Type.Optional(Type.Array(Type.Object({
+			title: Type.String(),
+			author: Type.Optional(Type.String()),
+			edition: Type.Optional(Type.String()),
+			kind: Type.Optional(Type.Union([Type.Literal("textbook"), Type.Literal("course"), Type.Literal("specification")])),
+		}))),
+		sources: Type.Optional(Type.Array(Type.Object({
+			sourceId: Type.String({ description: "Exact UUID from list_uploaded_sources." }),
+			name: Type.Optional(Type.String()),
+			uploadedAt: Type.Optional(Type.String()),
+		}))),
+		readings: Type.Optional(Type.Array(Type.Object({
+			readingId: Type.String({ description: "Exact readingId from list_twig_readings." }),
+			title: Type.Optional(Type.String()),
+		}))),
+	});
+
 	const saveLearningPath: PluginAgentTool = {
 		name: "save_learning_path",
-		description: "Save a new or refined learning path draft. Server adds ids, timestamps, progression, and interleaving while preserving all existing learner state.",
+		description: "Save a new or refined learning path draft. Supply title, goal, sourceSpine (mode 'canonical' with references[], 'uploaded' with sources:[{sourceId}], or 'reading' with readings:[{readingId}]), and modules:[{title, nodes:[{type, title, goal, sourceAnchor:{reference, chapter?, section?}, artifactConfig?:{type, instructions?}}]}]. Server adds ids, timestamps, progression, and interleaving while preserving all existing learner state.",
 		parameters: Type.Object({
 			id: Type.Optional(Type.String()),
 			title: Type.String(),
 			goal: Type.String(),
-			sourceSpine: Type.Unknown(),
-			modules: Type.Array(Type.Unknown(), { minItems: 1 }),
-			artifactDefault: Type.Optional(Type.Union(ARTIFACT_TYPES.map((t) => Type.Literal(t)) as [ReturnType<typeof Type.Literal>, ...ReturnType<typeof Type.Literal>[]])),
+			sourceSpine: sourceSpineDraftSchema,
+			modules: Type.Array(Type.Object({
+				id: Type.Optional(Type.String()),
+				title: Type.String(),
+				goal: Type.Optional(Type.String()),
+				nodes: Type.Array(nodeDraftSchema, { minItems: 1 }),
+			}), { minItems: 1 }),
+			artifactDefault: Type.Optional(litUnion(ARTIFACT_TYPES)),
 		}),
 		prepareArguments: (args: unknown) => normalizeDraftArguments(args) as never,
 		execute: async (_id, raw, signal) => saveDraft(raw, false, signal),

@@ -16,10 +16,11 @@ export interface ArchitectPaneCallbacks {
 }
 
 export interface ArchitectPaneHandle {
-	loadForPath(path: LearningPath | null): Promise<void>;
+	loadForPath(path: LearningPath | null, chatIdOverride?: string | null): Promise<void>;
 	startNewDraft(seedText?: string): void;
 	prefillPrompt(text: string): void;
 	onProgress(chatId: string): void;
+	activeChatId(): string | null;
 	dispose(): void;
 }
 
@@ -64,6 +65,8 @@ export function createArchitectPane(
 	let draft = "";
 	let model: PluginModelValue | undefined;
 	let thinking: ThinkingLevel | undefined;
+	let userPickedModel = false;
+	let loadSeq = 0;
 	let sending = false;
 	let disposed = false;
 	let mdHandles: PluginWidgetHandle<unknown>[] = [];
@@ -71,45 +74,49 @@ export function createArchitectPane(
 
 	const isBusy = () => sending || snapshot?.status === "running";
 
+	const buildComposerProps = (): PluginStandardComposerProps => ({
+		composer: {
+			value: draft,
+			onChange: (v) => { draft = v; updateComposer(); },
+			onSend: () => { void send(); },
+			onStop: () => { void abort(); },
+			busy: isBusy(),
+			canSend: draft.trim().length > 0,
+			placeholder: snapshot ? "Refine modules, add contrasts, or adjust anchors…" : "Describe your learning goal & background (source optional)…",
+		},
+		model: {
+			value: model,
+			disabled: isBusy() || snapshot !== null,
+			onChange: (m) => {
+				userPickedModel = true;
+				model = m;
+				thinking = undefined;
+				updateComposer();
+				void rpcCall(ctx, "architect.setModel", { followHostSlot: false, model: m }).catch((e) => cb.onError(describeError(e)));
+			},
+		},
+		thinking: {
+			model,
+			value: thinking,
+			disabled: isBusy() || snapshot !== null || !model,
+			onChange: (t) => {
+				userPickedModel = true;
+				thinking = t;
+				updateComposer();
+				if (model) {
+					void rpcCall(ctx, "architect.setModel", { followHostSlot: false, model, thinkingLevel: t as never }).catch((e) => cb.onError(describeError(e)));
+				}
+			},
+		},
+		dictation: {
+			disabled: isBusy(),
+			onTranscript: (text) => { draft = draft ? `${draft} ${text}` : text; updateComposer(); },
+		},
+	});
+
 	const updateComposer = () => {
 		if (!composerHandle || disposed || signal.aborted) return;
-		composerHandle.update({
-			composer: {
-				value: draft,
-				onChange: (v) => { draft = v; updateComposer(); },
-				onSend: () => { void send(); },
-				onStop: () => { void abort(); },
-				busy: isBusy(),
-				canSend: draft.trim().length > 0,
-				placeholder: snapshot ? "Refine modules, add contrasts, or adjust anchors…" : "Describe your learning goal & background (source optional)…",
-			},
-			model: {
-				value: model,
-				disabled: isBusy() || snapshot !== null,
-				onChange: (m) => {
-					model = m;
-					thinking = undefined;
-					void rpcCall(ctx, "architect.setModel", { followHostSlot: false, model: m }).catch(() => {});
-					updateComposer();
-				},
-			},
-			thinking: {
-				model,
-				value: thinking,
-				disabled: isBusy() || snapshot !== null || !model,
-				onChange: (t) => {
-					thinking = t;
-					if (model) {
-						void rpcCall(ctx, "architect.setModel", { followHostSlot: false, model, thinkingLevel: t as never }).catch(() => {});
-					}
-					updateComposer();
-				},
-			},
-			dictation: {
-				disabled: isBusy(),
-				onTranscript: (text) => { draft = draft ? `${draft} ${text}` : text; updateComposer(); },
-			},
-		});
+		composerHandle.update(buildComposerProps());
 	};
 
 	const renderLog = () => {
@@ -169,6 +176,10 @@ export function createArchitectPane(
 				live.append(body);
 			}
 			logEl.append(live);
+		} else if (snapshot.status === "running") {
+			const working = el(doc, "article", "lp-arch-msg is-assistant is-streaming");
+			working.append(el(doc, "div", "lp-arch-role lp-mono", "Path Architect · working…"));
+			logEl.append(working);
 		}
 
 		if (snapshot.error) {
@@ -198,7 +209,6 @@ export function createArchitectPane(
 			});
 			snapshot = res.snapshot;
 			renderLog();
-			cb.onPathChanged();
 		} catch (e) {
 			cb.onError(`Architect error: ${describeError(e)}`);
 		} finally {
@@ -245,12 +255,7 @@ export function createArchitectPane(
 	container.append(root);
 
 	try {
-		composerHandle = ctx.ui.mountStandardComposer(composerHost, {
-			composer: { value: "", onChange: (v) => { draft = v; updateComposer(); }, onSend: () => { void send(); }, onStop: () => { void abort(); }, busy: false, canSend: false },
-			model: { value: undefined, onChange: () => {} },
-			thinking: { model: undefined, value: undefined, onChange: () => {} },
-			dictation: { onTranscript: (t) => { draft = draft ? `${draft} ${t}` : t; updateComposer(); } },
-		}, { signal });
+		composerHandle = ctx.ui.mountStandardComposer(composerHost, buildComposerProps(), { signal });
 	} catch {
 		// Minimal DOM fallback for linkedom tests lacking host StandardComposer
 		const ta = el(doc, "textarea", "lp-textarea");
@@ -261,24 +266,27 @@ export function createArchitectPane(
 		composerHost.append(ta, sBtn);
 	}
 
-	const loadForPath = async (p: LearningPath | null) => {
+	const loadForPath = async (p: LearningPath | null, chatIdOverride?: string | null) => {
+		const seq = ++loadSeq;
 		currentPathId = p?.id ?? null;
 		try {
-			const res = await rpcCall(ctx, "architect.get", p ? { pathId: p.id } : {});
-			if (disposed || signal.aborted) return;
+			const query = chatIdOverride ? { chatId: chatIdOverride } : p ? { pathId: p.id } : {};
+			const res = await rpcCall(ctx, "architect.get", query);
+			if (disposed || signal.aborted || seq !== loadSeq) return;
 			snapshot = res.snapshot;
-			if (res.model) {
+			if (!userPickedModel && res.model) {
 				model = { provider: res.model.provider, id: res.model.id };
 				thinking = res.model.thinkingLevel as ThinkingLevel | undefined;
 			}
 			renderLog();
 			updateComposer();
 		} catch (e) {
-			cb.onError(describeError(e));
+			if (seq === loadSeq) cb.onError(describeError(e));
 		}
 	};
 
 	const startNewDraft = (seedText?: string) => {
+		loadSeq++;
 		snapshot = null;
 		currentPathId = null;
 		if (seedText !== undefined) draft = seedText;
@@ -301,6 +309,8 @@ export function createArchitectPane(
 		}).catch(() => {});
 	};
 
+	const activeChatId = () => snapshot?.id ?? null;
+
 	const dispose = () => {
 		if (disposed) return;
 		disposed = true;
@@ -312,5 +322,5 @@ export function createArchitectPane(
 	};
 	signal.addEventListener("abort", dispose, { once: true });
 
-	return { loadForPath, startNewDraft, prefillPrompt, onProgress, dispose };
+	return { loadForPath, startNewDraft, prefillPrompt, onProgress, activeChatId, dispose };
 }

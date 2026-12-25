@@ -565,16 +565,17 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 	});
 
 	// ─── Path Architect RPCs ────────────────────────────────────────────────
-	reg("architect.get", ({ chatId, pathId }) => {
+	reg("architect.get", async ({ chatId, pathId }) => {
+		const model = activeModel ?? (await resolveArchitectModel(readConfig()));
 		const resolvedId = chatId ?? (pathId ? store.path(pathId)?.architectChatId ?? null : null);
-		if (!resolvedId) return { snapshot: null, activeChatId: activeArchChatId, model: activeModel };
+		if (!resolvedId) return { snapshot: null, activeChatId: activeArchChatId, model };
 		try {
 			const snap = ctx.agents.get(resolvedId);
 			activeArchChatId = snap.id;
 			watchArchitect(snap.id);
-			return { snapshot: snap, activeChatId: snap.id, model: activeModel };
+			return { snapshot: snap, activeChatId: snap.id, model };
 		} catch {
-			return { snapshot: null, activeChatId: activeArchChatId, model: activeModel };
+			return { snapshot: null, activeChatId: activeArchChatId, model };
 		}
 	});
 
@@ -612,11 +613,16 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 				: { followHostSlot: false, model, ...(thinkingLevel ? { thinkingLevel } : {}) },
 		});
 		ctx.config.set(nextCfg as unknown as Record<string, unknown>);
-		architectReg?.unregister();
-		architectReg = null;
-		activeModel = null;
-		const resolved = await ensureArchitect().catch(() => null);
-		broadcast(EVENT_SETTINGS_CHANGED, { event: "settings.changed", data: {} }, { kind: "settings" });
+		const hasRunning = (() => {
+			try { return ctx.agents.list().some((s) => s.status === "running"); } catch { return false; }
+		})();
+		let resolved = activeModel;
+		if (!hasRunning) {
+			architectReg?.unregister();
+			architectReg = null;
+			activeModel = null;
+			resolved = await ensureArchitect().catch(() => null);
+		}
 		return { config: nextCfg, activeModel: resolved };
 	});
 

@@ -145,3 +145,119 @@ test("Path Hub mounts Library -> Path Studio -> Topology/Lanes -> Docked Inspect
 	dispose();
 	ac.abort();
 });
+
+test("Architect pane preserves typed draft on model change, keeps conversation live on send, and opens created path", async () => {
+	const { document, window } = parseHTML("<!doctype html><html><body><div id='app'></div></body></html>");
+	Object.defineProperty(window, "innerWidth", { value: 1440, writable: true, configurable: true });
+	const container = document.getElementById("app") as unknown as HTMLElement;
+	const ac = new AbortController();
+	const state: {
+		mountedView: ((el: HTMLElement, sig: AbortSignal) => void | (() => void)) | null;
+		notifListener: ((n: { topic: string; data?: unknown }) => void) | null;
+		latestComposerProps: {
+			composer: { value: string; onChange: (v: string) => void; onSend: () => void };
+			model: { value?: { provider: string; id: string }; onChange: (m: { provider: string; id: string }) => void };
+		} | null;
+	} = { mountedView: null, notifListener: null, latestComposerProps: null };
+	const storedPaths: ReturnType<typeof makePath>[] = [];
+	const createdSnap = {
+		version: 1, id: "arch-live-1", definitionId: "learning-path-architect",
+		createdAt: "2026-12-25T10:00:00.000Z", updatedAt: "2026-12-25T10:00:00.000Z",
+		messages: [{ role: "user", content: "Learn C23 memory management" }],
+		pending: [], status: "running", acceptedInputs: [],
+	};
+	let archSnap: typeof createdSnap | null = null;
+	let setModelCalls = 0;
+
+	const ctx = {
+		apiVersion: 2 as const,
+		manifest: { apiVersion: 2 as const, id: "learning-path", name: "Learning Paths", version: "2.0.0", minAppVersion: "0.9.0" },
+		signal: ac.signal,
+		cleanup: () => {},
+		registerView: (v: { mount: (el: HTMLElement, sig: AbortSignal) => void | (() => void) }) => { state.mountedView = v.mount; return () => {}; },
+		registerAction: () => () => {},
+		placeAction: () => () => {},
+		registerSettings: () => () => {},
+		registerToolRenderer: () => () => {},
+		registerQuestionRenderer: () => () => {},
+		registerProblemRenderer: () => () => {},
+		onNotification: (fn: (n: { topic: string; data?: unknown }) => void) => { state.notifListener = fn; return () => {}; },
+		onAppEvent: () => () => {},
+		onResync: () => () => {},
+		async *stream() {},
+		call: async (name: string) => {
+			if (name === "paths.list") return { paths: [...storedPaths] };
+			if (name === "paths.get") return { path: storedPaths[0], workspace: null };
+			if (name === "settings.get") return { config: { artifactDefaults: {} } };
+			if (name === "architect.get") return { snapshot: archSnap, activeChatId: archSnap?.id ?? null, model: { provider: "antigravity", id: "gemini-4-neon" } };
+			if (name === "architect.setModel") {
+				setModelCalls++;
+				state.notifListener?.({ topic: "settings-changed", data: {} });
+				return { config: { artifactDefaults: {} }, activeModel: { provider: "anthropic", id: "claude-sonnet-4-5" } };
+			}
+			if (name === "architect.create") {
+				archSnap = { ...createdSnap, messages: [], status: "idle" };
+				return { snapshot: archSnap };
+			}
+			if (name === "architect.send") {
+				archSnap = { ...createdSnap };
+				return { snapshot: archSnap };
+			}
+			return {};
+		},
+		app: { pathname: () => "/plugins/learning-path/paths", openHome: () => {}, openView: () => {}, openSettings: () => {}, openReading: () => {}, openMistakes: () => {}, openSession: () => {}, createSession: async () => ({ chatId: "c1" }) },
+		documents: { toMarkdown: async () => ({ markdown: "" }) },
+		ui: {
+			mountKnowledgePicker: () => ({ update: () => {}, dispose: () => {} }),
+			mountMarkdown: (el: HTMLElement, props: { text: string }) => { el.textContent = props.text; return { update: () => {}, dispose: () => {} }; },
+			mountStandardComposer: (_el: HTMLElement, props: NonNullable<typeof state.latestComposerProps>) => {
+				state.latestComposerProps = props;
+				return {
+					update: (next: Partial<NonNullable<typeof state.latestComposerProps>>) => {
+						state.latestComposerProps = { ...state.latestComposerProps!, ...next };
+					},
+					dispose: () => {},
+				};
+			},
+			mountSettingsRows: () => ({ update: () => {}, dispose: () => {} }),
+			openDialog: () => ({ update: () => {}, dispose: () => {} }),
+			openSurface: () => ({ update: () => {}, dispose: () => {} }),
+		},
+	} as unknown as PluginFrontendContextV2;
+
+	const dispose = activate(ctx);
+	assert.ok(state.mountedView);
+	const cleanupView = state.mountedView(container, ac.signal) as () => void;
+	await new Promise((r) => setTimeout(r, 20));
+
+	// Open New Path Architect
+	const newBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("New Path")) as HTMLButtonElement;
+	newBtn.click();
+	await new Promise((r) => setTimeout(r, 20));
+	assert.ok(state.latestComposerProps);
+
+	// 1. Type draft, then switch model -> draft MUST NOT be erased!
+	state.latestComposerProps.composer.onChange("Learn C23 memory management");
+	state.latestComposerProps.model.onChange({ provider: "anthropic", id: "claude-sonnet-4-5" });
+	await new Promise((r) => setTimeout(r, 20));
+	assert.equal(setModelCalls, 1);
+	assert.equal(state.latestComposerProps.composer.value, "Learn C23 memory management", "Changing model must never erase typed draft");
+
+	// 2. Click Send -> conversation MUST stay mounted and visible ("running · 1 msg")
+	state.latestComposerProps.composer.onSend();
+	await new Promise((r) => setTimeout(r, 20));
+	assert.ok(container.textContent?.includes("Learn C23 memory management"));
+	assert.ok(container.textContent?.includes("running"), "Architect status must remain live after send");
+
+	// 3. Architect finishes saving a path -> paths.changed auto-transitions into Path Studio with Topology Map!
+	const newPath = makePath();
+	storedPaths.push(newPath);
+	state.notifListener?.({ topic: "paths-changed", data: { pathId: newPath.id, reason: "architect" } });
+	await new Promise((r) => setTimeout(r, 30));
+	assert.ok(container.querySelector(".lp-topology-canvas"), "Should auto-open Path Studio Topology Map when Architect creates path");
+	assert.ok(container.textContent?.includes("Distributed Systems"));
+
+	cleanupView();
+	dispose();
+	ac.abort();
+});
