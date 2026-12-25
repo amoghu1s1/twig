@@ -1,6 +1,6 @@
 {
 	"name": "twig",
-	"version": "0.10.0",
+	"version": "0.10.1",
 	"license": "AGPL-3.0-only",
 	"author": {
 		"name": "amoghu1s1",
@@ -21,7 +21,7 @@
 	},
 	"homepage": "https://github.com/amoghu1s1/twig",
 	"desktopName": "twig.desktop",
-	"description": "An agent harness for learning: adaptive teaching, practice, and a persistent knowledge graph.",
+	"description": "An AI learning workspace: adaptive teaching, practice, spaced review, and a persistent knowledge graph. Fork of LearnHarness.",
 	"type": "module",
 	"private": true,
 	"main": "electron/main.cjs",
