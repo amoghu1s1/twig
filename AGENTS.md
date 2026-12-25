@@ -17,3 +17,7 @@ Concretely: first investigate and plan rigorously (asking the user design questi
 # Plan files are local-only
 
 Root-level plan/spec documents are **gitignored and kept only on this machine** — never commit them. When you create a plan file, put the word **"plan" somewhere in its filename** (e.g. `<topic>-PLAN.md` at the repo root) so the `.gitignore` patterns catch it automatically. If a root plan file is already tracked, untrack it with `git rm --cached <file>` (keeps the local copy) instead of deleting it. Durable documentation belongs in `docs/` under a proper guide name, not in a root plan file.
+
+# Design System
+
+Before editing `app/` or `components/`, read `docs/design-system.md` and keep `node scripts/ui-check.mjs --strict` passing. Use Tailwind v4 CSS-first tokens, `components/ui/*` primitives (`Button`, `ChipButton`, `SegmentedControl`, `ComposerShell`), `SvgIcon` from `components/icons.tsx`, and WCAG AA contrast across all 11 presets (`tests/theme-contrast.test.ts`).
