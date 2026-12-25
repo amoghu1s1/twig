@@ -230,10 +230,11 @@ test("Architect pane preserves typed draft on model change, keeps conversation l
 	const cleanupView = state.mountedView(container, ac.signal) as () => void;
 	await new Promise((r) => setTimeout(r, 20));
 
-	// Open New Path Architect
+	// Open New Path Architect (must NOT render dead Node/Workspace tabs before a path exists)
 	const newBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("New Path")) as HTMLButtonElement;
 	newBtn.click();
 	await new Promise((r) => setTimeout(r, 20));
+	assert.equal(container.querySelector(".lp-dock-header"), null, "New Path solo Architect must not show dead Node/Workspace tabs");
 	assert.ok(state.latestComposerProps);
 
 	// 1. Type draft, then switch model -> draft MUST NOT be erased!

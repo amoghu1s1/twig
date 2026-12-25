@@ -166,32 +166,37 @@ export function mountPathHub(
 
 	const mountRightContent = (paneBody: HTMLElement, subSig: AbortSignal, inSurface = false) => {
 		const tabContent = el(doc, "div", "lp-dock-content");
-		const tabBar = el(doc, "div", "lp-dock-header");
-		const wsCount = activeWorkspace?.items.length ?? 0;
-		const tabCtrl = segmentedControl<RightTab>(
-			doc,
-			"Inspector panel tab",
-			[
-				{ value: "node", label: "Node" },
-				{ value: "workspace", label: `Workspace (${wsCount})` },
-				{ value: "architect", label: "Architect" },
-			],
-			rightTab,
-			(next) => {
-				rightTab = next;
-				renderCurrent();
-			},
-		);
-		tabBar.append(tabCtrl);
-		if (!inSurface) {
-			tabBar.append(
-				btn(doc, "", () => {
-					rightOpen = false;
+		// Only show the [Node | Workspace | Architect] tab bar when viewing an existing path.
+		// During solo "New Path" creation (activePath === null), there is no node or workspace yet.
+		if (activePath) {
+			const tabBar = el(doc, "div", "lp-dock-header");
+			const wsCount = activeWorkspace?.items.length ?? 0;
+			const tabCtrl = segmentedControl<RightTab>(
+				doc,
+				"Inspector panel tab",
+				[
+					{ value: "node", label: "Node" },
+					{ value: "workspace", label: `Workspace (${wsCount})` },
+					{ value: "architect", label: "Architect" },
+				],
+				rightTab,
+				(next) => {
+					rightTab = next;
 					renderCurrent();
-				}, { variant: "ghost", size: "xs", icon: ICONS.close, title: "Close inspector" }),
+				},
 			);
+			tabBar.append(tabCtrl);
+			if (!inSurface) {
+				tabBar.append(
+					btn(doc, "", () => {
+						rightOpen = false;
+						renderCurrent();
+					}, { variant: "ghost", size: "xs", icon: ICONS.close, title: "Close inspector" }),
+				);
+			}
+			paneBody.append(tabBar);
 		}
-		paneBody.append(tabBar, tabContent);
+		paneBody.append(tabContent);
 
 		if (rightTab === "node" && activePath) {
 			const insp = createNodeInspector(ctx, tabContent, subSig, {
