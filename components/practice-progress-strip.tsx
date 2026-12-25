@@ -51,7 +51,7 @@ export function PracticeProgressStrip({ messages }: { messages: readonly LhMessa
 					aria-expanded={open}
 					disabled={ledger.targets.length === 0 && ledger.retestQueue.length === 0}
 					onClick={() => setOpen((v) => !v)}
-					className="flex w-full cursor-pointer items-center gap-2 py-1.5 text-left font-ui text-xs text-muted-foreground transition-colors hover:text-foreground disabled:cursor-default disabled:hover:text-muted-foreground"
+					className="flex w-full cursor-pointer items-center gap-2 rounded-md py-1.5 text-left font-ui text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default disabled:hover:text-muted-foreground"
 				>
 					{(ledger.targets.length > 0 || ledger.retestQueue.length > 0) &&
 						(open ? <ChevronDownIcon className="size-3.5 shrink-0" /> : <ChevronRightIcon className="size-3.5 shrink-0" />)}
@@ -83,7 +83,7 @@ export function PracticeProgressStrip({ messages }: { messages: readonly LhMessa
 							</div>
 						)}
 						{ledger.retestQueue.length > 0 && (
-							<div className="border-t border-border/60 pt-2 text-xs text-muted-foreground">
+							<div className={ledger.targets.length > 0 ? "border-t border-border/60 pt-2 text-xs text-muted-foreground" : "text-xs text-muted-foreground"}>
 								<span className="font-medium text-foreground">Queued for fresh-surface retest: </span>
 								{ledger.retestQueue.map((r) => r.targetNames.join(", ") || r.topic || "untagged").join("; ")}
 							</div>

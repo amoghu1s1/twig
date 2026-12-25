@@ -1083,6 +1083,9 @@ export function Chat({
 			...pick('[data-testid="reading-thinking-field"] [data-file-path-input]'),
 			...pick('[data-testid="question-dock"] [data-file-path-input]'),
 			...pick('[data-testid="practice-dock"] [data-file-path-input]'),
+			...pick('[data-testid="practice-check-thinking"]'),
+			...pick('[data-testid="practice-match-thinking"]'),
+			...pick('[data-testid="practice-code-thinking"]'),
 			...pick('[data-testid="composer"] [data-file-path-input]'),
 		];
 	}, []);
@@ -2399,7 +2402,7 @@ export function Chat({
 					practiceMeta={practiceMeta}
 					onChangePracticeDial={updatePracticeDial}
 					onWrapUpPractice={handleWrapUpPractice}
-					wrapUpDisabled={busy || compacting || Boolean(activeProblem) || Boolean(pending)}
+					wrapUpDisabled={busy || compacting || Boolean(activeProblem) || Boolean(pending) || pluginOwnsDock}
 				/>
 
 				<SessionFind
@@ -2587,7 +2590,7 @@ export function Chat({
 					pricing={pricing}
 					onReserve={setDockReserve}
 					dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
-					dictationCancel={dictation.cancel}
+					dictationCancel={dictation.active ? dictation.cancel : undefined}
 					queuedSteers={dockQueuedSteers}
 					onEditSteer={editSteer}
 					setupCta={setupCtaSlot}

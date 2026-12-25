@@ -201,7 +201,12 @@ export function DockOverlay({
 		? pluginQuestionOccurrenceKey(pluginQuestion.occurrence)
 		: unreadablePlugin
 			? "unreadable-plugin-question"
-			: pending?.key ?? null;
+			: pending?.key ??
+				(practice
+					? pluginPractice
+						? pluginQuestionOccurrenceKey(pluginPractice.occurrence)
+						: practice.toolCallId
+					: null);
 	const readingInputRef = useRef<HTMLDivElement>(null);
 	const ownsDock = !!pending || !!pluginQuestion || unreadablePlugin || !!practice;
 	const initialPendingRef = useRef(pendingId);
@@ -623,6 +628,7 @@ export function DockOverlay({
 											viewReader={customViewReader}
 											expanded={expanded}
 											onExpand={expandPractice}
+											registerQuoteTarget={registerQuoteTarget}
 										/>
 									) : practice && activeProblemToolName === PRACTICE_CHECK_TOOL ? (
 										<PracticeCheckDock

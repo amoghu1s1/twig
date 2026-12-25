@@ -187,8 +187,9 @@ export function parsePracticeCheckInput(input: unknown): PracticeCheckInput | un
 export function parsePracticeCheckPrompt(input: unknown): (Omit<PracticeCheckInput, "modelSolution" | "correctAnswer"> & Partial<Pick<PracticeCheckInput, "modelSolution" | "correctAnswer">>) | undefined {
 	const full = parsePracticeCheckInput(input);
 	if (full) return full;
-	if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
-	const r = input as Record<string, unknown>;
+	const healed = healEncodedArguments(input, practiceCheckInputSchema);
+	if (!healed || typeof healed !== "object" || Array.isArray(healed)) return undefined;
+	const r = healed as Record<string, unknown>;
 	if (typeof r.statement !== "string" || !r.statement.trim() || !Array.isArray(r.options) || r.options.length < 2) return undefined;
 	const stub = { ...r, modelSolution: typeof r.modelSolution === "string" && r.modelSolution.trim() ? r.modelSolution : "(hidden)", correctAnswer: r.correctAnswer ?? (r.options[0] as { value?: string; label?: string })?.value ?? (r.options[0] as { label?: string })?.label ?? "a" };
 	const parsed = parsePracticeCheckInput(stub);
@@ -211,14 +212,15 @@ export function parsePracticeMatchInput(input: unknown): PracticeMatchInput | un
 export function parsePracticeMatchPrompt(input: unknown): (Omit<PracticeMatchInput, "modelSolution" | "correctMapping"> & Partial<Pick<PracticeMatchInput, "modelSolution" | "correctMapping">>) | undefined {
 	const full = parsePracticeMatchInput(input);
 	if (full) return full;
-	if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
-	const r = input as Record<string, unknown>;
+	const healed = healEncodedArguments(input, practiceMatchInputSchema);
+	if (!healed || typeof healed !== "object" || Array.isArray(healed)) return undefined;
+	const r = healed as Record<string, unknown>;
 	if (typeof r.statement !== "string" || !r.statement.trim() || !Array.isArray(r.categories) || !Array.isArray(r.items) || r.categories.length < 2 || r.items.length < 2) return undefined;
-	const defaultCat = (r.categories[0] as { id?: string })?.id;
+	const defaultCat = (r.categories[0] as { id?: string })?.id?.trim();
 	if (typeof defaultCat !== "string" || !defaultCat) return undefined;
 	const stubMapping: Record<string, string> = {};
 	for (const it of r.items) {
-		const id = (it as { id?: string })?.id;
+		const id = (it as { id?: string })?.id?.trim();
 		if (typeof id === "string" && id) stubMapping[id] = defaultCat;
 	}
 	const stub = { ...r, modelSolution: typeof r.modelSolution === "string" && r.modelSolution.trim() ? r.modelSolution : "(hidden)", correctMapping: r.correctMapping ?? stubMapping };

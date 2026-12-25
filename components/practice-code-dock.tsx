@@ -122,14 +122,17 @@ export function PracticeCodeDock({
 		if (!submittable || !state.lastRun) return;
 		const lastRun = state.lastRun;
 		const passed = graded ? lastRun.passed === true : false;
+		const ranCleanly = !graded && !lastRun.timedOut && !lastRun.error;
 		const note = thinkingRef.current.trim();
 		const statusLabel = lastRun.timedOut
 			? "Timed out"
-			: passed
-				? graded
+			: graded
+				? passed
 					? "Tests passed"
-					: "Ran cleanly"
-				: "Failed checks";
+					: "Failed checks"
+				: ranCleanly
+					? "Ran cleanly"
+					: "Error";
 		const summaryText = `${CODE_LANGUAGE_LABELS[parsed.language]} · ${statusLabel} (${state.runs} run${state.runs === 1 ? "" : "s"})`;
 		onSubmitStructured({
 			format: "code",

@@ -24,7 +24,7 @@ function MoreActionsPopover({
 }) {
 	const panelRef = useRef<HTMLDivElement | null>(null);
 	const interactions = useInteractionLayers();
-	const popupLayer = usePopoverDismiss(rootRef, true, onClose, { layerRootRef: panelRef });
+	const popupLayer = usePopoverDismiss(rootRef, true, onClose, { layerRootRef: panelRef, includeLayerRoot: true });
 	return createPortal(
 		<div
 			ref={panelRef}

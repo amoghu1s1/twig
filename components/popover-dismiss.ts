@@ -14,22 +14,26 @@ export function usePopoverDismiss(
 	rootRef: RefObject<HTMLElement | null>,
 	open: boolean,
 	close: () => void,
-	options?: { layerRootRef?: RefObject<HTMLElement | null>; ownerId?: string },
+	options?: { layerRootRef?: RefObject<HTMLElement | null>; ownerId?: string; includeLayerRoot?: boolean },
 ) {
 	const controller = useInteractionLayers();
 	const panel = options?.layerRootRef ?? rootRef;
+	const includeLayerRoot = options?.includeLayerRoot ?? false;
 	const layer = useInteractionLayer({ kind: "popup", enabled: open, rootRef: panel, anchorRef: rootRef, ownerId: options?.ownerId,
 		onClose: () => { close(); return "closed"; } });
 	useEffect(() => {
 		if (!open) return;
 		const onPointerDown = (e: PointerEvent) => {
 			if (!controller.isElementEligible(panel.current)) return;
-			if (rootRef.current && !rootRef.current.contains(e.target as Node)) close();
+			const target = e.target as Node;
+			const insideRoot = rootRef.current?.contains(target) ?? false;
+			const insidePanel = includeLayerRoot ? (panel.current?.contains(target) ?? false) : false;
+			if (rootRef.current && !insideRoot && !insidePanel) close();
 		};
 		document.addEventListener("pointerdown", onPointerDown);
 		return () => {
 			document.removeEventListener("pointerdown", onPointerDown);
 		};
-	}, [open, close, rootRef, panel, controller]);
+	}, [open, close, rootRef, panel, includeLayerRoot, controller]);
 	return layer;
 }

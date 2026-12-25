@@ -23,6 +23,10 @@ import {
 	activeProblemOf,
 	gradePracticeCheck,
 	gradePracticeMatch,
+	normalizeOptions,
+	parsePracticeCheckInput,
+	parsePracticeCheckPrompt,
+	parsePracticeMatchPrompt,
 	practiceCheckInputProblems,
 	practiceCodeInputProblems,
 	practiceMatchInputProblems,
@@ -225,5 +229,47 @@ describe("Practice v2 multi-format grading, validation, auto-conclude, and verif
 			modelSolution: "x=1",
 		});
 		assert.deepEqual(res, { ok: false, issue: "Sign error" });
+	});
+
+	it("preserves grading when math repair modifies a practice_check option label without explicit value", () => {
+		const raw = {
+			statement: "Which equals one half?",
+			mode: "recall",
+			options: [{ label: "$\\\\frac{1}{2}$" }, { label: "$\\\\frac{1}{3}$" }],
+			correctAnswer: "$\\\\frac{1}{2}$",
+			modelSolution: "Half is $\\\\frac{1}{2}$.",
+		};
+		const parsed = parsePracticeCheckInput(raw);
+		assert.ok(parsed);
+		assert.equal(parsed.options[0]!.label, "$\\frac{1}{2}$");
+		const normalized = normalizeOptions(parsed.options);
+		const grade = gradePracticeCheck(parsed, [normalized[0]!.value]);
+		assert.equal(grade.correct, true);
+	});
+
+	it("heals JSON-encoded options/categories/items in active stripped prompt parsers and trims match IDs", () => {
+		const checkPrompt = parsePracticeCheckPrompt({
+			statement: "Pick A",
+			mode: "recall",
+			options: JSON.stringify([{ label: "A" }, { label: "B" }]),
+		});
+		assert.ok(checkPrompt);
+		assert.equal(checkPrompt.options.length, 2);
+
+		const matchPrompt = parsePracticeMatchPrompt({
+			statement: "Classify",
+			mode: "discrimination",
+			categories: JSON.stringify([{ id: "g", label: "Group" }, { id: "f", label: "Field" }]),
+			items: JSON.stringify([{ id: " i1 ", prompt: "One op" }, { id: "i2", prompt: "Two ops" }]),
+		});
+		assert.ok(matchPrompt);
+		assert.equal(matchPrompt.categories.length, 2);
+		assert.equal(matchPrompt.items.length, 2);
+
+		const matchGrade = gradePracticeMatch(
+			{ items: [{ id: " i1 ", prompt: "One op" }], correctMapping: { i1: "g" } },
+			{ " i1 ": "g" },
+		);
+		assert.equal(matchGrade.correct, true);
 	});
 });

@@ -192,6 +192,30 @@ export function absorbed(m: LhMessage, record: readonly LhMessage[]): boolean {
 				(r as ToolResultMessage).toolCallId === toolCallId,
 		);
 	}
+	if (role === "assistant") {
+		const content = (m as { content?: unknown }).content;
+		const callIds = Array.isArray(content)
+			? content
+					.filter((b): b is { type: "toolCall"; id: string } =>
+						Boolean(b && typeof b === "object" && (b as { type?: unknown }).type === "toolCall" && typeof (b as { id?: unknown }).id === "string"),
+					)
+					.map((b) => b.id)
+			: [];
+		if (callIds.length === 0) return false;
+		return record.some((r) => {
+			if ((r as { role?: string }).role !== "assistant") return false;
+			const rContent = (r as { content?: unknown }).content;
+			if (!Array.isArray(rContent)) return false;
+			const rIds = new Set(
+				rContent
+					.filter((b): b is { type: "toolCall"; id: string } =>
+						Boolean(b && typeof b === "object" && (b as { type?: unknown }).type === "toolCall" && typeof (b as { id?: unknown }).id === "string"),
+					)
+					.map((b) => b.id),
+			);
+			return callIds.every((id) => rIds.has(id));
+		});
+	}
 	if (role === "custom") {
 		// Markers (the thinking submission, 2026-10-05 — the doubled-card
 		// bug: the optimistic practice-thinking card was never absorbed, so
@@ -200,12 +224,25 @@ export function absorbed(m: LhMessage, record: readonly LhMessage[]): boolean {
 		// marker is itself when its customType AND structured details match;
 		// types that never appear optimistically simply never reach here.
 		const marker = m as LhMarkerMessage;
-		return record.some(
-			(r) =>
-				(r as { role?: string }).role === "custom" &&
-				(r as LhMarkerMessage).customType === marker.customType &&
-				sameDetails((r as LhMarkerMessage).details, marker.details),
-		);
+		return record.some((r) => {
+			if ((r as { role?: string }).role !== "custom") return false;
+			const rm = r as LhMarkerMessage;
+			if (rm.customType !== marker.customType) return false;
+			if (sameDetails(rm.details, marker.details)) return true;
+			if (marker.customType === "practice-structured-submit") {
+				const md = marker.details as { problemCallId?: unknown; format?: unknown; summaryText?: unknown; thinking?: unknown } | undefined;
+				const rd = rm.details as { problemCallId?: unknown; format?: unknown; summaryText?: unknown; thinking?: unknown } | undefined;
+				return Boolean(
+					md &&
+						rd &&
+						md.problemCallId === rd.problemCallId &&
+						md.format === rd.format &&
+						md.summaryText === rd.summaryText &&
+						(md.thinking ?? "") === (rd.thinking ?? ""),
+				);
+			}
+			return false;
+		});
 	}
 	return false;
 }
@@ -1014,8 +1051,13 @@ export class SessionModel {
 		} else if (input.type === "practice-structured-submit") {
 			const history = this.nativeHistory();
 			const ledger = foldPracticeLedger(history);
+			const isRunOnlyCode =
+				input.format === "code" &&
+				(input.payload as { lastRun?: { passed?: unknown } } | undefined)?.lastRun?.passed === undefined;
 			const cleanFirstPass =
+				!isRunOnlyCode &&
 				input.passed === true &&
+				!(input.thinking?.trim()) &&
 				(ledger.activeProblem?.attempts ?? 0) === 0 &&
 				(ledger.activeProblem?.hints ?? 0) === 0;
 			optimistic.push({
@@ -1127,7 +1169,11 @@ export class SessionModel {
 			// existing setup recovery. A newer send/reattach ALWAYS owns errors
 			// and status instead, even if that request has since been stopped.
 			// Ordinary text and answer teardown behavior stays unchanged.
-			if (input.type === "answer") {
+			if (
+				input.type === "answer" ||
+				(!accepted &&
+					(input.type === "practice-structured-submit" || input.type === "thinking" || input.type === "next"))
+			) {
 				const ids = new Set(optimistic.map(m => m.id));
 				this.mutate(() => {
 					this.tail = this.tail.filter(m => !ids.has(m.id));

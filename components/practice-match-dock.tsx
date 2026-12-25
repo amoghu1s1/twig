@@ -5,6 +5,8 @@ import { ChevronRightIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { PracticeDockActionBar } from "@/components/practice-dock-actions";
+import { useOptionalInteractionLayers } from "@/components/interaction-layers";
+import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
 import { formatBlockquoteInsertion, type RegisterQuoteTarget } from "@/components/chat/use-quote-router";
 import { cn } from "@/lib/utils";
 import {
@@ -49,6 +51,7 @@ export function PracticeMatchDock({
 	registerQuoteTarget,
 }: PracticeMatchDockProps) {
 	const parsed = useMemo(() => parsePracticeMatchPrompt(input), [input]);
+	const controller = useOptionalInteractionLayers();
 	const [mapping, setMapping] = useState<Record<string, string>>({});
 	const [thinking, setThinking] = useState("");
 	const [lastMissScore, setLastMissScore] = useState<{ right: number; total: number } | null>(null);
@@ -194,6 +197,7 @@ export function PracticeMatchDock({
 						value={thinking}
 						onChange={(e) => setThinking(e.target.value)}
 						onKeyDown={(e) => {
+							if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
 							if (e.key === "Escape" && onEscape) {
 								e.preventDefault();
 								e.stopPropagation();

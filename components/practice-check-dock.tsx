@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { InlineSvgFigure } from "@/components/artifacts/inline-svg-figure";
 import { PracticeDockActionBar } from "@/components/practice-dock-actions";
+import { useOptionalInteractionLayers } from "@/components/interaction-layers";
+import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
 import { formatBlockquoteInsertion, type RegisterQuoteTarget } from "@/components/chat/use-quote-router";
 import { cn } from "@/lib/utils";
 import {
@@ -54,6 +56,7 @@ export function PracticeCheckDock({
 	registerQuoteTarget,
 }: PracticeCheckDockProps) {
 	const parsed = useMemo(() => parsePracticeCheckPrompt(input), [input]);
+	const controller = useOptionalInteractionLayers();
 	const options = useMemo(() => {
 		if (!parsed) return [];
 		return shuffleOptions(normalizeOptions(parsed.options), seededRandom(problemCallId));
@@ -206,6 +209,7 @@ export function PracticeCheckDock({
 						value={thinking}
 						onChange={(e) => setThinking(e.target.value)}
 						onKeyDown={(e) => {
+							if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
 							if (e.key === "Escape" && onEscape) {
 								e.preventDefault();
 								e.stopPropagation();

@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { installModalDom } from "./modal-dom.ts";
 import { KeysSection } from "../components/settings/keys-section.tsx";
 import { usePluginMenuDismiss } from "../components/plugin-model-picker.tsx";
+import { PracticeDockActionBar } from "../components/practice-dock-actions.tsx";
 
 async function withDom(run: (controller: () => InteractionLayersController, render: (node: React.ReactNode) => Promise<void>) => Promise<void>) {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
@@ -303,4 +304,29 @@ test("Keys custom and ordinary row drafts survive editor-first Escape even with 
 		assert.equal((byTest("key-deepgram_api_key-input") as HTMLInputElement).value, "ordinary-row-draft", "ordinary row Cancel still folds without clearing its existing local state");
 		assert.equal(mock.writes.length, 0);
 	} finally { mock.restore(); }
+}));
+
+test("PracticeDockActionBar portaled more-actions menu fires flag-bad and step-down after pointerdown", async () => withDom(async (_controller, render) => {
+	const actions: string[] = [];
+	await render(
+		<PracticeDockActionBar
+			onAction={(action) => actions.push(action)}
+			submitButton={<button type="button">Submit</button>}
+		/>,
+	);
+	for (const [testId, expected] of [
+		["practice-flag-bad", "flag-bad"],
+		["practice-step-down", "step-down"],
+	] as const) {
+		await click('[data-testid="practice-more-actions"]');
+		const item = document.querySelector(`[data-testid="${testId}"]`);
+		assert(item, `expected ${testId} to be mounted in portaled menu`);
+		await act(async () => {
+			item.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+		});
+		assert(document.querySelector(`[data-testid="${testId}"]`), `${testId} must stay mounted across pointerdown so click fires`);
+		await click(`[data-testid="${testId}"]`);
+		assert.equal(actions.at(-1), expected);
+		assert.equal(document.querySelector('[data-testid="practice-more-menu"]'), null, "menu closes after firing action");
+	}
 }));

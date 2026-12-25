@@ -253,10 +253,11 @@ export function foldPracticeLedger(messages: readonly LhMessage[]): PracticeLedg
 
 				// Clear matching queued retests once a later non-voided problem succeeded on those targets.
 				if (clearedTargets.size > 0) {
-					retestQueue = retestQueue.filter((item) => {
-						if (item.targets.length === 0) return true;
+					retestQueue = retestQueue.flatMap((item) => {
+						if (item.targets.length === 0) return [item];
 						const remaining = item.targets.filter((tid) => !clearedTargets.has(tid));
-						return remaining.length > 0;
+						if (remaining.length === 0) return [];
+						return remaining.length === item.targets.length ? [item] : [{ ...item, targets: remaining }];
 					});
 				}
 				// Clear untagged retest items per matching topic rather than wiping all untagged items.

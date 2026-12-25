@@ -398,6 +398,27 @@ export function ThinkingCard({ data }: { data: PracticeThinkingData }) {
 }
 
 export function PracticeStructuredSubmitCard({ data }: { data: PracticeStructuredSubmitDetails }) {
+	const codeLastRun =
+		data.format === "code"
+			? (data.payload as { lastRun?: { passed?: boolean; error?: string; timedOut?: boolean } } | undefined)?.lastRun
+			: undefined;
+	const isRunOnlyCode = data.format === "code" && codeLastRun?.passed === undefined;
+	const badgeText = isRunOnlyCode
+		? codeLastRun?.timedOut
+			? "Timed out"
+			: codeLastRun?.error
+				? "Error"
+				: "Submitted"
+		: data.passed
+			? "Passed"
+			: "Missed";
+	const badgeColor = isRunOnlyCode
+		? codeLastRun?.timedOut || codeLastRun?.error
+			? "var(--lh-error)"
+			: "var(--muted-foreground)"
+		: data.passed
+			? "var(--lh-success)"
+			: "var(--lh-error)";
 	return (
 		<div
 			data-testid="practice-structured-submit-card"
@@ -405,10 +426,7 @@ export function PracticeStructuredSubmitCard({ data }: { data: PracticeStructure
 		>
 			<div className="mb-1 flex items-center gap-2 font-ui font-medium text-muted-foreground">
 				<span>Your answer</span>
-				<StatusBadge
-					text={data.passed ? "Passed" : "Missed"}
-					color={data.passed ? "var(--lh-success)" : "var(--lh-error)"}
-				/>
+				<StatusBadge text={badgeText} color={badgeColor} />
 			</div>
 			<div className="whitespace-pre-wrap text-sm text-foreground">{data.summaryText}</div>
 			{data.thinking?.trim() && (

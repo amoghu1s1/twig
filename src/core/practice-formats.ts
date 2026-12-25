@@ -91,7 +91,13 @@ export function repairPracticeCheckDisplay(input: PracticeCheckInput): PracticeC
 		...input,
 		statement: repairMathForDisplay(input.statement),
 		modelSolution: repairMathForDisplay(input.modelSolution),
-		options: input.options.map((o) => ({ ...o, label: repairMathForDisplay(o.label) })),
+		options: input.options.map((o) => {
+			const label = repairMathForDisplay(o.label);
+			// Preserve the pre-repair label as explicit `value` whenever math repair
+			// alters `label` and `value` was omitted, so `correctAnswer` still matches.
+			const needsValue = label !== o.label && (!o.value || !o.value.trim());
+			return needsValue ? { ...o, value: o.label, label } : { ...o, label };
+		}),
 	};
 }
 
@@ -211,8 +217,9 @@ export function gradePracticeMatch(
 	const perItem: Record<string, boolean> = {};
 	let right = 0;
 	for (const item of input.items) {
-		const expected = input.correctMapping[item.id]?.trim();
-		const actual = mapping[item.id]?.trim();
+		const trimmedId = item.id.trim();
+		const expected = (input.correctMapping[item.id] ?? input.correctMapping[trimmedId])?.trim();
+		const actual = (mapping[item.id] ?? mapping[trimmedId])?.trim();
 		const ok = Boolean(expected && actual && expected === actual);
 		perItem[item.id] = ok;
 		if (ok) right += 1;

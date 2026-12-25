@@ -202,4 +202,25 @@ describe("foldPracticeLedger & formatPracticeLedgerForPrompt", () => {
 		assert.equal(ledger.activeProblem?.attempts, 0);
 		assert.equal(ledger.activeProblem?.hints, 0);
 	});
+
+	it("clears multi-target retestQueue entries once all targets are solved across separate retests", () => {
+		const messages: LhMessage[] = [
+			...poseCall("p1", "problem", { statement: "Combined Q", target: ["t1", "t2"], mode: "transfer", modelSolution: "S" }),
+			...concludeCall("c1", { outcome: "surrendered", verdict: "Missed", rung: "R2", missClass: "wrongMethod", retest: true }),
+			// Solve t1 alone — only t2 should remain on the retest queue item
+			...poseCall("p2", "problem", { statement: "Retest t1", target: ["t1"], mode: "recall", modelSolution: "S" }),
+			...concludeCall("c2", { outcome: "solved", verdict: "Clean", rung: null, missClass: null, retest: false }),
+		];
+		const midLedger = foldPracticeLedger(messages);
+		assert.equal(midLedger.retestQueue.length, 1);
+		assert.deepEqual(midLedger.retestQueue[0]!.targets, ["t2"]);
+
+		// Now solve t2 alone — the retest queue should be completely cleared
+		messages.push(
+			...poseCall("p3", "problem", { statement: "Retest t2", target: ["t2"], mode: "recall", modelSolution: "S" }),
+			...concludeCall("c3", { outcome: "solved", verdict: "Clean", rung: null, missClass: null, retest: false }),
+		);
+		const finalLedger = foldPracticeLedger(messages);
+		assert.equal(finalLedger.retestQueue.length, 0);
+	});
 });
