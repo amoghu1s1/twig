@@ -116,7 +116,7 @@ function SideBlock({ passage, store, block }: { passage: SidePassageValue; store
 							blurAfterPointerClick(e);
 							store.openAt(anchor);
 						}}
-						className="absolute bottom-0 right-0 z-10 flex size-5 items-center justify-center rounded-full bg-background/80 text-muted-foreground/70 opacity-60 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/sideblock:opacity-100"
+						className="absolute bottom-0 right-0 z-10 flex size-5 items-center justify-center rounded-full bg-background/80 text-muted-foreground opacity-60 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/sideblock:opacity-100"
 					>
 						<MessageCircleQuestionIcon className="size-3.5" />
 					</button>
@@ -770,7 +770,7 @@ export function SideSelectionAsk({
 						store.openAt(target.anchor!, target.quote);
 						dismiss();
 					}}
-					className="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border bg-popover px-2.5 font-ui text-xs font-medium text-popover-foreground shadow-md transition-colors hover:bg-accent"
+					className="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border bg-popover px-2.5 font-ui text-xs font-medium text-popover-foreground lh-surface-pop transition-colors hover:bg-accent"
 				>
 					<MessageCircleQuestionIcon className="size-3.5" />
 					Ask about this
@@ -785,7 +785,7 @@ export function SideSelectionAsk({
 						onQuote(target.quote);
 						dismiss();
 					}}
-					className="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border bg-popover px-2.5 font-ui text-xs font-medium text-popover-foreground shadow-md transition-colors hover:bg-accent"
+					className="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border bg-popover px-2.5 font-ui text-xs font-medium text-popover-foreground lh-surface-pop transition-colors hover:bg-accent"
 				>
 					<QuoteIcon className="size-3.5" />
 					Quote
@@ -800,7 +800,7 @@ export function SideSelectionAsk({
 						notes.appendQuote(target.quote);
 						dismiss();
 					}}
-					className="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border bg-popover px-2.5 font-ui text-xs font-medium text-popover-foreground shadow-md transition-colors hover:bg-accent"
+					className="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border bg-popover px-2.5 font-ui text-xs font-medium text-popover-foreground lh-surface-pop transition-colors hover:bg-accent"
 				>
 					<NotebookPenIcon className="size-3.5" />
 					Add to notes
@@ -809,7 +809,7 @@ export function SideSelectionAsk({
 			{highlights && target.highlight && (
 				<div
 					data-testid="side-selection-highlight"
-					className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border bg-popover px-2 font-ui text-xs font-medium text-popover-foreground shadow-md"
+					className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border bg-popover px-2 font-ui text-xs font-medium text-popover-foreground lh-surface-pop"
 				>
 					<HighlighterIcon className="size-3.5 text-muted-foreground" aria-hidden />
 					{HIGHLIGHT_COLORS.map((color: HighlightColor) => (

@@ -24,7 +24,7 @@ class CalculatorBoundary extends Component<{ children: ReactNode; onClose: () =>
 	render() {
 		if (!this.state.failed) return this.props.children;
 		return (
-			<div role="alert" className="fixed right-6 bottom-30 z-40 flex items-center gap-3 rounded-xl border bg-card px-3 py-2 text-xs text-muted-foreground shadow-lg">
+			<div role="alert" className="fixed right-6 bottom-30 z-40 flex items-center gap-3 rounded-xl border bg-card px-3 py-2 text-xs text-muted-foreground lh-surface-pop">
 				The calculator couldn&apos;t load. Reload the page to try again.
 				<button type="button" onClick={this.props.onClose} className="text-foreground underline underline-offset-2">
 					Close

@@ -438,7 +438,7 @@ export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
 	// alone (the cost span is population, not decoration).
 	return (
 		<section data-testid="activity-section" className="border-t border-border px-3 pb-3 pt-2">
-			<div className="mb-1 flex items-center gap-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
+			<div className="mb-1 flex items-center gap-1.5 text-xs uppercase tracking-widest text-muted-foreground">
 				<ActivityIcon className="size-3" />
 				Background agents
 				{blobs.length > 0 && (
@@ -528,7 +528,7 @@ function ActivityBlobRow({
 							{blob.activity}
 						</span>
 					) : (
-						<span className="block truncate text-muted-foreground/80">{label}</span>
+						<span className="block truncate text-muted-foreground">{label}</span>
 					)}
 				</span>
 				<span className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">
@@ -604,7 +604,7 @@ function ActivityBlobRow({
 							</a>
 						) : null}
 					</div>
-					<div className="mt-2 text-muted-foreground/80">
+					<div className="mt-2 text-muted-foreground">
 					{abortState === "failed" && "Abort failed — try again"}
 					{abortState === "pending" && "Stopping…"}
 				</div>

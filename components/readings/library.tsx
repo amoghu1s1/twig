@@ -78,7 +78,7 @@ export function ReadingsLibrary() {
 								onChange={(e) => setQuery(e.target.value)}
 								placeholder="Search…"
 								aria-label="Search readings"
-								className="h-7 w-52 rounded-md border border-border bg-background pl-7 pr-2 text-xs placeholder:text-muted-foreground/60"
+								className="h-7 w-52 rounded-md border border-border bg-background pl-7 pr-2 text-xs placeholder:text-muted-foreground"
 							/>
 							<SearchIcon className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/70" />
 						</span>
@@ -104,7 +104,7 @@ export function ReadingsLibrary() {
 							{shown.map((r) => (
 								<div key={r.id} className="flex flex-col">
 									<ReadingRow r={r} href={`/readings/${r.id}`} />
-									{r.chatTitle && <span className="-mt-1 pb-1 pl-9 font-ui text-xs text-muted-foreground/80">{r.chatTitle}</span>}
+									{r.chatTitle && <span className="-mt-1 pb-1 pl-9 font-ui text-xs text-muted-foreground">{r.chatTitle}</span>}
 								</div>
 							))}
 						</div>
@@ -147,7 +147,7 @@ export function TopicReading({ initialTopic = "" }: { initialTopic?: string }) {
 					maxLength={500}
 					placeholder="e.g. Bayesian inference"
 					aria-label="Reading topic"
-					className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm placeholder:text-muted-foreground/60"
+					className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm placeholder:text-muted-foreground"
 				/>
 				<ModeToggle mode={mode} onChange={setMode} />
 				<button

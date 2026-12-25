@@ -1011,7 +1011,7 @@ export function PlanPopup({
 										{readError && <span className="text-destructive">{readError}</span>}
 									</div>
 								) : (
-									<span className="rounded-md bg-background/85 px-2.5 py-1 font-ui text-xs text-muted-foreground/80">
+									<span className="rounded-md bg-background/85 px-2.5 py-1 font-ui text-xs text-muted-foreground">
 										{onReadDeeper && onJumpToNode
 											? "Click an idea to jump to it or read deeper"
 											: onReadDeeper
@@ -1022,7 +1022,7 @@ export function PlanPopup({
 							</div>
 						)}
 						<div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between p-2">
-							<span className="text-xs text-muted-foreground/60">Drag to pan · scroll to zoom</span>
+							<span className="text-xs text-muted-foreground">Drag to pan · scroll to zoom</span>
 							<div className="flex gap-1">
 								<Hint label="Zoom out" side="bottom">
 <button

@@ -113,7 +113,7 @@ export function TidyGraphButton({ nodes }: { nodes: GraphNode[] }) {
 				<div
 					ref={panelRef}
 					data-testid="tidy-graph-panel"
-					className="lh-no-drag absolute right-0 top-10 z-30 flex max-h-[70vh] w-[min(34rem,calc(100vw-2rem))] flex-col rounded-xl border bg-popover text-sm shadow-lg"
+					className="lh-no-drag absolute right-0 top-10 z-30 flex max-h-[70vh] w-[min(34rem,calc(100vw-2rem))] flex-col rounded-xl border bg-popover text-sm lh-surface-pop"
 				>
 					<div className="flex items-center gap-2 border-b px-3 py-2">
 						<span className="flex-1 font-medium">Tidy graph</span>
@@ -147,7 +147,7 @@ export function TidyGraphButton({ nodes }: { nodes: GraphNode[] }) {
 								const heading = i === 0 || pending[i - 1]!.change.kind !== proposal.change.kind ? KIND_HEADING[proposal.change.kind] : null;
 								return (
 									<div key={proposal.id}>
-										{heading && <p className="pb-1 pt-2 text-[11px] uppercase tracking-widest text-muted-foreground/70">{heading}</p>}
+										{heading && <p className="pb-1 pt-2 text-xs uppercase tracking-widest text-muted-foreground">{heading}</p>}
 										<div data-testid="tidy-proposal" className="mb-2 rounded-lg border px-2.5 py-2">
 											<p className="text-foreground">{title}</p>
 											{detail && <p className="pt-0.5 text-xs text-foreground/80">{detail}</p>}

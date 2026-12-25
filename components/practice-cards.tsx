@@ -203,7 +203,7 @@ export function ConcludeCard({ part }: ArtifactPartProps) {
 
 	if (outcome === "dismissed") {
 		return (
-			<div data-testid="conclude-card" className="my-1 px-1 text-sm text-muted-foreground/70">
+			<div data-testid="conclude-card" className="my-1 px-1 text-sm text-muted-foreground">
 				Problem dismissed.
 			</div>
 		);
@@ -211,7 +211,7 @@ export function ConcludeCard({ part }: ArtifactPartProps) {
 
 	if (outcome === "voided") {
 		return (
-			<div data-testid="conclude-card" className="my-1 px-1 text-sm text-muted-foreground/70">
+			<div data-testid="conclude-card" className="my-1 px-1 text-sm text-muted-foreground">
 				Problem replaced.
 			</div>
 		);

@@ -155,7 +155,7 @@ function ScratchpadSidebar({ page, children }: { page: RefObject<HTMLElement | n
 			data-mode={layout?.mode}
 			className={cn(
 				"flex h-full shrink-0",
-				cover ? "fixed inset-y-0 right-0 z-30 border-l border-border shadow-2xl" : "relative",
+				cover ? "fixed inset-y-0 right-0 z-30 border-l border-border lh-surface-dialog" : "relative",
 				// Hidden for the one render before it's measured.
 				!layout && "invisible",
 			)}

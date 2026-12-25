@@ -29,7 +29,7 @@ export function DraftImageStrip({ draft }: { draft: ImageDraftProps }) {
 						<img
 							src={imageUrl(img)}
 							alt="Attached image"
-							className="size-16 rounded-[10px] border bg-muted object-cover"
+							className="size-16 rounded-xl border bg-muted object-cover"
 						/>
 					</button>
 					<button

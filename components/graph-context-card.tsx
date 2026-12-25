@@ -49,7 +49,7 @@ export function GraphContextCard({ data }: { data: GraphContextData }) {
 						{chains.length > 0 && (
 							<div className="pt-1">
 								{chains.map((c, i) => (
-									<div key={i} className="font-mono text-[11px] text-muted-foreground">
+									<div key={i} className="font-mono text-xs text-muted-foreground">
 										{c}
 									</div>
 								))}
@@ -58,7 +58,7 @@ export function GraphContextCard({ data }: { data: GraphContextData }) {
 					</div>
 					{neighbors.length > 0 && (
 						<div data-testid="graph-context-neighbors" className="space-y-1 border-t border-border/60 pt-2">
-							<div className="font-ui text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+							<div className="font-ui text-xs font-medium uppercase tracking-wider text-muted-foreground">
 								Nearby context (not targets)
 							</div>
 							{neighbors.map((n) => (
@@ -70,7 +70,7 @@ export function GraphContextCard({ data }: { data: GraphContextData }) {
 							{neighborChains.length > 0 && (
 								<div className="pt-1">
 									{neighborChains.map((c, i) => (
-										<div key={i} className="font-mono text-[11px] text-muted-foreground/80">
+										<div key={i} className="font-mono text-xs text-muted-foreground">
 											{c}
 										</div>
 									))}

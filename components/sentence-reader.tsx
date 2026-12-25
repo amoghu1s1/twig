@@ -123,7 +123,7 @@ function ReaderSpacingControl({
 }) {
 	return (
 		<div className="flex flex-col gap-1">
-			<div className="flex items-center justify-between gap-2 text-[11px]">
+			<div className="flex items-center justify-between gap-2 text-xs">
 				<span className="text-muted-foreground">{label}</span>
 				<span className="flex items-center gap-2">
 					<span className="tabular-nums text-card-foreground">{display}</span>
@@ -137,7 +137,7 @@ function ReaderSpacingControl({
 							e.stopPropagation();
 							onReset();
 						}}
-						className="rounded px-1 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
+						className="rounded px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
 					>
 						Inherit
 					</button>
@@ -259,7 +259,7 @@ function ReaderChatGroup({
 							blurAfterPointerClick(e);
 							store.openAt(anchor);
 						}}
-						className="absolute right-0 top-0.5 z-10 flex size-6 items-center justify-center rounded-full bg-background/90 text-muted-foreground/80 opacity-60 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/sideblock:opacity-100"
+						className="absolute right-0 top-0.5 z-10 flex size-6 items-center justify-center rounded-full bg-background/90 text-muted-foreground opacity-60 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/sideblock:opacity-100"
 					>
 						<MessageCircleQuestionIcon className="size-3.5" />
 					</button>
@@ -283,7 +283,7 @@ export function SentenceReaderButton({ onOpen }: { onOpen: () => void }) {
 			type="button"
 			onClick={onOpen}
 			data-testid="sentence-reader-open"
-			className="mb-1 inline-flex select-none items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-60 transition-opacity hover:bg-accent hover:opacity-100"
+			className="mb-1 inline-flex select-none items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground opacity-60 transition-opacity hover:bg-accent hover:opacity-100"
 		>
 			<BookOpenTextIcon className="size-3" />
 			Read by sentence
@@ -602,7 +602,7 @@ export function SentenceReader({
 							onChange={(e) => updatePrefs({ fontSize: Number(e.target.value) })}
 							className="lh-no-drag accent-foreground"
 						/>
-						<span className="tabular-nums text-[11px] text-muted-foreground/80">{prefs.fontSize}px</span>
+						<span className="tabular-nums text-xs text-muted-foreground">{prefs.fontSize}px</span>
 					</label>
 					<button
 						type="button"
@@ -667,10 +667,10 @@ export function SentenceReader({
 							onPointerDown={(e) => e.stopPropagation()}
 							onMouseDown={(e) => e.stopPropagation()}
 							onClick={(e) => e.stopPropagation()}
-							className="lh-no-drag absolute left-0 top-full z-20 mt-1.5 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-xl border border-border bg-card p-3 text-xs text-card-foreground shadow-xl"
+							className="lh-no-drag absolute left-0 top-full z-20 mt-1.5 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-xl border border-border bg-card p-3 text-xs text-card-foreground lh-surface-pop"
 						>
 							<div className="flex items-center justify-between gap-2">
-								<span className="font-ui text-[11px] uppercase tracking-widest text-muted-foreground">
+								<span className="font-ui text-xs uppercase tracking-widest text-muted-foreground">
 									Comfort &amp; Type
 								</span>
 								<button
@@ -686,7 +686,7 @@ export function SentenceReader({
 											wordSpacing: null,
 										});
 									}}
-									className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+									className="rounded px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
 								>
 									Reset to inherit
 								</button>
@@ -717,16 +717,16 @@ export function SentenceReader({
 							>
 								<span className="min-w-0">
 									<span className="block font-medium">Dyslexia-friendly</span>
-									<span className="block text-[10px] text-muted-foreground">
+									<span className="block text-xs text-muted-foreground">
 										Atkinson · 1.9 line · 0.05em / 0.16em · Spotlight
 									</span>
 								</span>
-								<span className="shrink-0 rounded border border-border/70 px-1.5 py-0.5 font-ui text-[10px]">
+								<span className="shrink-0 rounded border border-border/70 px-1.5 py-0.5 font-ui text-xs">
 									{dyslexiaActive ? "On" : "Off"}
 								</span>
 							</button>
 							<label className="flex flex-col gap-1">
-								<span className="text-[11px] text-muted-foreground">Font</span>
+								<span className="text-xs text-muted-foreground">Font</span>
 								<select
 									data-testid="sentence-reader-font"
 									aria-label="Reader font"
@@ -985,7 +985,7 @@ export function SentenceReader({
 												readingDiscuss.setDraft({ passage: groupMarkdown });
 												setReaderDiscussOpen(true);
 											}}
-											className="absolute right-0 top-0.5 z-10 flex size-6 items-center justify-center rounded-full bg-background/90 text-muted-foreground/80 opacity-60 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/sideblock:opacity-100"
+											className="absolute right-0 top-0.5 z-10 flex size-6 items-center justify-center rounded-full bg-background/90 text-muted-foreground opacity-60 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-within:opacity-100 sm:opacity-0 sm:group-hover/sideblock:opacity-100"
 										>
 											<MessageCircleQuestionIcon className="size-3.5" />
 										</button>
@@ -1020,7 +1020,7 @@ export function SentenceReader({
 					</aside>
 				)}
 			</div>
-			<div className="border-t border-border px-4 py-1.5 text-center text-[11px] text-muted-foreground">
+			<div className="border-t border-border px-4 py-1.5 text-center text-xs text-muted-foreground">
 				Space / J / → next · K / ← back · Shift+J/K paragraph · +/- size · {canAskSide ? "A / ? side question · " : ""}C cloud voice · S speak · Shift+S auto-read · Shift+G reveal all · 0 / Shift+R restart · Esc close
 			</div>
 		</div>

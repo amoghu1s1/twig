@@ -24,7 +24,7 @@ describe("QueuedSteersBody (the quiet queue above the composer)", () => {
 		assert.match(html, /truncate/, "single-line truncation with ellipsis");
 		assert.match(html, /items-end/, "right-aligned stack");
 		assert.match(html, /max-w-\[240px\]/, "fixed-width stash");
-		assert.match(html, /muted-foreground\/60/, "quiet, roughly half opacity");
+		assert.match(html, /text-muted-foreground/, "quiet muted text meeting WCAG AA");
 		assert.doesNotMatch(html, /bg-|border|rounded/, "no background, no container");
 		assert.match(html, /also cover Venus/, "the text rides the line");
 	});
@@ -63,7 +63,7 @@ describe("QueuedSteersBody with onEdit (click a queued line to edit it — issue
 		assert.match(html, /<button[^>]*type="button"/);
 		assert.match(html, /aria-label="Edit queued message"/);
 		assert.match(html, /truncate/);
-		assert.match(html, /muted-foreground\/60/);
+		assert.match(html, /text-muted-foreground/);
 		assert.doesNotMatch(html, /bg-|border|rounded/, "still no chrome in the resting state");
 		assert.match(html, /also cover Venus/);
 	});

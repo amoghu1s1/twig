@@ -172,7 +172,7 @@ function ImageLightbox({ url, onClose }: { url: string; onClose: () => void }) {
 						touchAction: "none",
 						visibility: natural ? "visible" : "hidden",
 					}}
-					className="rounded-lg border bg-card shadow-lg"
+					className="rounded-lg border bg-card lh-surface-dialog"
 				/>
 			</div>
 		</div>

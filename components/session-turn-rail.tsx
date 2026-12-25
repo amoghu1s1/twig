@@ -119,7 +119,7 @@ export function SessionTurnRail({
 			{hovered && (
 				<div
 					role="tooltip"
-					className="pointer-events-none fixed z-30 max-w-56 truncate rounded-md border bg-popover px-2 py-1 font-ui text-[11px] text-popover-foreground shadow-md"
+					className="pointer-events-none fixed z-30 max-w-56 truncate rounded-md border bg-popover px-2 py-1 font-ui text-xs text-popover-foreground lh-surface-pop"
 					style={{ top: hovered.top, right: hovered.right, transform: "translateY(-50%)" }}
 				>
 					<span className="text-muted-foreground">{hovered.turn.role === "user" ? "You" : "Tutor"} #{hovered.turn.index}: </span>

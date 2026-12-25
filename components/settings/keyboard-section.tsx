@@ -214,7 +214,7 @@ export function KeyboardSection() {
 					placeholder="Filter shortcuts…"
 					aria-label="Filter keyboard shortcuts"
 					data-testid="kbd-search"
-					className="h-8 w-full rounded-md border border-border/70 bg-background pl-8 pr-7 font-ui text-xs text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-ring"
+					className="h-8 w-full rounded-md border border-border/70 bg-background pl-8 pr-7 font-ui text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
 				/>
 				{filter && (
 					<button

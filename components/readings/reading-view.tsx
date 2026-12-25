@@ -281,8 +281,8 @@ export function ReadingDocument({
 						{READING_KIND_LABEL[r.kind]}
 					</span>
 					<ModeLabel mode={r.mode} />
-					<span className="text-muted-foreground/70">· {ago(r.createdAt)}</span>
-					{r.usage && <span className="tabular-nums text-muted-foreground/70">· {planCostLabel(r.costUsd, subscriptionLabel(r.usage.model))}</span>}
+					<span className="text-muted-foreground">· {ago(r.createdAt)}</span>
+					{r.usage && <span className="tabular-nums text-muted-foreground">· {planCostLabel(r.costUsd, subscriptionLabel(r.usage.model))}</span>}
 					{(ready || handleClose) && (
 						<div className="ml-auto flex items-center gap-1.5">
 							{ready && readableText.trim() !== "" && (
@@ -563,7 +563,7 @@ const STATUS_LABEL: Record<PlanNodeStatus, string> = { visited: "Visited", curre
 const STATUS_CLASS: Record<PlanNodeStatus, string> = {
 	visited: "text-muted-foreground",
 	current: "text-primary",
-	upcoming: "text-muted-foreground/70",
+	upcoming: "text-muted-foreground",
 };
 
 /** One overview section: heading, its plan-node chips, then the prose. */

@@ -463,7 +463,7 @@ export function ContextAttachControl({
 				>
 					<PaperclipIcon aria-hidden="true" className="size-3.5" />
 					Add context
-					{total > 0 && <span className="tabular-nums text-muted-foreground/80">{total}</span>}
+					{total > 0 && <span className="tabular-nums text-muted-foreground">{total}</span>}
 				</button>
 			</Hint>
 			{open && (
@@ -472,7 +472,7 @@ export function ContextAttachControl({
 					role="dialog"
 					aria-label="Add context"
 					data-testid="attachment-popover"
-					className="absolute bottom-full left-0 z-50 mb-2 max-h-[min(60vh,28rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border bg-card p-2 text-xs shadow-xl"
+					className="absolute bottom-full left-0 z-50 mb-2 max-h-[min(60vh,28rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border bg-card p-2 text-xs lh-surface-pop"
 				>
 					<div className="flex flex-col gap-0.5">
 						{canUpload && (

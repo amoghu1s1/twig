@@ -132,7 +132,7 @@ export function CodeExerciseDock({ input, runtime, onSubmit, compactionRunning =
 					<MessageResponse>{restoreLiteralNewlines(input.question)}</MessageResponse>
 				</div>
 
-				<div className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50">
+				<div className="rounded-xl border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50">
 					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 						Your code
 					</div>
@@ -194,7 +194,7 @@ export function CodeExerciseDock({ input, runtime, onSubmit, compactionRunning =
 			>
 				<div
 					data-testid="thinking-field"
-					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
+					className="rounded-xl border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
 					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 						YOUR THINKING
@@ -221,7 +221,7 @@ export function CodeExerciseDock({ input, runtime, onSubmit, compactionRunning =
 						}}
 						placeholder="Why this approach? Whatever comes to mind."
 						rows={1}
-						className="field-sizing-content lh-input max-h-48 min-h-[4.5rem] w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70"
+						className="field-sizing-content lh-input max-h-48 min-h-[4.5rem] w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 					/>
 					<div className="flex items-center justify-between gap-2 p-1">
 						<span data-testid="code-submit-hint" className="pl-1.5 text-xs text-muted-foreground">
@@ -231,7 +231,7 @@ export function CodeExerciseDock({ input, runtime, onSubmit, compactionRunning =
 							type="submit"
 							data-testid="code-submit"
 							disabled={!submittable}
-							className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
+							className="ml-auto h-9 rounded-md px-3.5 text-sm font-medium"
 						>
 							Submit answer
 						</Button>

@@ -649,7 +649,7 @@ export function AgentSection({
 						<div>
 							<div className="mb-1 flex items-baseline justify-between gap-2">
 								<p className="font-ui text-xs font-medium text-muted-foreground">Default prompt (read-only)</p>
-								<span className="font-mono text-xs tabular-nums text-muted-foreground/70">{sourceLines} lines</span>
+								<span className="font-mono text-xs tabular-nums text-muted-foreground">{sourceLines} lines</span>
 							</div>
 							<textarea
 								readOnly
@@ -671,7 +671,7 @@ export function AgentSection({
 											Copy default to start
 										</button>
 									)}
-									<span className="font-mono text-xs tabular-nums text-muted-foreground/70">{draftLines} lines</span>
+									<span className="font-mono text-xs tabular-nums text-muted-foreground">{draftLines} lines</span>
 								</div>
 							</div>
 							<textarea
@@ -1220,7 +1220,7 @@ export function AgentSection({
 				testid="group-prompts"
 			>
 				{prompts === null ? (
-					<p className="text-xs text-muted-foreground/70">Loading prompt segments…</p>
+					<p className="text-xs text-muted-foreground">Loading prompt segments…</p>
 				) : (
 					<div className="flex flex-col gap-3">
 						{/* Teacher, Prober, Practice, Shared — shared chunks once,

@@ -195,7 +195,7 @@ function ExchangeItem({ readingId, exchange: x }: { readingId: string; exchange:
 				</ol>
 			)}
 			{!live && (
-				<div className="flex flex-wrap items-center gap-x-2 font-ui text-xs text-muted-foreground/80">
+				<div className="flex flex-wrap items-center gap-x-2 font-ui text-xs text-muted-foreground">
 					{x.mode === "model" ? (
 						<span className="text-warning" title="Answered from model knowledge — no sources were read">
 							AI only · not source-checked

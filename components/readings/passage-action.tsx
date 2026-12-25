@@ -90,7 +90,7 @@ export function PassageReadDeeper({ rootRef }: { rootRef: RefObject<HTMLElement 
 			// Keep the selection alive while clicking the action.
 			onMouseDown={(e) => e.preventDefault()}
 		>
-			<div className="flex items-center gap-1 rounded-full border bg-card px-1 py-1 shadow-lg">
+			<div className="flex items-center gap-1 rounded-full border bg-card px-1 py-1 lh-surface-pop">
 				<button
 					type="button"
 					disabled={busy}

@@ -24,7 +24,7 @@ export interface QueuedSteerLine {
 	text: string;
 }
 
-const LINE_CLASS = "block max-w-[240px] truncate font-ui text-[11px] text-muted-foreground/60";
+const LINE_CLASS = "block max-w-[240px] truncate font-ui text-xs text-muted-foreground";
 
 /** What a key does inside the edit field: Enter saves, Esc cancels. An Enter
  *  that confirms an IME composition is part of the typing, not a save. */
@@ -64,7 +64,7 @@ export function QueuedSteerEditor({
 			onBlur={onCancel}
 			spellCheck={false}
 			aria-label="Edit queued message"
-			className="w-[240px] bg-transparent text-right font-ui text-[11px] text-foreground outline-none"
+			className="w-[240px] bg-transparent text-right font-ui text-xs text-foreground outline-none"
 		/>
 	);
 }

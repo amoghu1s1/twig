@@ -390,7 +390,7 @@ export function ChatHighlightsProvider({
 							left: Math.max(8, Math.min(popover.x - 64, window.innerWidth - 156)),
 							top: Math.max(8, Math.min(popover.y + 10, window.innerHeight - 44)),
 						}}
-						className="z-[110] flex items-center gap-1.5 rounded-full border bg-popover px-2 py-1 shadow-md"
+						className="z-[110] flex items-center gap-1.5 rounded-full border bg-popover px-2 py-1 lh-surface-pop"
 					>
 						{HIGHLIGHT_COLORS.map((color) => {
 							const active = popover.highlight.color === color;

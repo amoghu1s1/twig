@@ -232,7 +232,7 @@ function TrayList({
 					placeholder="Optional: what should it focus on?"
 					rows={2}
 					maxLength={2000}
-					className="resize-none rounded-md border border-border bg-background px-2 py-1.5 text-sm placeholder:text-muted-foreground/60"
+					className="resize-none rounded-md border border-border bg-background px-2 py-1.5 text-sm placeholder:text-muted-foreground"
 				/>
 				<div className="flex items-center gap-2">
 					<ModeToggle mode={seam.mode} onChange={seam.setMode} />
@@ -248,13 +248,13 @@ function TrayList({
 					</button>
 				</div>
 				{error && <div className="font-ui text-xs text-destructive">{error}</div>}
-				<p className="font-ui text-xs leading-relaxed text-muted-foreground/80">
+				<p className="font-ui text-xs leading-relaxed text-muted-foreground">
 					Readings are optional and written in the background. The lesson carries on, and the teacher doesn’t see them.
 				</p>
 			</section>
 
 			<section className="flex flex-col gap-1">
-				<div className="mb-1 flex items-center font-ui text-xs font-medium text-muted-foreground/80">
+				<div className="mb-1 flex items-center font-ui text-xs font-medium text-muted-foreground">
 					This session
 					<Link href="/readings" className="ml-auto flex items-center gap-1 normal-case tracking-normal hover:text-foreground">
 						<LibraryIcon className="size-3" /> Library

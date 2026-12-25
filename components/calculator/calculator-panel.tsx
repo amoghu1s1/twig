@@ -259,7 +259,7 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
 			)}
 
 			<div className="px-1.5 pb-1.5">
-				<div className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50">
+				<div className="rounded-xl border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50">
 					<input
 						ref={inputRef}
 						type="text"
@@ -287,7 +287,7 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
 								recallStep(1);
 							}
 						}}
-						className="lh-input w-full bg-transparent px-2.5 pt-2 pb-1 font-mono text-sm outline-none placeholder:text-muted-foreground/60"
+						className="lh-input w-full bg-transparent px-2.5 pt-2 pb-1 font-mono text-sm outline-none placeholder:text-muted-foreground"
 					/>
 					<div className="flex min-h-7 items-center gap-1 px-2.5 pb-1.5 font-mono text-sm" aria-live="polite">
 						{error ? (
@@ -302,7 +302,7 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
 								<CopyButton text={live.text} />
 							</>
 						) : (
-							<span className="text-xs text-muted-foreground/60">{angle === "deg" ? "Angles in degrees" : "Angles in radians"}</span>
+							<span className="text-xs text-muted-foreground">{angle === "deg" ? "Angles in degrees" : "Angles in radians"}</span>
 						)}
 					</div>
 				</div>
@@ -321,7 +321,7 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
 					</button>
 				))}
 			</div>
-			<div className="flex items-center justify-between px-3 pb-2 font-ui text-xs text-muted-foreground/70">
+			<div className="flex items-center justify-between px-3 pb-2 font-ui text-xs text-muted-foreground">
 				<span>log = base 10 · ln = natural</span>
 				{history.length > 0 && (
 					<button type="button" onClick={reset} className="transition-colors hover:text-foreground">

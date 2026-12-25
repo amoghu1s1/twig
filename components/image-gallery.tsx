@@ -33,7 +33,7 @@ function Thumb({ item, onOpen }: { item: GalleryItem; onOpen?: (url: string) => 
 		return (
 			<span className="my-1 inline-flex w-fit max-w-full flex-col items-start gap-0.5">
 				{/* eslint-disable-next-line @next/next/no-img-element */}
-				<img src={item.url} alt={alt} data-testid="user-image" className="max-h-64 w-auto max-w-full rounded-[6px] border" />
+				<img src={item.url} alt={alt} data-testid="user-image" className="max-h-64 w-auto max-w-full rounded-md border" />
 				<a href={item.url} download={imageFileName(item.url)} className="text-xs text-muted-foreground underline">
 					Download
 				</a>
@@ -50,7 +50,7 @@ function Thumb({ item, onOpen }: { item: GalleryItem; onOpen?: (url: string) => 
 			className="my-1 block w-fit max-w-full cursor-zoom-in"
 		>
 			{/* eslint-disable-next-line @next/next/no-img-element */}
-			<img src={item.url} alt={alt} className="max-h-64 w-auto max-w-full rounded-[6px] border" />
+			<img src={item.url} alt={alt} className="max-h-64 w-auto max-w-full rounded-md border" />
 		</button>
 	);
 }

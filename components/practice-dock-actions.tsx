@@ -36,7 +36,7 @@ function MoreActionsPopover({
 				transform: "translateY(-100%)",
 				zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order,
 			}}
-			className="w-52 rounded-xl border bg-card p-1 text-left shadow-lg"
+			className="w-52 rounded-xl border bg-card p-1 text-left lh-surface-pop"
 		>
 			<button
 				type="button"

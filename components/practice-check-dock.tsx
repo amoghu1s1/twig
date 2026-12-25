@@ -198,7 +198,7 @@ export function PracticeCheckDock({
 					)}
 				</div>
 
-				<div className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50">
+				<div className="rounded-xl border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50">
 					<input
 						ref={thinkingInputRef}
 						type="text"
@@ -218,7 +218,7 @@ export function PracticeCheckDock({
 							}
 						}}
 						placeholder="Why? (optional)"
-						className="w-full bg-transparent px-2.5 py-1.5 text-sm outline-none placeholder:text-muted-foreground/70"
+						className="w-full bg-transparent px-2.5 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
 					/>
 					<PracticeDockActionBar
 						disabled={isDisabled}
@@ -229,7 +229,7 @@ export function PracticeCheckDock({
 								data-testid="practice-send"
 								disabled={selected.length === 0 || isDisabled}
 								onClick={submit}
-								className="h-9 rounded-[6px] px-3.5 text-sm font-medium"
+								className="h-9 rounded-md px-3.5 text-sm font-medium"
 							>
 								Check answer
 							</Button>

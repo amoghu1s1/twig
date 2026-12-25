@@ -236,7 +236,7 @@ function KeyTableRow({
 							data-testid={`${testid}-input`}
 							disabled={busy}
 							autoFocus
-							className="h-7 w-full rounded-md border border-border bg-background pl-2 pr-7 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+							className="h-7 w-full rounded-md border border-border bg-background pl-2 pr-7 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
 						/>
 						<button
 							type="button"
@@ -320,7 +320,7 @@ function KeyTableRow({
 							target="_blank"
 							rel="noreferrer"
 							onClick={(e) => e.stopPropagation()}
-							className="font-ui text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+							className="font-ui text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 						>
 							key ↗
 						</a>
@@ -532,7 +532,7 @@ export function KeysSection({
 	}
 
 	if (loading) {
-		return <p className="px-6 py-5 text-xs text-muted-foreground/70">Loading keys…</p>;
+		return <p className="px-6 py-5 text-xs text-muted-foreground">Loading keys…</p>;
 	}
 	if (statuses === null) {
 		return (
@@ -683,7 +683,7 @@ export function KeysSection({
 				))}
 				{label === "Dictation" && <>
 					<DictationLanguageSetting />
-					<p data-testid="dictation-setup-hint" className="py-2 text-xs leading-relaxed text-muted-foreground/80">
+					<p data-testid="dictation-setup-hint" className="py-2 text-xs leading-relaxed text-muted-foreground">
 						Create a <a
 							href="https://console.deepgram.com/"
 							target="_blank"
@@ -737,7 +737,7 @@ function AddProviderEditor({
 					aria-label={`${provider.label} key`}
 					data-testid={`key-${provider.id}-input`}
 					autoFocus={active}
-					className="h-7 w-full rounded-md border border-border bg-background pl-2 pr-7 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+					className="h-7 w-full rounded-md border border-border bg-background pl-2 pr-7 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
 				/>
 				<button
 					type="button"
@@ -1008,7 +1008,7 @@ function CustomEndpointEditor({
 					data-testid="custom-baseurl-input"
 					disabled={busy}
 					autoFocus={active}
-					className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+					className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
 				/>
 			</div>
 			<input
@@ -1019,7 +1019,7 @@ function CustomEndpointEditor({
 				aria-label="Custom endpoint model IDs"
 				data-testid="custom-models-input"
 				disabled={busy}
-				className="h-7 min-w-0 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+				className="h-7 min-w-0 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
 			/>
 			<label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
 				<span className="font-ui font-medium text-foreground">Authentication</span>
@@ -1042,7 +1042,7 @@ function CustomEndpointEditor({
 					aria-label="Custom endpoint API key"
 					data-testid="custom-key-input"
 					disabled={busy || pinsBusy || keySource === "env"}
-					className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+					className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
 				/>}
 				<Button
 					type="button"
@@ -1102,7 +1102,7 @@ function CustomEndpointEditor({
 										aria-label={`${m.id} context window in tokens`}
 										data-testid={pinTestid("custom-pin-context", m.id)}
 										disabled={pinsBusy}
-										className="h-7 w-20 shrink-0 rounded-md border border-border bg-background px-1.5 text-right font-mono text-xs tabular-nums text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+										className="h-7 w-20 shrink-0 rounded-md border border-border bg-background px-1.5 text-right font-mono text-xs tabular-nums text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
 									/>
 									<input
 										type="text"
@@ -1113,7 +1113,7 @@ function CustomEndpointEditor({
 										aria-label={`${m.id} max output tokens`}
 										data-testid={pinTestid("custom-pin-maxtokens", m.id)}
 										disabled={pinsBusy}
-										className="h-7 w-20 shrink-0 rounded-md border border-border bg-background px-1.5 text-right font-mono text-xs tabular-nums text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+										className="h-7 w-20 shrink-0 rounded-md border border-border bg-background px-1.5 text-right font-mono text-xs tabular-nums text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
 									/>
 									<select
 										value={d.reasoning}

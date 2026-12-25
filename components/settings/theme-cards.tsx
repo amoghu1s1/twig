@@ -146,7 +146,7 @@ export function ThemeCards({
 			<div className="flex items-end justify-between gap-4">
 				<span className="min-w-0">
 					<span className="block font-ui text-sm font-medium text-foreground">Theme</span>
-					<span data-testid="theme-hint" className="block text-xs text-muted-foreground/80">
+					<span data-testid="theme-hint" className="block text-xs text-muted-foreground">
 						{active.name} · {active.mode} · sets every color below
 					</span>
 				</span>
@@ -212,7 +212,7 @@ export function ThemeCards({
 					{importError ? (
 						<span data-testid="theme-import-error" className="text-error">{importError}</span>
 					) : (
-						<span className="text-muted-foreground/70">name · mode · colors</span>
+						<span className="text-muted-foreground">name · mode · colors</span>
 					)}
 				</button>
 				<input

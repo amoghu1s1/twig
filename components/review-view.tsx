@@ -125,12 +125,12 @@ function ItemRow({
 							e.stopPropagation();
 							setExpanded((v) => !v);
 						}}
-						className="mt-0.5 font-ui text-xs text-muted-foreground/80 underline-offset-2 hover:text-foreground hover:underline"
+						className="mt-0.5 font-ui text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
 					>
 						{expanded ? "Show less" : "Show full statement"}
 					</button>
 				)}
-				<p data-testid={`review-why-${item.id}`} className="mt-1 font-mono text-xs tabular-nums text-muted-foreground/80">
+				<p data-testid={`review-why-${item.id}`} className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
 					{whyDue(item, now)}
 				</p>
 			</div>
