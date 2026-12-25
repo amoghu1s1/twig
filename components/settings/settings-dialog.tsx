@@ -33,7 +33,7 @@ import {
 	type ReactNode,
 	type RefObject,
 } from "react";
-import { BotIcon, CheckIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SearchIcon, SettingsIcon, WaypointsIcon, XIcon, type LucideIcon } from "@/components/icons";
+import { BotIcon, CheckIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SearchIcon, SettingsIcon, WaypointsIcon, XIcon, type SvgIcon } from "@/components/icons";
 import { HostDialog } from "@/components/host-dialog";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
 import {
@@ -348,7 +348,7 @@ export function SettingsDialogBody({
 		if (contentRef.current) contentRef.current.scrollTop = 0;
 	}, [selected]);
 
-	const navSections: { id: SectionId; label: string; icon?: LucideIcon; groupLabel?: string }[] = [
+	const navSections: { id: SectionId; label: string; icon?: SvgIcon; groupLabel?: string }[] = [
 		...SECTIONS.map((s, idx) => ({
 			...s,
 			groupLabel:
@@ -508,7 +508,7 @@ export function SettingsDialogBody({
 						placeholder="Jump to setting…"
 						aria-label="Jump to setting"
 						data-testid="settings-search"
-						className="h-7 w-full rounded-md border border-border/70 bg-background/80 pl-8 pr-2 font-ui text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+						className="h-7 w-full rounded-md border border-border/70 bg-background/80 pl-8 pr-2 font-ui text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
 					/>
 					{searchMatches.length > 0 && (
 						<div
@@ -589,7 +589,7 @@ export function SettingsDialogBody({
 							<div key={s.id} className="shrink-0">
 								{index === SECTIONS.length && <hr className="my-2 border-border/60" />}
 								{s.groupLabel && (
-									<div className={`px-2.5 pb-1 text-xs font-medium text-muted-foreground/70 ${index === 0 ? "pt-0.5" : "pt-2.5"}`}>
+									<div className={`px-2.5 pb-1 text-xs font-medium text-muted-foreground ${index === 0 ? "pt-0.5" : "pt-2.5"}`}>
 										{s.groupLabel}
 									</div>
 								)}
@@ -645,11 +645,11 @@ export function SettingsDialogBody({
 						)
 							: activePluginId !== null ? <p role="status" className="px-6 py-5 text-xs text-muted-foreground">Loading plugins…</p>
 								: record === undefined ? (
-						<p className="px-6 py-5 text-xs text-muted-foreground/70">
+						<p className="px-6 py-5 text-xs text-muted-foreground">
 							Loading settings…
 						</p>
 					) : record === null ? (
-						<div role="alert" className="flex items-center gap-3 px-6 py-5 text-xs text-muted-foreground/70">
+						<div role="alert" className="flex items-center gap-3 px-6 py-5 text-xs text-muted-foreground">
 							<span className="min-w-0 flex-1">Settings could not be loaded.</span>
 							<button type="button" onClick={loadSettings} className="rounded-sm px-2 py-1 text-foreground hover:bg-accent">
 								Retry

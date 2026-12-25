@@ -29,10 +29,11 @@ describe("SelectionToolbarButtons", () => {
 });
 
 describe("toolbar button surface", () => {
-	it("is opaque in dark mode too (the outline variant's dark fill is translucent)", () => {
+	it("is opaque across all themes (no translucent outline fill)", () => {
 		const document = documentFor(<SelectionToolbarButtons capture={capture} actions={[action({})]} onDone={() => {}} />);
 		const classes = document.querySelector("button")!.getAttribute("class")!.split(/\s+/);
-		assert.ok(classes.includes("dark:bg-popover"), classes.join(" "));
+		assert.ok(classes.includes("bg-popover"), classes.join(" "));
+		assert.ok(!classes.some((c) => c.startsWith("dark:")));
 		assert.ok(!classes.includes("dark:bg-input/30"));
 		assert.ok(!classes.includes("dark:hover:bg-input/50"));
 	});

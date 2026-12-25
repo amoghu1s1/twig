@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { LucideIcon } from "@/components/icons";
+import type { SvgIcon } from "@/components/icons";
 import { Button } from "./ui/button";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
@@ -17,7 +17,7 @@ export interface SelectionAction {
 	id: string;
 	label: string;
 	ariaLabel: string;
-	icon: LucideIcon;
+	icon: SvgIcon;
 	/** A reason the action can't run for this selection (e.g. "Shorten
 	 *  selection"): shown instead of the label, button disabled. */
 	disabledLabel?: (capture: CapturedSelection) => string | null;
@@ -49,7 +49,7 @@ export function SelectionToolbarButtons({ capture, actions, onDone }: {
 						variant="outline"
 						disabled={disabled !== null}
 						aria-label={disabled ?? action.ariaLabel}
-						className="bg-popover shadow-md dark:bg-popover dark:hover:bg-accent"
+						className="lh-surface-pop bg-popover"
 						// Keep the learner's selection alive through the click.
 						onPointerDown={(event) => event.preventDefault()}
 						onClick={() => { if (runSelectionAction(action, capture)) onDone(); }}

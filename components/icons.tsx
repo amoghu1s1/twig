@@ -9,7 +9,6 @@ import type * as React from "react";
  */
 
 export type SvgIcon = React.ComponentType<React.SVGProps<SVGSVGElement>>;
-export type LucideIcon = SvgIcon;
 
 export interface SvgIconProps extends React.SVGProps<SVGSVGElement> {
 	size?: number | string;
