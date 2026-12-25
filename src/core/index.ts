@@ -80,6 +80,7 @@ export * from "./practice-summary.ts";
 export * from "./practice-formats.ts";
 export * from "./answer-presentation.ts";
 export * from "./svg-source.ts";
+export * from "./inline-svg-repair.ts";
 export * from "./prices.ts";
 export * from "./provider-label.ts";
 export * from "./context-usage.ts";

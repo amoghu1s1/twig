@@ -20,6 +20,7 @@ export { joinPages } from "../agent/subagents/pdf-markdown.ts";
 export * from "./commit-positions.ts";
 export * from "./jobs.ts";
 export * from "./rewind.ts";
+export * from "./repair-svg.ts";
 export { prepareSubmissionImages, prepareSubmissionImageChannels } from "./submission-images.ts";
 export * from "./stores.ts";
 export { CustomBodyLimitError, readBoundedJson } from "./custom-provider-body.ts";

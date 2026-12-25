@@ -51,6 +51,12 @@ interface SidePassageValue {
 
 const SidePassageContext = createContext<SidePassageValue | null>(null);
 
+/** Read the enclosing persisted teacher prose passage (messageId/partId), or
+ *  null outside a chat transcript passage. */
+export function useSidePassage(): SidePassageValue | null {
+	return useContext(SidePassageContext);
+}
+
 /** Marks one teacher prose part for its blocks (chat.tsx wraps the part's
  *  MessageResponse in this and passes `BlockComponent={SideAskBlock}`). */
 export function SidePassage({ messageId, partId, enabled, children }: SidePassageValue & { children: ReactNode }) {

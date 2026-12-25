@@ -228,23 +228,40 @@ describe("a mounted figure", () => {
 		assert.equal((opened as { inverted: boolean }).inverted, true);
 	});
 
-	it("escalation buttons send the fix/demo prompts when chat actions are present", async () => {
+	it("Fix repairs the inline SVG silently in place without sending a chat message, while Demo still escalates", async () => {
 		const sent: string[] = [];
-		const host = await mount(TRIANGLE, false, (node) => (
-			<ChatActionsContext.Provider value={{ chatId: "c1", syncFromServer: async () => {}, sendText: (t) => void sent.push(t), openSetup: () => {} }}>{node}</ChatActionsContext.Provider>
-		));
-		await click(host.querySelector('[data-testid="md-svg-fix"]')!);
-		await click(host.querySelector('[data-testid="md-svg-demo"]')!);
-		assert.deepEqual(sent, [
-			'The inline figure above ("0.5") has a visual/geometry issue—please fix it or rebuild it with visual.',
-			'Can you build an interactive demo for the inline figure above ("0.5") so I can sweep its parameters?',
-		]);
-		// Second click during cooldown does not duplicate.
-		await click(host.querySelector('[data-testid="md-svg-fix"]')!);
-		assert.equal(sent.length, 2);
+		const FIXED = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><text x="20" y="30">fixed</text></svg>';
+		const calls: Array<{ url: string; body: unknown }> = [];
+		const prevFetch = globalThis.fetch;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			calls.push({ url: String(input), body: JSON.parse(String(init?.body ?? "{}")) });
+			return new Response(JSON.stringify({ ok: true, svg: FIXED }), {
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			});
+		}) as typeof globalThis.fetch;
+		try {
+			const host = await mount(TRIANGLE, false, (node) => (
+				<ChatActionsContext.Provider value={{ chatId: "c1", syncFromServer: async () => {}, sendText: (t) => void sent.push(t), openSetup: () => {} }}>{node}</ChatActionsContext.Provider>
+			));
+			await click(host.querySelector('[data-testid="md-svg-fix"]')!);
+			await act(async () => { await Promise.resolve(); });
+			assert.equal(calls.length, 1, "silent repair POST fired once");
+			assert.equal(calls[0]!.url, "/api/chats/c1/repair-svg");
+			assert.equal(sent.length, 0, "Fix never sends a chat message into the transcript");
+			const updatedSrc = decodeURIComponent(host.querySelector("img")!.getAttribute("src")!.replace(/^data:image\/svg\+xml;charset=utf-8,/, ""));
+			assert.ok(updatedSrc.includes(">fixed<"), "figure swaps in-place to the repaired SVG");
+
+			await click(host.querySelector('[data-testid="md-svg-demo"]')!);
+			assert.deepEqual(sent, [
+				'Can you build an interactive demo for the inline figure above ("fixed") so I can sweep its parameters?',
+			]);
+		} finally {
+			globalThis.fetch = prevFetch;
+		}
 	});
 
-	it("escalation context disables buttons when blocked, adapts prompt without visual, hides demo without demo tool, and suppresses when null", async () => {
+	it("escalation context keeps silent Fix enabled even when sendText is blocked, hides demo without demo tool, and suppresses when null", async () => {
 		const sent: string[] = [];
 		const actions = { chatId: "c1", syncFromServer: async () => {}, sendText: (t: string) => void sent.push(t), openSetup: () => {} };
 
@@ -255,10 +272,8 @@ describe("a mounted figure", () => {
 				</SvgEscalationContext.Provider>
 			</ChatActionsContext.Provider>
 		));
-		assert.equal((blocked.querySelector('[data-testid="md-svg-fix"]') as HTMLButtonElement).disabled, true);
-		assert.equal((blocked.querySelector('[data-testid="md-svg-demo"]') as HTMLButtonElement).disabled, true);
-		await click(blocked.querySelector('[data-testid="md-svg-fix"]')!);
-		assert.equal(sent.length, 0);
+		assert.equal((blocked.querySelector('[data-testid="md-svg-fix"]') as HTMLButtonElement).disabled, false, "silent Fix stays enabled while a question/dock is open");
+		assert.equal((blocked.querySelector('[data-testid="md-svg-demo"]') as HTMLButtonElement).disabled, true, "Demo still waits for canSendText");
 		await act(async () => root?.unmount());
 
 		const inlineOnly = await mount(TRIANGLE, false, (node) => (
@@ -269,8 +284,7 @@ describe("a mounted figure", () => {
 			</ChatActionsContext.Provider>
 		));
 		assert.equal(inlineOnly.querySelector('[data-testid="md-svg-demo"]'), null, "demo button hidden without demo tool");
-		await click(inlineOnly.querySelector('[data-testid="md-svg-fix"]')!);
-		assert.deepEqual(sent, ['The inline figure above ("0.5") has a visual/geometry issue—please redraw it cleanly as an inline SVG.']);
+		assert.ok(inlineOnly.querySelector('[data-testid="md-svg-fix"]'), "Fix button stays available");
 		await act(async () => root?.unmount());
 
 		const suppressed = await mount(TRIANGLE, false, (node) => (

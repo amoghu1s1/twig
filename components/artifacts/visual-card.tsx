@@ -1,7 +1,5 @@
 "use client";
 
-import { useContext, useEffect, useState } from "react";
-import { ChatActionsContext } from "@/components/chat";
 import { MaximizeIcon } from "@/components/icons";
 import { InvertDiscIcon } from "@/components/artifacts/invert-disc";
 import { Toggle } from "@/components/settings/controls";
@@ -10,6 +8,7 @@ import { downloadFile, svgToPng } from "@/components/artifacts/download";
 import { DownloadMenu } from "@/components/artifacts/download-menu";
 import { DispatchCard } from "@/components/artifacts/dispatch-card";
 import { SvgImage, svgImageSource } from "@/components/artifacts/svg-image";
+import { useArtifactInvert } from "@/components/artifacts/use-artifact-invert";
 import { embedLearnerImage, type ArtifactPartProps, type VisualResult } from "@/src/core";
 import { useImageSnapshot } from "./use-image-snapshot";
 
@@ -56,32 +55,12 @@ export function VisualOutputCard({
 	const snapshot = useImageSnapshot(result?.image?.snapshotId);
 	const svg = result?.image && snapshot.image ? embedLearnerImage(result.svg, snapshot.image) : result?.svg ?? "";
 	const overlay = useSessionMermaid();
-	const actions = useContext(ChatActionsContext);
 	// Brightness inversion (owner, 2026-10-07): the switch state PERSISTS on
 	// the steer record (details.ui.inverted) — seeded here, written through
 	// the silent artifact-ui route on toggle; without a chat page (tests,
 	// previews) it stays local-only. The toggled state also feeds the
 	// fullscreen overlay (openFigure).
-	const [inverted, setInverted] = useState(initialInverted);
-	useEffect(() => {
-		setInverted(initialInverted);
-	}, [initialInverted]);
-	const toggleInverted = (next: boolean) => {
-		const prev = inverted;
-		setInverted(next);
-		if (!actions?.chatId || !messageId) return;
-		void fetch(`/api/chats/${encodeURIComponent(actions.chatId)}/artifact-ui`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ input: { messageId, inverted: next } }),
-		})
-			.then((res) => {
-				if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			})
-			.catch(() => {
-				setInverted((curr) => (curr === next ? prev : curr));
-			});
-	};
+	const { inverted, toggleInverted } = useArtifactInvert(messageId, initialInverted);
 	const natural = result && typeof result.svg === "string" ? svgNaturalWidth(result.svg) : null;
 	if (!result || typeof result.svg !== "string") {
 		return (

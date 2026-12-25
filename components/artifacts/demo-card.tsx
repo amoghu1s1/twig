@@ -7,6 +7,7 @@ import { ChatActionsContext } from "@/components/chat";
 import { downloadFile, slugFilename } from "@/components/artifacts/download";
 import { DownloadMenu } from "@/components/artifacts/download-menu";
 import { DispatchCard } from "@/components/artifacts/dispatch-card";
+import { useArtifactInvert } from "@/components/artifacts/use-artifact-invert";
 import { DEMO_CSP, withDemoCsp, type ArtifactPartProps, type DemoResult } from "@/src/core";
 
 /**
@@ -181,29 +182,10 @@ function DemoFrame({
 	// element, which carries the card's white backing, so one filter flips
 	// page + content together while hue-rotate(180deg) undoes invert's hue
 	// flip.
-	const [inverted, setInverted] = useState(initialInverted);
-	useEffect(() => {
-		setInverted(initialInverted);
-	}, [initialInverted]);
+	const { inverted, toggleInverted } = useArtifactInvert(messageId, initialInverted);
 	useEffect(() => {
 		setState(INITIAL_DEMO_BRIDGE_STATE);
 	}, [html]);
-	const toggleInverted = (next: boolean) => {
-		const prev = inverted;
-		setInverted(next);
-		if (!actions?.chatId || !messageId) return;
-		void fetch(`/api/chats/${encodeURIComponent(actions.chatId)}/artifact-ui`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ input: { messageId, inverted: next } }),
-		})
-			.then((res) => {
-				if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			})
-			.catch(() => {
-				setInverted((curr) => (curr === next ? prev : curr));
-			});
-	};
 	const srcDoc = useMemo(() => buildDemoSrcDoc(html), [html]);
 
 	useEffect(() => {

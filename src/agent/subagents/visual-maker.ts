@@ -14,6 +14,7 @@ import { acquireNativeWorkerRequest, createWorkerRequestScope } from "../worker-
 import type { VisualResult } from "../../core/contracts.ts";
 import type { LearnerImage } from "../tools/learner-image.ts";
 import { embedLearnerImage, LEARNER_IMAGE_HREF } from "../../core/learner-image-svg.ts";
+import { cleanRepairedInlineSvg, prepareInlineSvgForRender } from "../../core/inline-svg-repair.ts";
 import { annotationPlacementProblem } from "./annotation-svg.ts";
 import { getHeadless, type HeadlessApi } from "./headless.ts";
 
@@ -50,6 +51,11 @@ export interface VisualMakerInput {
 	brief: string;
 	/** The learner image to annotate, already bounded for storage. */
 	image?: LearnerImage;
+	/** Silent in-place repair of an existing inline ```svg figure. */
+	inlineRepair?: {
+		brokenSvg: string;
+		surroundingContext?: string;
+	};
 }
 
 /** The placeholder href the model gives the learner's picture. */
@@ -133,6 +139,15 @@ figure is that picture with marks on it, not a new drawing:
 - If a feature the brief names is not in the picture, never guess where it is: leave it unmarked and say
   so in your notes.`;
 
+const INLINE_REPAIR_INSTRUCTIONS = `SILENT IN-PLACE INLINE SVG REPAIR — you are fixing an existing inline \`\`\`svg figure that the learner flagged as having a visual, geometry, or readability problem.
+
+OVERRIDE the white-background rule above for this inline figure:
+- Keep the background TRANSPARENT (do NOT draw an opaque white background <rect>), because this figure sits directly inside the lesson prose on either a dark or light theme.
+- Use \`currentColor\` for primary axes, structural strokes, ticks, and default text labels (never hardcode \`#000\`, \`#111\`, \`#222\`, \`#333\`, or \`black\` for primary strokes/text — the app injects theme ink via \`color\`, so \`currentColor\` automatically reads crisp on both dark and light themes).
+- For colored emphasis (vectors, highlights, secondary curves, annotations), use mid-saturation colors that stay legible on BOTH dark and light backgrounds (e.g., \`#3b82f6\`, \`#f59e0b\`, \`#10b981\`, \`#ef4444\`, \`#a855f7\`).
+- Preserve the exact mathematical/conceptual meaning and labels from the original figure and surrounding lesson prose — fix the geometry, alignment, spacing, label collisions, arrow placement, clipping, or broken syntax.
+- Your current SVG buffer is pre-loaded with the broken figure: use edit_svg for targeted fixes or write_svg to cleanly rebuild it, then ALWAYS call render_svg and inspect the render before finishing.`;
+
 /** The wire declarations (pi-ai Tool, TypeBox parameters): this loop owns
  *  execution itself — write/edit dispatch inline below, render feeds the
  *  image-in-the-loop message — so the declarations carry no execute. */
@@ -188,20 +203,41 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	const requests = createWorkerRequestScope(engine.streamFn, opts.abortSignal);
 	const streamEngine = { ...engine, streamFn: backgroundCaptureStream(requests.streamFn, capture) };
 	const learnerImage = input.image;
-	const systemPrompt = learnerImage ? `${INSTRUCTIONS}\n\n${IMAGE_INSTRUCTIONS}` : INSTRUCTIONS;
-	const prompt = [
-		learnerImage
-			? "Brief for ONE annotated image (from the teacher, verbatim — it is everything you know):"
-			: "Brief for ONE precise figure (from the teacher, verbatim — it is everything you know):",
-		brief,
-		"",
-		...(learnerImage
-			? [
-					`The learner's image follows: ${learnerImage.width}×${learnerImage.height} px. Place it with <image href="${LEARNER_IMAGE_HREF}" … width="${learnerImage.width}" height="${learnerImage.height}"/>.`,
-				]
-			: []),
-		"Author the SVG, render it, look at it, iterate until correct, then finish with your notes.",
-	].join("\n");
+	const inlineRepair = input.inlineRepair;
+	const systemPrompt = learnerImage
+		? `${INSTRUCTIONS}\n\n${IMAGE_INSTRUCTIONS}`
+		: inlineRepair
+			? `${INSTRUCTIONS}\n\n${INLINE_REPAIR_INSTRUCTIONS}`
+			: INSTRUCTIONS;
+	const prompt = inlineRepair
+		? [
+				"The learner clicked Fix on this inline ```svg figure because it has a visual, geometry, overlap, clipping, or readability issue.",
+				...(inlineRepair.surroundingContext ? ["", "Surrounding lesson context:", inlineRepair.surroundingContext] : []),
+				"",
+				"Current broken SVG source (already pre-loaded into your SVG buffer):",
+				"```svg",
+				inlineRepair.brokenSvg.trim(),
+				"```",
+				"",
+				"Inspect the rendered broken figure (or render error below), diagnose every visual/geometry issue, fix the SVG with transparent background + currentColor theme-aware ink, call render_svg to visually verify your fix, and finish with brief notes.",
+			].join("\n")
+		: [
+				learnerImage
+					? "Brief for ONE annotated image (from the teacher, verbatim — it is everything you know):"
+					: "Brief for ONE precise figure (from the teacher, verbatim — it is everything you know):",
+				brief,
+				"",
+				...(learnerImage
+					? [
+							`The learner's image follows: ${learnerImage.width}×${learnerImage.height} px. Place it with <image href="${LEARNER_IMAGE_HREF}" … width="${learnerImage.width}" height="${learnerImage.height}"/>.`,
+						]
+					: []),
+				"Author the SVG, render it, look at it, iterate until correct, then finish with your notes.",
+			].join("\n");
+
+	/** Render-only embedding; persisted SVGs keep the small placeholder. */
+	const embed = (svg: string): string => learnerImage ? embedLearnerImage(svg, learnerImage) : svg;
+	const render = (svg: string) => headless.renderSvg(inlineRepair ? prepareInlineSvgForRender(svg) : embed(svg));
 
 	let messages: Message[] = [{ role: "user", content: prompt, timestamp: Date.now() }];
 	if (learnerImage) {
@@ -219,17 +255,51 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 				timestamp: Date.now(),
 			},
 		];
+	} else if (inlineRepair) {
+		try {
+			const brokenPng = await render(inlineRepair.brokenSvg);
+			const shown = await processImage(brokenPng, "image/png", {
+				resizeOptions: engine.model.inputLimits?.images?.resize,
+			});
+			opts.abortSignal?.throwIfAborted();
+			if (shown.ok) {
+				messages = [
+					{
+						role: "user",
+						content: [
+							{
+								type: "text",
+								text: [
+									prompt,
+									"",
+									"Here is how the broken figure currently renders (shown on a light inspection stage):",
+									...shown.hints,
+								].join("\n"),
+							},
+							{ type: "image", data: shown.data, mimeType: shown.mimeType },
+						],
+						timestamp: Date.now(),
+					},
+				];
+			}
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			messages = [
+				{
+					role: "user",
+					content: `${prompt}\n\nNote: the broken SVG failed to rasterize with error: ${msg}. Fix the SVG syntax and layout, then call render_svg to verify.`,
+					timestamp: Date.now(),
+				},
+			];
+		}
 	}
-	/** Render-only embedding; persisted SVGs keep the small placeholder. */
-	const embed = (svg: string): string => learnerImage ? embedLearnerImage(svg, learnerImage) : svg;
-	const render = (svg: string) => headless.renderSvg(embed(svg));
 	/** Image mode: the problem with an SVG that doesn't place the picture
 	 *  exactly once (null = fine, and always fine without an image). */
 	const placementProblem = (svg: string): string | null => {
 		if (!learnerImage) return null;
 		return annotationPlacementProblem(svg, learnerImage.width, learnerImage.height);
 	};
-	let currentSvg: string | null = null;
+	let currentSvg: string | null = inlineRepair ? inlineRepair.brokenSvg : null;
 	/** The svg shown in the most recent render (null = never rendered). */
 	let renderedSvg: string | null = null;
 	let finalText = "";
@@ -393,7 +463,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 				if (currentSvg && renderedSvg !== currentSvg) {
 					return { svg: "", notes: `FAILED: iteration limit (${maxIterations}) reached without a verified SVG.` };
 				}
-				return finish(currentSvg, turns >= maxIterations && !finalText ? "Iteration limit reached — delivering the last verified SVG." : finalText, learnerImage);
+				return finish(currentSvg, turns >= maxIterations && !finalText ? "Iteration limit reached — delivering the last verified SVG." : finalText, learnerImage, Boolean(inlineRepair));
 			} finally {
 				opts.abortSignal?.removeEventListener("abort", onAbort);
 				await closeLiveAcpSession(acpSessionKey);
@@ -457,7 +527,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 					];
 					continue;
 				}
-				return finish(currentSvg, finalText, learnerImage);
+				return finish(currentSvg, finalText, learnerImage, Boolean(inlineRepair));
 			}
 
 			const toolResults: ToolResultMessage[] = [];
@@ -564,7 +634,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 
 	// Iteration limit: deliver the last written SVG only if it was looked at.
 	if (currentSvg && renderedSvg === currentSvg) {
-		return finish(currentSvg, finalText || "Iteration limit reached — delivering the last verified SVG.", learnerImage);
+		return finish(currentSvg, finalText || "Iteration limit reached — delivering the last verified SVG.", learnerImage, Boolean(inlineRepair));
 	}
 	return { svg: "", notes: `FAILED: iteration limit (${maxIterations}) reached without a verified SVG.` };
 }
@@ -643,12 +713,19 @@ function snippetAround(svg: string, target: string): string {
 		.join("\n");
 }
 
-function finish(svg: string | null, finalText: string, image?: LearnerImage): VisualResult {
+function finish(svg: string | null, finalText: string, image?: LearnerImage, inlineRepair?: boolean): VisualResult {
 	if (!svg) {
 		return {
 			svg: "",
 			notes: `FAILED: the maker never wrote an SVG.${finalText ? ` (${finalText.slice(0, 300)})` : ""}`,
 		};
 	}
-	return { svg, notes: finalText || undefined, ...(image ? { image: { path: image.path, snapshotId: image.snapshotId } } : {}) };
+	const finalSvg = inlineRepair ? cleanRepairedInlineSvg(svg) : svg;
+	if (!finalSvg) {
+		return {
+			svg: "",
+			notes: `FAILED: the repaired SVG was empty or invalid.${finalText ? ` (${finalText.slice(0, 300)})` : ""}`,
+		};
+	}
+	return { svg: finalSvg, notes: finalText || undefined, ...(image ? { image: { path: image.path, snapshotId: image.snapshotId } } : {}) };
 }
