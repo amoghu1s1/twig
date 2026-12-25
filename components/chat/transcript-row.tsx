@@ -171,7 +171,7 @@ function TranscriptMessageRowImpl({
 								<div
 									key={pi}
 									data-testid="practice-next-line"
-									className="my-4 flex items-center justify-center gap-1.5 font-ui text-xs font-medium uppercase tracking-wide text-muted-foreground"
+									className="my-4 flex items-center justify-center gap-1.5 font-ui text-xs font-medium text-muted-foreground"
 								>
 									<ArrowRightIcon className="size-3" />
 									Next problem
@@ -202,9 +202,9 @@ function TranscriptMessageRowImpl({
 				<div
 					data-testid="user-message"
 					data-turn-anchor={m.id || undefined}
-					className="group my-2 w-full border-l-[calc(3ch-14px)] border-muted-foreground/30 bg-card py-1 pl-[14px] pr-4 font-ui text-xs"
+					className="group my-2 w-full rounded-lg border border-border/60 bg-card/75 px-3.5 py-2.5 font-ui text-xs"
 				>
-					<div className="flex items-center justify-between font-medium uppercase tracking-wide text-muted-foreground">
+					<div className="mb-1 flex items-center justify-between font-medium text-muted-foreground">
 						You
 						{canEdit ? <EditMessageButton onEdit={() => onRequestEdit(m.id)} /> : null}
 					</div>

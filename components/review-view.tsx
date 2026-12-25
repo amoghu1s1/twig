@@ -14,6 +14,8 @@ import { useState } from "react";
 import { startDraftSession } from "@/components/new-session";
 import { useReviewPayload } from "@/components/review-payload-hook";
 import { TopBar } from "@/components/top-bar";
+import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { openModelPicker, selectedModelUnavailable, useModelSetup } from "@/components/setup-cta";
 import { useSettingsDialog } from "@/components/settings/settings-dialog";
 import { REVIEW_SESSION_MAX, type ReviewItem, type ReviewPayload } from "@/src/core";
@@ -114,8 +116,8 @@ function ItemRow({
 				/>
 			)}
 			<div className="min-w-0 flex-1">
-				<p className="truncate text-sm">{item.name}</p>
-				<p className={`${expanded ? "" : "line-clamp-2 "}text-xs text-muted-foreground`}>{item.statement}</p>
+				<p className="truncate font-ui text-sm font-medium text-foreground">{item.name}</p>
+				<p className={`${expanded ? "" : "line-clamp-2 "}mt-0.5 text-xs leading-relaxed text-muted-foreground`}>{item.statement}</p>
 				{longStatement && (
 					<button
 						type="button"
@@ -123,27 +125,27 @@ function ItemRow({
 							e.stopPropagation();
 							setExpanded((v) => !v);
 						}}
-						className="mt-0.5 text-[11px] text-muted-foreground/80 underline-offset-2 hover:text-foreground hover:underline"
+						className="mt-0.5 font-ui text-xs text-muted-foreground/80 underline-offset-2 hover:text-foreground hover:underline"
 					>
 						{expanded ? "Show less" : "Show full statement"}
 					</button>
 				)}
-				<p data-testid={`review-why-${item.id}`} className="mt-0.5 text-[11px] text-muted-foreground/80">
+				<p data-testid={`review-why-${item.id}`} className="mt-1 font-mono text-xs tabular-nums text-muted-foreground/80">
 					{whyDue(item, now)}
 				</p>
 			</div>
-			<span className="shrink-0 text-xs text-muted-foreground">
+			<span className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums text-muted-foreground">
 				{item.leech && (
-					<span data-testid={`review-leech-${item.id}`} className="mr-2 text-foreground">
-						re-learn
+					<span data-testid={`review-leech-${item.id}`}>
+						<StatusBadge text="re-learn" color="var(--warning)" />
 					</span>
 				)}
 				{item.verifying && (
-					<span data-testid={`review-verifying-${item.id}`} className="mr-2 text-foreground">
-						re-check
+					<span data-testid={`review-verifying-${item.id}`}>
+						<StatusBadge text="re-check" />
 					</span>
 				)}
-				{formatDue(item.dueAt, now)}
+				<span>{formatDue(item.dueAt, now)}</span>
 			</span>
 		</li>
 	);
@@ -170,33 +172,60 @@ export function ReviewBody({
 		return <p className="text-sm text-muted-foreground">Loading…</p>;
 	}
 	const { due, upcoming, now, forecast, dailyLimit } = payload;
+	const maxForecast = Math.max(1, ...forecast.map((d) => d.count));
 	return (
 		<div data-testid="review-body" className="flex flex-col gap-8">
 			<section aria-label="Due now">
 				<div className="flex items-center justify-between gap-3">
-					<h2 className="text-xs uppercase tracking-widest text-muted-foreground/70">Due now · {due.length}</h2>
+					<h2 className="font-ui text-sm font-semibold tracking-tight text-foreground">Due now · {due.length}</h2>
 					{due.length > 0 && (
-						<button
+						<Button
 							type="button"
+							size="sm"
+							variant="default"
 							data-testid="review-start"
 							disabled={busy || selected.size === 0}
 							onClick={onStart}
-							className="rounded-md border border-border px-3 py-1.5 text-xs transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50"
 						>
 							Start review ({selected.size})
-						</button>
+						</Button>
 					)}
 				</div>
 				{forecast.some((day) => day.count > 0) && (
-					<p data-testid="review-forecast" className="mt-2 text-xs text-muted-foreground">
-						Next 7 days:{" "}
-						{forecast
-							.map((day) => `${day.daysFromNow === 0 ? "today" : `+${day.daysFromNow}d`} ${day.count}`)
-							.join(" · ")}
-					</p>
+					<div
+						data-testid="review-forecast"
+						className="mt-3 rounded-lg border border-border/60 bg-card/50 px-3.5 py-2.5"
+					>
+						<div className="mb-2 flex items-baseline justify-between gap-2">
+							<span className="font-ui text-xs font-medium text-muted-foreground">Next 7 days:</span>
+							<span className="font-mono text-xs tabular-nums text-muted-foreground">
+								{forecast.reduce((sum, d) => sum + d.count, 0)} scheduled
+							</span>
+						</div>
+						<div className="grid grid-cols-7 gap-2">
+							{forecast.map((day) => {
+								const pct = day.count > 0 ? Math.max(18, Math.round((day.count / maxForecast) * 100)) : 4;
+								const label = day.daysFromNow === 0 ? "today" : `+${day.daysFromNow}d`;
+								return (
+									<div key={day.daysFromNow} className="flex flex-col items-center gap-1">
+										<div className="flex h-8 w-full items-end rounded-sm bg-muted/40 p-0.5">
+											<div
+												aria-hidden="true"
+												className={day.count > 0 ? "w-full rounded-[2px] bg-(--lh-accent)" : "w-full rounded-[2px] bg-border/60"}
+												style={{ height: `${pct}%` }}
+											/>
+										</div>
+										<span className="font-mono text-xs tabular-nums text-muted-foreground">
+											{label} {day.count}
+										</span>
+									</div>
+								);
+							})}
+						</div>
+					</div>
 				)}
 				{due.length > dailyLimit && (
-					<p data-testid="review-over-target" className="mt-1 text-xs text-muted-foreground">
+					<p data-testid="review-over-target" className="mt-2 text-xs text-muted-foreground">
 						Today&rsquo;s target is {dailyLimit} — the remaining {due.length - dailyLimit} can wait.
 					</p>
 				)}
@@ -210,7 +239,7 @@ export function ReviewBody({
 						Nothing is due. Propositions you practice will return here when recall is due.
 					</p>
 				) : (
-					<ul className="mt-2 divide-y divide-border/50">
+					<ul className="mt-3 divide-y divide-border/50">
 						{due.map((item) => (
 							<ItemRow key={item.id} item={item} now={now} selection={{ checked: selected.has(item.id), onToggle }} />
 						))}
@@ -219,7 +248,7 @@ export function ReviewBody({
 			</section>
 			{upcoming.length > 0 && (
 				<section aria-label="Upcoming">
-					<h2 className="text-xs uppercase tracking-widest text-muted-foreground/70">Upcoming · {upcoming.length}</h2>
+					<h2 className="font-ui text-sm font-semibold tracking-tight text-foreground">Upcoming · {upcoming.length}</h2>
 					<ul className="mt-2 divide-y divide-border/50">
 						{upcoming.map((item) => (
 							<ItemRow key={item.id} item={item} now={now} />

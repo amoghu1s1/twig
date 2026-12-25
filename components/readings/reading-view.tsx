@@ -361,7 +361,7 @@ export function ReadingDocument({
 
 			{r.status === "ready" && (
 				<div ref={contentRef} className={compact ? "flex flex-col gap-4" : "flex flex-col gap-5"}>
-					{r.body && <ReadingBlocks markdown={r.body} keyPrefix="body" className="text-[0.95rem]" />}
+					{r.body && <ReadingBlocks markdown={r.body} keyPrefix="body" className="text-sm leading-relaxed" />}
 					{r.sections && r.sections.length > 0 && (
 						<div data-testid="reading-sections" className="flex flex-col gap-6">
 							{r.sections.map((sec, i) => (
@@ -580,7 +580,7 @@ function OverviewSectionView({ section, index, reading: r }: { section: Overview
 					))}
 				</div>
 			)}
-			<ReadingBlocks markdown={section.body} keyPrefix={`sec:${index}`} className="text-[0.95rem]" />
+			<ReadingBlocks markdown={section.body} keyPrefix={`sec:${index}`} className="text-sm leading-relaxed" />
 		</section>
 	);
 }

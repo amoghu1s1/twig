@@ -36,7 +36,7 @@ import {
 } from "@/src/core";
 import { EyeIcon, EyeOffIcon, PlusIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { SettingsCard, SettingsGroup } from "./controls.tsx";
+import { SettingsGroup } from "./controls.tsx";
 import { SubscriptionConnections } from "./subscription-connections.tsx";
 import { ClaudeCodeInstallationStatus } from "./claude-code-status.tsx";
 import { AntigravityInstallationStatus } from "./antigravity-status.tsx";
@@ -662,30 +662,28 @@ export function KeysSection({
 				<AntigravityInstallationStatus />
 			</SettingsGroup>
 
-			{(["Dictation", "Search"] as const).map((label) => <SettingsGroup key={label} label={label} testid={label === "Dictation" ? "group-dictation" : "group-search"}>
-				<SettingsCard>
-					{toolRows.filter((status) => label === "Dictation" ? status.id === "DEEPGRAM_API_KEY" : status.id !== "DEEPGRAM_API_KEY").map((status) => (
-						<KeyTableRow
-							key={status.id}
-							label={status.info?.label ?? status.id}
-							docsUrl={status.info?.docsUrl}
-							status={status}
-							expanded={openRow === status.id}
-							onToggle={() => setOpenRow(openRow === status.id ? null : status.id)}
-							onSave={async (v) => {
-								const err = await saveKey(status.id, v);
-								if (!err) setOpenRow(null);
-								return err;
-							}}
-							onCancel={() => setOpenRow(null)}
-							onDelete={() => deleteKey(status.id)}
-							testid={`key-${status.id.toLowerCase()}`}
-						/>
-					))}
-					{label === "Dictation" && <DictationLanguageSetting />}
-				</SettingsCard>
-				{label === "Dictation" && (
-					<p data-testid="dictation-setup-hint" className="px-1 text-xs leading-relaxed text-muted-foreground/80">
+			{(["Dictation", "Search"] as const).map((label) => <SettingsGroup key={label} label={label} card testid={label === "Dictation" ? "group-dictation" : "group-search"}>
+				{toolRows.filter((status) => label === "Dictation" ? status.id === "DEEPGRAM_API_KEY" : status.id !== "DEEPGRAM_API_KEY").map((status) => (
+					<KeyTableRow
+						key={status.id}
+						label={status.info?.label ?? status.id}
+						docsUrl={status.info?.docsUrl}
+						status={status}
+						expanded={openRow === status.id}
+						onToggle={() => setOpenRow(openRow === status.id ? null : status.id)}
+						onSave={async (v) => {
+							const err = await saveKey(status.id, v);
+							if (!err) setOpenRow(null);
+							return err;
+						}}
+						onCancel={() => setOpenRow(null)}
+						onDelete={() => deleteKey(status.id)}
+						testid={`key-${status.id.toLowerCase()}`}
+					/>
+				))}
+				{label === "Dictation" && <>
+					<DictationLanguageSetting />
+					<p data-testid="dictation-setup-hint" className="py-2 text-xs leading-relaxed text-muted-foreground/80">
 						Create a <a
 							href="https://console.deepgram.com/"
 							target="_blank"
@@ -693,7 +691,7 @@ export function KeysSection({
 							className="underline underline-offset-2 hover:text-foreground"
 						>Deepgram API key</a> with the Member role or higher, then add it above.
 					</p>
-				)}
+				</>}
 			</SettingsGroup>)}
 
 		</div>

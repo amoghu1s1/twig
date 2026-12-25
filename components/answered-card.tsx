@@ -347,7 +347,7 @@ export function AnsweredCard({
 							</div>
 						)}
 						{whyOpen && !analysis && answer.explanation && (
-							<div className="mt-1.5 rounded-lg bg-muted py-2 text-sm text-foreground/70">
+							<div className="mt-1.5 rounded-lg border border-border/50 bg-muted/60 px-3 py-2 text-sm text-foreground/80">
 								<span className="font-medium text-muted-foreground">Why: </span>
 								{/* Keep the first paragraph beside the label, not every paragraph:
 								   later paragraphs must retain their recovered document structure. */}
@@ -364,7 +364,7 @@ export function AnsweredCard({
 				    — one field, reasoning included — shown on submit; no verdict,
 				    the model's next reply IS the grading. */}
 				{isExplain && answer.committed && (
-					<div className="mt-3 rounded-lg bg-muted py-2 text-sm text-muted-foreground">
+					<div className="mt-3 rounded-lg border border-border/50 bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
 						<span className="font-medium text-foreground">The answer: </span>
 						<ToolContentResponse className="inline [&>p:first-child]:inline [&>p:first-child]:m-0">{answer.committed}</ToolContentResponse>
 					</div>

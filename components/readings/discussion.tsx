@@ -156,7 +156,7 @@ function ExchangeItem({ readingId, exchange: x }: { readingId: string; exchange:
 	const activity = stream?.activity || x.activity || (x.status === "queued" ? "queued" : "answering");
 	return (
 		<div data-testid="discuss-exchange" data-status={x.status} className="flex flex-col gap-1.5">
-			<div className="self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-accent px-3 py-1.5 text-sm">{x.question}</div>
+			<div className="whitespace-pre-wrap rounded-lg border border-border/60 bg-card/75 px-3 py-2 text-sm text-foreground">{x.question}</div>
 			{answer && (
 				<div className="text-sm">
 					<MessageResponse>{answer}</MessageResponse>
@@ -195,7 +195,7 @@ function ExchangeItem({ readingId, exchange: x }: { readingId: string; exchange:
 				</ol>
 			)}
 			{!live && (
-				<div className="flex flex-wrap items-center gap-x-2 font-ui text-[0.7rem] text-muted-foreground/80">
+				<div className="flex flex-wrap items-center gap-x-2 font-ui text-xs text-muted-foreground/80">
 					{x.mode === "model" ? (
 						<span className="text-warning" title="Answered from model knowledge — no sources were read">
 							AI only · not source-checked
@@ -241,7 +241,7 @@ function ThreadCard({ thread, readingId, readingMode, showQuote = true }: { thre
 						type="button"
 						data-testid="discuss-reply"
 						onClick={() => setReplying(true)}
-						className="self-start rounded-full px-2 py-0.5 font-ui text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+						className="self-start rounded-md px-2 py-0.5 font-ui text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
 					>
 						Reply
 					</button>
@@ -348,13 +348,13 @@ function AskBox({
 					data-testid="discuss-send"
 					disabled={disabled || !text.trim()}
 					onClick={() => void submit()}
-					className="rounded-full p-1.5 text-primary transition-colors hover:bg-accent disabled:opacity-40"
+					className="rounded-md p-1.5 text-primary transition-colors hover:bg-accent disabled:opacity-40"
 				>
 					{sending ? <BrailleSpinner label="Sending" /> : <SendIcon className="size-3.5" />}
 				</button>
 			</div>
 			<div className="flex items-center gap-2">
-				<div role="radiogroup" aria-label="Source mode" className="inline-flex rounded-full border border-border/80 p-0.5 font-ui text-[0.7rem]">
+				<div role="radiogroup" aria-label="Source mode" className="inline-flex rounded-md border border-border/80 p-0.5 font-ui text-xs">
 					{MODE_OPTIONS.map(([m, label, title]) => (
 						<button
 							key={m}
@@ -364,14 +364,14 @@ function AskBox({
 							title={title}
 							data-testid={`discuss-mode-${m}`}
 							onClick={() => setMode(m)}
-							className={`rounded-full px-2 py-0.5 transition-colors ${mode === m ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+							className={`rounded-sm px-2 py-0.5 transition-colors ${mode === m ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground"}`}
 						>
 							{label}
 						</button>
 					))}
 				</div>
 				{onCancel && (
-					<button type="button" onClick={onCancel} className="ml-auto rounded-full px-2 py-0.5 font-ui text-xs text-muted-foreground hover:bg-accent">
+					<button type="button" onClick={onCancel} className="ml-auto rounded-md px-2 py-0.5 font-ui text-xs text-muted-foreground hover:bg-accent">
 						Cancel
 					</button>
 				)}
@@ -492,7 +492,7 @@ export function PassageAsk({ rootRef }: { rootRef: RefObject<HTMLElement | null>
 			// Keep the selection alive while clicking the action.
 			onMouseDown={(e) => e.preventDefault()}
 		>
-			<div className="flex items-center gap-1 rounded-full border bg-card px-1 py-1 shadow-lg">
+			<div className="lh-surface-pop lh-pop-enter flex items-center gap-1 rounded-lg px-1 py-1">
 				<button
 					type="button"
 					onClick={() => {
@@ -502,7 +502,7 @@ export function PassageAsk({ rootRef }: { rootRef: RefObject<HTMLElement | null>
 						setPick(null);
 						if (!pick.blockKey) seam.onDraftInSide?.();
 					}}
-					className="flex items-center gap-1.5 rounded-full px-2.5 py-1 font-ui text-xs font-medium hover:bg-accent"
+					className="flex items-center gap-1.5 rounded-md px-2.5 py-1 font-ui text-xs font-medium hover:bg-accent"
 				>
 					<MessageCircleQuestionIcon className="size-3.5 text-primary" />
 					Ask about this

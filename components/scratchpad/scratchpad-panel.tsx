@@ -298,7 +298,7 @@ export function ScratchpadPanel({
 			    window-drag band in the desktop app that clears its window
 			    buttons (now over this corner). */}
 			<header className="lh-drag lh-wco-gutter flex h-15 shrink-0 select-none items-center gap-1 border-b border-border px-3">
-				<span className="font-ui text-xs font-medium uppercase tracking-wide text-muted-foreground">Scratchpad</span>
+				<span className="font-ui text-xs font-medium text-muted-foreground">Scratchpad</span>
 				{saveFailed && (
 					<span role="status" className="ml-2 text-xs text-error" data-testid="scratchpad-unsaved">
 						Not saved: browser storage is full
@@ -380,7 +380,7 @@ export function ScratchpadPanel({
 							title={c}
 							data-testid={`scratchpad-color-${c.slice(1)}`}
 							onClick={() => setColor(c)}
-							className={cn("size-5 rounded-[4px] transition-transform hover:scale-110", color === c && "ring-2 ring-[#378ef0] ring-offset-1 ring-offset-background")}
+							className={cn("size-5 rounded-[4px] transition-transform hover:scale-110", color === c && "ring-2 ring-ring ring-offset-1 ring-offset-background")}
 							style={{ backgroundColor: c }}
 						/>
 					))}

@@ -535,7 +535,7 @@ export function DockOverlay({
 							<div
 								ref={shellRef}
 								data-attachment-composer=""
-								className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg"
+								className="lh-surface-pop pointer-events-auto overflow-hidden rounded-2xl"
 							>
 								{preparationStatus}
 								<SvgEscalationContext.Provider value={null}>

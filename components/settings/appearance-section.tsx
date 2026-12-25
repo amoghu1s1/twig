@@ -266,7 +266,9 @@ function ColorOverrideRow({
 				</label>
 				<span className="min-w-0">
 					<span className="block truncate font-ui text-xs font-medium text-foreground">{label}</span>
-					{note && <span className="block truncate text-xs text-muted-foreground/70">{note}</span>}
+					<span className="block truncate text-xs text-muted-foreground/70">
+						{note ? `${note} · Empty = ${themeColor}` : `Empty = ${themeColor}`}
+					</span>
 				</span>
 			</div>
 			<span className="flex shrink-0 items-center gap-1">

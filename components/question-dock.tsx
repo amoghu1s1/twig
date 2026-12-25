@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ViewReaderRef, NativeQuestionViewState } from "./session-view-readers";
-import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "@/components/icons";
+import { ArrowDownIcon, CheckIcon, ChevronRightIcon, PlayIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
@@ -241,7 +241,7 @@ export function QuestionDockBar({
 				onClick={onExpand}
 				className="dock-variant flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/40"
 			>
-				<span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+				<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
 					<PlayIcon className="size-3.5" />
 				</span>
 				<span className="min-w-0 flex-1">
@@ -261,7 +261,7 @@ export function QuestionDockBar({
 			onClick={onExpand}
 			className="dock-variant flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent/40"
 		>
-			<span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+			<span className="shrink-0 font-ui text-xs font-medium text-muted-foreground">
 				{label ??
 							toolLabel ??
 							(toolName === "quiz"
@@ -675,7 +675,7 @@ function QuestionDockForm({
 					figure={(input as { figure?: string }).figure}
 					head={
 						<>
-							<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+							<div className="mb-1 font-ui text-xs font-medium text-muted-foreground">
 								{toolName === "probe"
 									? "Probe"
 									: toolName === "recall"
@@ -727,9 +727,11 @@ function QuestionDockForm({
 											)}
 										>
 											{isSel && (
-												<span className={cn(qd.mode === "multi-select" ? "text-base leading-none" : "size-1.5 rounded-full bg-current")}>
-													{qd.mode === "multi-select" ? "✓" : ""}
-												</span>
+												qd.mode === "multi-select" ? (
+													<CheckIcon aria-hidden="true" className="size-3" strokeWidth={2.5} />
+												) : (
+													<span className="size-1.5 rounded-full bg-current" />
+												)
 											)}
 										</span>
 										<span>
@@ -809,9 +811,11 @@ function QuestionDockForm({
 										)}
 									>
 										{sel.otherSelected && (
-											<span className={cn(qd.mode === "multi-select" ? "text-base leading-none" : "size-1.5 rounded-full bg-current")}>
-												{qd.mode === "multi-select" ? "✓" : ""}
-											</span>
+											qd.mode === "multi-select" ? (
+												<CheckIcon aria-hidden="true" className="size-3" strokeWidth={2.5} />
+											) : (
+												<span className="size-1.5 rounded-full bg-current" />
+											)
 										)}
 									</span>
 									<PathInput
@@ -880,7 +884,7 @@ function QuestionDockForm({
 					<div className="flex items-center gap-3">
 						<span
 							className={cn(
-								"shrink-0 text-xs font-medium uppercase tracking-wide",
+								"shrink-0 font-ui text-xs font-medium",
 								sel.dontKnow ? "text-muted-foreground/50" : "text-muted-foreground",
 							)}
 						>
@@ -970,7 +974,7 @@ function QuestionDockForm({
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
 					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
-					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					<div className="px-2.5 pt-2 font-ui text-xs font-medium text-muted-foreground">
 						{qd.mode === "text" ? "Your answer" : "YOUR THINKING"}
 					</div>
 					{qd.mode === "text" ? (
@@ -1046,7 +1050,7 @@ function QuestionDockForm({
 						<Button
 							type="submit"
 							disabled={!canSubmit || compactionRunning || preparing}
-							className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
+							className="ml-auto h-9 rounded-md px-3.5 text-sm font-medium"
 						>
 							Submit answer
 						</Button>

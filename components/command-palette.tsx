@@ -680,7 +680,7 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 					spellCheck={false}
 					className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
 				/>
-				<kbd className="shrink-0 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+				<kbd className="shrink-0 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 					Esc
 				</kbd>
 			</div>

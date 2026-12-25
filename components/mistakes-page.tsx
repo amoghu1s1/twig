@@ -432,7 +432,7 @@ export function MistakesPage() {
 									const collapsed = closedGroups.has(g.key);
 									return (
 										<section key={g.key} data-testid="mistakes-group" className="flex flex-col gap-2">
-											<div className="sticky top-0 z-10 -mx-1 flex items-center gap-2 bg-background px-1 py-2">
+											<div className="sticky top-0 z-10 -mx-1 flex items-center gap-2 border-b border-border/40 bg-background px-1 py-2">
 												<button
 													type="button"
 													aria-expanded={!collapsed}

@@ -66,7 +66,7 @@ export function DownloadMenu({
 			className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-accent"
 		>
 			<span className={warn ? "text-xs font-medium text-destructive" : "text-xs font-medium text-foreground"}>{choice.label}</span>
-			<span className="text-[11px] text-muted-foreground">{choice.hint}</span>
+			<span className="text-xs text-muted-foreground">{choice.hint}</span>
 		</button>
 	);
 	return (
@@ -91,14 +91,14 @@ export function DownloadMenu({
 					role="menu"
 					data-testid={`${testid}-menu`}
 					onKeyDown={onMenuKeyDown}
-					className="absolute right-0 top-full z-50 mt-1 flex w-64 flex-col gap-0.5 rounded-xl border border-border bg-card p-1.5 shadow-xl"
+					className="lh-surface-pop lh-pop-enter absolute right-0 top-full z-50 mt-1 flex w-64 flex-col gap-0.5 rounded-xl p-1.5"
 				>
 					{item(safe, false)}
 					{item(source, true)}
 				</div>
 			)}
 			{exportError && (
-				<div role="alert" data-testid={`${testid}-error`} className="absolute right-0 top-full z-50 mt-1 w-64 rounded-lg border border-destructive/40 bg-card px-2.5 py-1.5 text-[11px] text-destructive shadow-lg">
+				<div role="alert" data-testid={`${testid}-error`} className="lh-surface-pop absolute right-0 top-full z-50 mt-1 w-64 rounded-lg border-destructive/40 px-2.5 py-1.5 text-xs text-destructive">
 					{exportError}
 				</div>
 			)}

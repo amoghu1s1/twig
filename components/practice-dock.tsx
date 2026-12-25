@@ -284,7 +284,7 @@ export function PracticeDock({
 			<div hidden={!expanded}>
 				{expanded && (
 					<div data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
-						<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>
+						<div className="mb-1 font-ui text-xs font-medium text-muted-foreground">Problem</div>
 						<div className="lh-prose text-[15px]">
 							<ToolContentResponse>{input.statement}</ToolContentResponse>
 						</div>
@@ -297,7 +297,7 @@ export function PracticeDock({
 					data-testid="practice-thinking-field"
 					className="m-1.5 rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
-					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+					<div className="px-2.5 pt-2 font-ui text-xs font-medium text-muted-foreground">
 						YOUR THINKING
 					</div>
 
@@ -321,7 +321,7 @@ export function PracticeDock({
 												return next;
 											})
 										}
-										className="absolute -right-1.5 -top-1.5 flex size-4 items-center justify-center rounded-full border bg-background text-muted-foreground hover:text-foreground"
+										className="absolute -right-1.5 -top-1.5 flex size-4 items-center justify-center rounded-md border bg-background text-muted-foreground hover:text-foreground"
 									>
 										<XIcon className="size-2.5" />
 									</button>
@@ -373,7 +373,7 @@ export function PracticeDock({
 								data-testid="practice-send"
 								disabled={!canSubmit || isDisabled || preparing}
 								onClick={() => submit("submit")}
-								className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
+								className="ml-auto h-9 rounded-md px-3.5 text-sm font-medium"
 							>
 								Submit
 							</Button>

@@ -190,7 +190,7 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
 				e.stopPropagation();
 				onClose();
 			}}
-			className="fixed z-40 flex flex-col rounded-2xl border bg-card text-card-foreground shadow-lg"
+			className="lh-surface-dialog fixed z-40 flex flex-col rounded-2xl text-card-foreground"
 			style={{
 				width: PANEL_WIDTH,
 				// Default: top right, clear of the answer box and its Submit button.
@@ -205,7 +205,7 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
 				data-testid="calculator-titlebar"
 				className="flex cursor-move touch-none select-none items-center gap-2 px-3 pt-2.5 pb-1.5"
 			>
-				<span className="font-ui text-xs font-medium uppercase tracking-wide text-muted-foreground">Calculator</span>
+				<span className="font-ui text-xs font-medium text-muted-foreground">Calculator</span>
 				<div role="radiogroup" aria-label="Angle unit" className="ml-auto flex rounded-md bg-muted p-0.5 font-ui text-xs">
 					{(["deg", "rad"] as const).map((mode) => (
 						<button
