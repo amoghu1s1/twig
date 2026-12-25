@@ -736,7 +736,7 @@ function QuestionDockForm({
 										</span>
 										<span>
 											{i < 9 && (
-												<span aria-hidden className="mr-1.5 font-mono text-xs text-muted-foreground/70">
+												<span aria-hidden className="mr-1.5 font-mono text-xs text-muted-foreground">
 													{i + 1}
 												</span>
 											)}
@@ -884,8 +884,8 @@ function QuestionDockForm({
 					<div className="flex items-center gap-3">
 						<span
 							className={cn(
-								"shrink-0 font-ui text-xs font-medium",
-								sel.dontKnow ? "text-muted-foreground/50" : "text-muted-foreground",
+								"shrink-0 font-ui text-xs font-medium text-muted-foreground",
+								sel.dontKnow && "opacity-50",
 							)}
 						>
 							Confidence
@@ -939,9 +939,11 @@ function QuestionDockForm({
 								className={cn(
 									"absolute inset-0 h-4 w-full cursor-pointer appearance-none bg-transparent outline-none",
 									"[&::-webkit-slider-runnable-track]:h-4 [&::-webkit-slider-runnable-track]:bg-transparent",
-									"[&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-current",
+									"[&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-current [&::-webkit-slider-thumb]:transition-shadow",
+									"focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-ring focus-visible:[&::-webkit-slider-thumb]:ring-offset-2 focus-visible:[&::-webkit-slider-thumb]:ring-offset-card",
 									"[&::-moz-range-track]:h-4 [&::-moz-range-track]:bg-transparent",
 									"[&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-current",
+									"focus-visible:[&::-moz-range-thumb]:ring-2 focus-visible:[&::-moz-range-thumb]:ring-ring focus-visible:[&::-moz-range-thumb]:ring-offset-2 focus-visible:[&::-moz-range-thumb]:ring-offset-card",
 								)}
 							/>
 						</div>
@@ -949,7 +951,7 @@ function QuestionDockForm({
 							data-testid="confidence-value"
 							className={cn(
 								"w-9 shrink-0 text-right font-mono text-sm tabular-nums",
-								sel.dontKnow && "text-muted-foreground/50",
+								sel.dontKnow && "text-muted-foreground",
 							)}
 						>
 							{sel.dontKnow ? "—" : `${CONFIDENCE_STOPS[confIdx]}%`}
@@ -972,7 +974,7 @@ function QuestionDockForm({
 			>
 				<div
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
-					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
+					className="lh-surface-sunken rounded-xl border border-border transition-colors focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/30"
 				>
 					<div className="px-2.5 pt-2 font-ui text-xs font-medium text-muted-foreground">
 						{qd.mode === "text" ? "Your answer" : "YOUR THINKING"}
@@ -1036,7 +1038,7 @@ function QuestionDockForm({
 							}}
 							placeholder="Why this answer? Whatever comes to mind."
 							className={cn(
-								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70",
+								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground",
 								// Phase-scaled prominence: teaching invites depth,
 								// probing stays quick.
 								phase === "teach" ? "min-h-[4.5rem]" : "min-h-10",

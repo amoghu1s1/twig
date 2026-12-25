@@ -27,6 +27,8 @@ import {
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { SessionStarter } from "@/components/start-session";
+import { ChipButton } from "@/components/ui/chip-button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { TopBar } from "@/components/top-bar";
 import { useServerEvent } from "@/components/server-events";
 import { cn } from "@/lib/utils";
@@ -75,6 +77,7 @@ export function MistakesPage() {
 	const [busy, setBusy] = useState(false);
 	const [practicing, setPracticing] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
+	const [typeFiltersOpen, setTypeFiltersOpen] = useState(false);
 
 	const load = useCallback(async () => {
 		try {
@@ -308,45 +311,31 @@ export function MistakesPage() {
 						</div>
 					)}
 
-					<div className="flex flex-col gap-2.5 rounded-xl border bg-card p-3">
+					<div className="flex flex-col gap-2 rounded-xl border border-(--lh-border-subtle) bg-card p-2.5">
 						<div className="flex flex-wrap items-center gap-2">
-							<span className="relative min-w-48 flex-1">
-								<SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/70" />
+							<span className="relative min-w-44 flex-1">
+								<SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
 								<input
 									data-testid="mistakes-search"
 									value={query}
 									onChange={(e) => setQuery(e.target.value)}
 									placeholder="Search questions, topics, rules…"
 									aria-label="Search mistakes"
-									className="h-8 w-full rounded-md border bg-background pl-8 pr-2.5 font-ui text-xs outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+									className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-2.5 font-ui text-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
 								/>
 							</span>
-							<div
-								role="group"
-								aria-label="Group mistakes by"
-								className="flex h-8 items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5"
-								data-testid="mistakes-groupby"
-							>
-								{GROUPS.map((g) => (
-									<button
-										key={g.by}
-										type="button"
-										aria-pressed={by === g.by}
-										onClick={() => setBy(g.by)}
-										className={cn(
-											"flex h-full items-center rounded-sm px-2 font-ui text-xs font-medium transition-colors",
-											by === g.by ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
-										)}
-									>
-										{g.label}
-									</button>
-								))}
-							</div>
+							<SegmentedControl
+								testId="mistakes-groupby"
+								ariaLabel="Group mistakes by"
+								value={by}
+								onChange={setBy}
+								options={GROUPS.map((g) => ({ value: g.by, label: g.label }))}
+							/>
 							<select
 								aria-label="Filter by session"
 								value={chatId}
 								onChange={(e) => setChatId(e.target.value)}
-								className="h-8 max-w-44 rounded-md border bg-background px-2 py-1 font-ui text-xs leading-normal"
+								className="h-8 max-w-44 rounded-md border border-border bg-background px-2 py-1 font-ui text-xs leading-normal outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
 							>
 								<option value="">All sessions</option>
 								{sessions.map(([id, title]) => (
@@ -355,6 +344,21 @@ export function MistakesPage() {
 									</option>
 								))}
 							</select>
+							{summary.byType.length > 0 && (
+								<ChipButton
+									variant="outline"
+									aria-expanded={typeFiltersOpen || Boolean(errorType)}
+									aria-pressed={Boolean(errorType)}
+									onClick={() => setTypeFiltersOpen((v) => !v)}
+									className="h-8"
+								>
+									{errorType ? ERROR_TYPE_LABELS[errorType] : "Error type"}
+									{!errorType && (
+										<span className="tabular-nums text-muted-foreground">{summary.byType.length}</span>
+									)}
+									<ChevronDownIcon className={cn("size-3 transition-transform", (typeFiltersOpen || errorType) && "rotate-180")} />
+								</ChipButton>
+							)}
 							<button
 								type="button"
 								data-testid="mistakes-expand-all"
@@ -364,22 +368,18 @@ export function MistakesPage() {
 								{allVisibleOpen ? "Collapse all" : "Expand all"}
 							</button>
 						</div>
-						{summary.byType.length > 0 && (
-							<div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2">
-								<span className="mr-1 font-ui text-xs font-medium text-muted-foreground">Error type</span>
+						{summary.byType.length > 0 && (typeFiltersOpen || Boolean(errorType)) && (
+							<div className="flex flex-wrap items-center gap-1.5 border-t border-(--lh-border-subtle) pt-2">
 								{summary.byType.map(({ type, count }) => (
-									<button
+									<ChipButton
 										key={type}
-										type="button"
+										variant="outline"
+										size="sm"
 										aria-pressed={errorType === type}
 										onClick={() => setErrorType((cur) => (cur === type ? "" : type))}
-										className={cn(
-											"rounded-md border px-2.5 py-0.5 font-ui text-xs transition-colors hover:bg-accent",
-											errorType === type ? "border-ring bg-accent text-foreground" : "border-border/70 text-muted-foreground",
-										)}
 									>
-										{ERROR_TYPE_LABELS[type]} <span className="tabular-nums opacity-70">{count}</span>
-									</button>
+										{ERROR_TYPE_LABELS[type]} <span className="tabular-nums opacity-75">{count}</span>
+									</ChipButton>
 								))}
 							</div>
 						)}
@@ -403,7 +403,7 @@ export function MistakesPage() {
 							</div>
 						) : records.length === 0 ? (
 							<div className="rounded-xl border border-dashed bg-card/50 px-6 py-10 text-center">
-								<CircleAlertIcon className="mx-auto size-6 text-muted-foreground/60" />
+								<CircleAlertIcon className="mx-auto size-6 text-muted-foreground" />
 								<p className="mt-3 font-sans text-base font-semibold tracking-tight text-foreground">No mistakes yet</p>
 								<p className="mx-auto mt-1 max-w-md font-ui text-xs text-muted-foreground">
 									Quiz misses, “I don’t know”, and practice problems you don’t solve cleanly land here with a short analysis.
@@ -442,11 +442,11 @@ export function MistakesPage() {
 													{collapsed ? <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" /> : <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />}
 													<span className="font-sans text-base font-semibold tracking-tight text-foreground">{g.label}</span>
 													<span className="rounded-sm border border-border/60 bg-card px-1.5 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">{g.records.length}</span>
-													{g.pattern && <span className="ml-1 hidden min-w-0 truncate font-ui text-xs text-muted-foreground/80 sm:block" data-testid="mistakes-pattern">{g.pattern}</span>}
+													{g.pattern && <span className="ml-1 hidden min-w-0 truncate font-ui text-xs text-muted-foreground sm:block" data-testid="mistakes-pattern">{g.pattern}</span>}
 												</button>
 											</div>
 											{!collapsed && (
-												<div className="flex flex-col gap-2.5">
+												<div className="divide-y divide-(--lh-border-subtle) overflow-hidden rounded-xl border border-(--lh-border-subtle) bg-card">
 													{g.records.map((r) => (
 														<MistakeCard key={r.id} record={r} open={open.has(r.id)} onToggle={() => toggle(r.id)} onDelete={() => void remove(r.id)} onRetry={() => void retry(r.id)} />
 													))}
@@ -522,7 +522,7 @@ export function MistakeCard({
 
 	return (
 		<article
-			className="overflow-hidden rounded-xl border bg-card transition-colors hover:border-border/80"
+			className="transition-colors hover:bg-accent/25"
 			data-testid="mistake-card"
 		>
 			<div

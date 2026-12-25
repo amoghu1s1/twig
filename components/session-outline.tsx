@@ -16,6 +16,7 @@ import {
 import { answeredCardExcerpt, answeredCardKindLabel } from "@/components/answered-card";
 import { HIGHLIGHT_SWATCH_CSS } from "@/components/highlights";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
+import { ChipButton } from "@/components/ui/chip-button";
 import { Hint } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 
@@ -264,19 +265,20 @@ export function SessionOutlineChip({
 	return (
 		<div ref={containerRef} className="relative flex shrink-0 items-center">
 			<Hint label={open ? "Close outline" : "Session outline & jump list"} side="bottom">
-				<button
-					type="button"
+				<ChipButton
 					data-testid="session-outline-chip"
+					variant="quiet"
+					size="sm"
 					aria-expanded={open}
 					onClick={(e) => {
 						blurAfterPointerClick(e);
 						setOpen((v) => !v);
 					}}
-					className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+					className="lh-no-drag"
 				>
 					<ListTreeIcon className="size-3.5 text-primary" aria-hidden />
 					Outline
-				</button>
+				</ChipButton>
 			</Hint>
 			{open && (
 				<div
@@ -285,7 +287,7 @@ export function SessionOutlineChip({
 					data-testid="session-outline-popover"
 					className="lh-no-drag lh-surface-pop lh-pop-enter absolute right-0 top-full z-50 mt-2 flex max-h-[70vh] w-80 flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground"
 				>
-					<div className="flex items-center gap-2 border-b px-3 py-2">
+					<div className="flex items-center gap-2 border-b border-border px-3 py-2 transition-colors focus-within:border-ring">
 						<SearchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 						<input
 							ref={filterRef}

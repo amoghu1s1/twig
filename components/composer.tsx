@@ -14,8 +14,8 @@ import { isInteractionScopeEligible } from "./plugin-input-focus";
  * the chat view's overlay, so the shell can later morph chat → question
  * without remounting).
  *
- * Corner-radius math (concentric with the shell): shell rounded-2xl (16px) −
- * row padding p-1.5 (6px) = button rounded-[10px] = 25% of the 40px button.
+ * Corner-radius math (4/8/12/16px ladder): shell rounded-2xl (16px),
+ * action button rounded-xl (12px).
  */
 /** What one Enter press does, in precedence order: stop a busy stream,
  *  otherwise send the message, otherwise — practice sessions only — fire
@@ -237,7 +237,7 @@ export function Composer({
 						type="submit"
 						data-testid="next-problem-button"
 						aria-label={nextLabel}
-						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium text-background transition-colors hover:bg-success/85"
+						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-success px-4 font-ui text-xs font-medium text-background transition-colors hover:bg-success/85"
 					>
 						{nextLabel}
 						<ArrowRightIcon className="size-4" />
@@ -248,7 +248,7 @@ export function Composer({
 						aria-label={busy && !canSend ? "Stop" : "Send"}
 						disabled={!busy && !canSend}
 						className={cn(
-							"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",
+							"flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors",
 							busy && !canSend
 								? "bg-secondary text-foreground hover:bg-accent"
 								: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",

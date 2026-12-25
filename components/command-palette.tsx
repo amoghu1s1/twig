@@ -596,8 +596,8 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 				data-category={item.category}
 				onMouseEnter={() => setActiveIndex(idx)}
 				onClick={() => executeItem(item)}
-				className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
-					active ? "bg-accent text-foreground" : "text-foreground/90 hover:bg-accent/60"
+				className={`flex w-full items-center gap-2.5 rounded-lg border-l-2 px-2.5 py-2 text-left text-xs transition-colors ${
+					active ? "border-l-(--lh-accent) bg-accent text-foreground" : "border-l-transparent text-foreground/90 hover:bg-accent/60"
 				}`}
 			>
 				<PaletteRowIcon item={item} />
@@ -609,13 +609,13 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 								{item.tags.slice(0, 2).map((tag) => (
 									<span
 										key={tag}
-										className="max-w-[7rem] truncate rounded-sm border border-border/60 bg-background/60 px-1.5 py-px font-ui text-xs text-muted-foreground"
+										className="lh-surface-sunken max-w-[7rem] truncate rounded-sm px-1.5 py-px font-ui text-xs text-muted-foreground"
 									>
 										{tag}
 									</span>
 								))}
 								{item.tags.length > 2 && (
-									<span className="font-ui text-xs text-muted-foreground/80 tabular-nums">
+									<span className="font-ui text-xs text-muted-foreground tabular-nums">
 										+{item.tags.length - 2}
 									</span>
 								)}
@@ -627,12 +627,12 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 					)}
 				</span>
 				{item.badge && (
-					<span className="shrink-0 rounded-sm border border-border/60 bg-background/50 px-1.5 py-0.5 font-ui text-xs text-muted-foreground">
+					<span className="lh-surface-sunken shrink-0 rounded-sm px-1.5 py-0.5 font-ui text-xs text-muted-foreground">
 						{item.badge}
 					</span>
 				)}
 				{item.shortcut && (
-					<kbd className="shrink-0 rounded-sm border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+					<kbd className="shrink-0 rounded-sm border border-border bg-background px-1.5 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
 						{item.shortcut}
 					</kbd>
 				)}
@@ -663,7 +663,7 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 				/>
 			}
 		>
-			<div className="flex items-center gap-2 border-b border-border/70 px-3 py-2.5">
+			<div className="flex items-center gap-2 border-b border-border px-3 py-2.5 transition-colors focus-within:border-ring">
 				<SearchIcon className="size-4 shrink-0 text-muted-foreground" />
 				<input
 					ref={inputRef}
@@ -678,7 +678,7 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 					placeholder="Jump to session, reading, graph node, or action…"
 					aria-label="Command palette search"
 					spellCheck={false}
-					className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
+					className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
 				/>
 				<kbd className="shrink-0 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 					Esc
@@ -701,7 +701,7 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 						flatOffset += section.items.length;
 						return (
 							<div key={section.category} className="mb-1.5 last:mb-0">
-								<div className="px-2.5 pb-1 pt-1.5 font-ui text-xs font-medium text-muted-foreground/80">
+								<div className="px-2.5 pb-1 pt-1.5 font-ui text-xs font-medium text-muted-foreground">
 									{section.label}
 								</div>
 								<div className="flex flex-col gap-0.5">
@@ -717,7 +717,7 @@ export function CommandPalette({ initialOpen = false, onOpenSettings }: CommandP
 				)}
 			</div>
 
-			<div className="flex items-center justify-between border-t border-border/70 px-3 py-1.5 font-ui text-xs text-muted-foreground/80">
+			<div className="flex items-center justify-between border-t border-border/70 px-3 py-1.5 font-ui text-xs text-muted-foreground">
 				<span className="flex items-center gap-2">
 					<KeyboardIcon className="size-3" />
 					<span>↑↓ navigate · ↵ select · Esc close</span>

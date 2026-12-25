@@ -32,6 +32,7 @@ import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings
 import { Hint } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
 import { fuzzyScore } from "@/src/core";
 import { useServerEvent, useServerResync } from "@/components/server-events";
@@ -410,17 +411,17 @@ export const SessionRow = memo(function SessionRow({
 					{sessionMeta(chat)}
 				</span>
 				{tags && tags.length > 0 && (
-					<span data-testid="session-row-tags" className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground/80">
+					<span data-testid="session-row-tags" className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
 						{tags.slice(0, 2).map((tag, idx) => (
 							<span key={tag} className="inline-flex items-center gap-1.5">
-								{idx > 0 && <span aria-hidden="true" className="text-muted-foreground/50">·</span>}
+								{idx > 0 && <span aria-hidden="true" className="text-muted-foreground">·</span>}
 								<span data-testid="session-row-tag" className="max-w-[8.5rem] truncate">
 									{tag}
 								</span>
 							</span>
 						))}
 						{tags.length > 2 && (
-							<span data-testid="session-row-tag-overflow" className="tabular-nums text-muted-foreground/70">
+							<span data-testid="session-row-tag-overflow" className="tabular-nums text-muted-foreground">
 								· +{tags.length - 2}
 							</span>
 						)}
@@ -430,12 +431,12 @@ export const SessionRow = memo(function SessionRow({
 			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
 			    was left of the name; right-aligned keeps the titles flush with
 			    the teaching rows and reads cleaner. */}
-			{pinned && <PinIcon className="size-3 shrink-0 text-muted-foreground/70" aria-label="Pinned session" />}
+			{pinned && <PinIcon className="size-3 shrink-0 text-muted-foreground" aria-label="Pinned session" />}
 			{(chat.kind ?? "teach") === "practice" && (
-				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Practice session" />
+				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label="Practice session" />
 			)}
 			{chat.kind === "capstone" && (
-				<ArchiveIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label="Archived capstone session" />
+				<ArchiveIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label="Archived capstone session" />
 			)}
 		</button>
 	);
@@ -1075,7 +1076,7 @@ export function SessionsSidebar() {
 						<Link
 							href="/"
 							aria-label="Home"
-							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
+							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground"
 						>
 							<LhMark className="size-6" />
 						</Link>
@@ -1203,7 +1204,7 @@ export function SessionsSidebar() {
 							}}
 							placeholder="Search…"
 							aria-label="Search sessions"
-							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60"
+							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground"
 						/>
 						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
 					</span>
@@ -1217,29 +1218,26 @@ export function SessionsSidebar() {
 				    Practice / All — the real modes first, "All" as the escape
 				    hatch on the right, mirroring the create-buttons above.
 				    Persisted client-side. */}
-				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
-					{(["teach", "practice", "all"] as const).map((f) => (
-						<button
-							key={f}
-							type="button"
-							data-testid={`kind-filter-${f}`}
-							onClick={() => setFilter(f)}
-							className={cn(
-								"flex-1 rounded-sm px-1.5 py-1 text-[11px] uppercase tracking-wider transition-colors",
-								kindFilter === f
-									? "bg-accent text-foreground"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							{f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice"}
-						</button>
-					))}
+				<div className="mx-3">
+					<SegmentedControl
+						testId="session-kind-filter"
+						ariaLabel="Filter sessions by kind"
+						value={kindFilter}
+						onChange={setFilter}
+						size="sm"
+						fullWidth
+						options={[
+							{ value: "teach", label: "Teaching", testId: "kind-filter-teach" },
+							{ value: "practice", label: "Practice", testId: "kind-filter-practice" },
+							{ value: "all", label: "All", testId: "kind-filter-all" },
+						]}
+					/>
 				</div>
 
 				{tagItems.length > 0 && (
 					<div
 						data-testid="session-tag-filter"
-						className="mx-3 mt-1.5 flex max-h-20 flex-wrap items-center gap-1 overflow-y-auto"
+						className="mx-3 mt-2 flex flex-wrap items-center gap-1"
 					>
 						<button
 							type="button"
@@ -1250,10 +1248,10 @@ export function SessionsSidebar() {
 								setKbdIndex(null);
 							}}
 							className={cn(
-								"rounded-sm px-1.5 py-0.5 font-ui text-[11px] transition-colors",
+								"rounded-sm px-2 py-0.5 font-ui text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
 								selectedTag === null
-									? "bg-accent text-foreground"
-									: "border border-border/60 text-muted-foreground hover:text-foreground",
+									? "bg-accent font-medium text-foreground"
+									: "border border-(--lh-border-subtle) text-muted-foreground hover:border-border hover:text-foreground",
 							)}
 						>
 							All
@@ -1272,14 +1270,14 @@ export function SessionsSidebar() {
 										setKbdIndex(null);
 									}}
 									className={cn(
-										"inline-flex max-w-full items-center gap-1 rounded-sm px-1.5 py-0.5 font-ui text-[11px] transition-colors",
+										"inline-flex max-w-full items-center gap-1 rounded-sm px-2 py-0.5 font-ui text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
 										active
-											? "bg-accent text-foreground"
-											: "border border-border/60 text-muted-foreground hover:text-foreground",
+											? "bg-accent font-medium text-foreground"
+											: "border border-(--lh-border-subtle) text-muted-foreground hover:border-border hover:text-foreground",
 									)}
 								>
 									<span className="truncate">{tag}</span>
-									<span className="text-[10px] opacity-70 tabular-nums">{count}</span>
+									<span className="text-xs tabular-nums text-muted-foreground">{count}</span>
 								</button>
 							);
 						})}
@@ -1311,12 +1309,12 @@ export function SessionsSidebar() {
 							return (
 								<div key={c.id}>
 									{showPinnedHeading && (
-										<div data-testid="sidebar-pinned-header" className="px-3 pb-1 pt-0.5 text-[10px] uppercase tracking-widest text-muted-foreground/60">
+										<div data-testid="sidebar-pinned-header" className="px-3 pb-1 pt-0.5 font-ui text-xs font-medium text-muted-foreground">
 											Pinned
 										</div>
 									)}
 									{showRecentHeading && (
-										<div data-testid="sidebar-recent-header" className="px-3 pb-1 pt-2 text-[10px] uppercase tracking-widest text-muted-foreground/60">
+										<div data-testid="sidebar-recent-header" className="px-3 pb-1 pt-2 font-ui text-xs font-medium text-muted-foreground">
 											Recent
 										</div>
 									)}
@@ -1378,7 +1376,7 @@ export function SessionsSidebar() {
 						anchorRef={ctxAnchorRef}
 						testid="session-context-menu"
 						preferredSide="down"
-						menuClass="flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
+						menuClass="flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs lh-surface-pop"
 					>
 						{/* The two management actions first, then the extraction block
 						    (owner refinement round, 2026-09-24): Rename/Delete stay at the
@@ -1450,7 +1448,7 @@ export function SessionsSidebar() {
 								if (target) setDeleting(target);
 								setCtxChatId(null);
 							}}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 						>
 							Delete…
 						</button>

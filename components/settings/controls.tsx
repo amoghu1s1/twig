@@ -57,7 +57,7 @@ export function SettingsCard({
 		<div
 			data-testid={testid}
 			className={cn(
-				"divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60 bg-background/40 px-3.5",
+				"lh-surface-sunken divide-y divide-(--lh-border-subtle) overflow-hidden rounded-lg border border-(--lh-border-subtle) px-3.5",
 				className,
 			)}
 		>
@@ -89,7 +89,7 @@ export function SettingsGroup({
 				<div className="mb-2 flex items-baseline justify-between gap-3">
 					<div className="min-w-0">
 						<p className="font-ui text-xs font-medium text-muted-foreground">{label}</p>
-						{hint && <p className="text-xs text-muted-foreground/70">{hint}</p>}
+						{hint && <p className="text-xs text-muted-foreground">{hint}</p>}
 					</div>
 					{action}
 				</div>
@@ -122,7 +122,7 @@ export function SettingsRow({
 		<div data-testid={testid} className={cn("flex items-center justify-between gap-4 py-2", dimmed && "opacity-40")}>
 			<span className="min-w-0">
 				<span className="block font-ui text-sm font-medium text-foreground">{label}</span>
-				{hint && <span className="block text-xs text-muted-foreground/80">{hint}</span>}
+				{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
 			</span>
 			{children}
 		</div>
@@ -197,7 +197,7 @@ export function Toggle({
 				<span
 					className={cn(
 						"absolute left-0 top-0.5 flex size-3 items-center justify-center rounded-full transition-transform",
-						checked ? "translate-x-4 text-foreground" : "translate-x-0.5 text-muted-foreground",
+						checked ? "translate-x-4 text-background" : "translate-x-0.5 text-muted-foreground",
 					)}
 				>
 					{discIcon}
@@ -206,9 +206,9 @@ export function Toggle({
 				<span
 					className={cn(
 						"absolute left-0 top-0.5 size-3 rounded-full transition-transform",
-						// 2px inset from each inner edge, both states (owner round: the on
-						// disc used to touch the pill's right edge).
-						checked ? "translate-x-4 bg-foreground" : "translate-x-0.5 bg-muted-foreground",
+						// 2px inset from each inner edge, both states. Checked disc uses
+						// --background so contrast clears WCAG 3:1 across all 11 presets.
+						checked ? "translate-x-4 bg-background shadow-xs" : "translate-x-0.5 bg-muted-foreground",
 					)}
 				/>
 			)}
@@ -240,7 +240,7 @@ export function ThinSelect({
 			disabled={disabled}
 			onChange={(e) => onChange(e.target.value)}
 			className={cn(
-				"h-7 max-w-[15rem] rounded-md border border-border bg-background px-2 font-ui text-xs leading-normal text-foreground outline-none transition-colors hover:border-muted-foreground/60 focus:border-ring",
+				"h-7 max-w-[15rem] rounded-md border border-border bg-background px-2 font-ui text-xs leading-normal text-foreground outline-none transition-colors hover:border-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40",
 				disabled && "cursor-not-allowed opacity-50",
 			)}
 		>
@@ -386,7 +386,7 @@ export function CommitInput({
 				}
 			}}
 			className={cn(
-				"h-7 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 hover:border-muted-foreground/60 focus:border-ring",
+				"h-7 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground hover:border-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40",
 				unit ? "w-24 pr-8" : "w-36",
 				className,
 			)}
@@ -396,7 +396,7 @@ export function CommitInput({
 	return (
 		<span className="relative inline-flex shrink-0 items-center">
 			{inputEl}
-			<span aria-hidden="true" className="pointer-events-none absolute right-2 font-ui text-xs text-muted-foreground/70">
+			<span aria-hidden="true" className="pointer-events-none absolute right-2 font-ui text-xs text-muted-foreground">
 				{unit}
 			</span>
 		</span>

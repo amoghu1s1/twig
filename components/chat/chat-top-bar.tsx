@@ -2,6 +2,7 @@
 
 import type { MutableRefObject, RefObject } from "react";
 import { ArchiveIcon, BookOpenIcon, DumbbellIcon, WaypointsIcon } from "@/components/icons";
+import { ChipButton } from "@/components/ui/chip-button";
 import { TopBar } from "@/components/top-bar";
 import { Hint } from "@/components/ui/hint";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
@@ -144,7 +145,7 @@ export function ChatTopBar({
 							data-plugin-chrome-title
 							aria-label="Session title"
 							title="Rename this session"
-							className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content]"
+							className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 border-0 border-b border-border bg-transparent font-title text-3xl tracking-tight caret-current outline-none focus-visible:border-ring [field-sizing:content]"
 						/>
 						<div className="min-w-4 flex-1" aria-hidden="true" />
 					</>
@@ -168,39 +169,41 @@ export function ChatTopBar({
 				)}
 				{readingsEnabled && (
 					<Hint label={readingsTray.open ? "Close readings" : "Readings: primers, deep dives, recaps"} side="bottom">
-						<button
-							type="button"
+						<ChipButton
 							data-testid="readings-chip"
+							variant="quiet"
+							size="sm"
 							aria-pressed={readingsTray.open}
 							onClick={(e) => {
 								blurAfterPointerClick(e);
 								if (readingsTray.open) readingsTray.setOpen(false);
 								else readingsTray.seam.open();
 							}}
-							className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+							className="lh-no-drag"
 						>
 							<BookOpenIcon className="size-3.5 text-primary" aria-hidden />
 							Readings
 							{(readingsTray.readings?.length ?? 0) > 0 && (
-								<span className="tabular-nums text-muted-foreground/80">{readingsTray.readings!.length}</span>
+								<span className="tabular-nums text-muted-foreground">{readingsTray.readings!.length}</span>
 							)}
-						</button>
+						</ChipButton>
 					</Hint>
 				)}
 				{planTree && (
 					<Hint label="Open the full plan" side="bottom">
-						<button
-							type="button"
+						<ChipButton
 							data-testid="plan-chip"
+							variant="quiet"
+							size="sm"
 							onClick={(e) => {
 								blurAfterPointerClick(e);
 								onOpenPlan();
 							}}
-							className="lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+							className="lh-no-drag"
 						>
 							<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
 							Plan
-						</button>
+						</ChipButton>
 					</Hint>
 				)}
 				<OutlineChipWithHighlights
@@ -212,6 +215,7 @@ export function ChatTopBar({
 					onJumpCard={onJumpCard}
 				/>
 				<NotesChip />
+				<span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-(--lh-border-subtle)" />
 				{kind !== "practice" && kind !== "capstone" && (
 					<CoverageRing chatId={chatId} refreshKey={coverageTick} />
 				)}
