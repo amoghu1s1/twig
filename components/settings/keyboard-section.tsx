@@ -18,6 +18,8 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { SearchIcon, XIcon } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { useOptionalInteractionLayers } from "../interaction-layers";
 import { isInteractionScopeEligible } from "../plugin-input-focus";
 import {
@@ -33,7 +35,7 @@ import {
 	isPluginShortcutBinding,
 	resolvePluginShortcuts,
 } from "@/src/core";
-import { SettingsRow } from "./controls.tsx";
+import { SettingsGroup, SettingsRow } from "./controls.tsx";
 import { coreShortcutBindings, pluginShortcutScopeLabel, useKeymapRevision, usePluginShortcutRows } from "../plugin-shortcuts";
 
 const SCOPES: { scope: KeyScope; label: string }[] = [
@@ -41,6 +43,66 @@ const SCOPES: { scope: KeyScope; label: string }[] = [
 	{ scope: "chat", label: "Chat" },
 	{ scope: "graph", label: "Graph" },
 ];
+
+/** Split a formatted shortcut into individual tactile keycaps (preserving
+ *  single-key labels, macOS modifier glyphs, "+" chords, and space sequences). */
+function splitKeycaps(formatted: string): string[] {
+	if (!formatted) return [];
+	if (formatted.includes(" / ")) return [formatted];
+	if (formatted.includes("+")) {
+		const parts: string[] = [];
+		let rest = formatted;
+		while (rest.includes("+")) {
+			const idx = rest.indexOf("+");
+			if (idx === 0) {
+				parts.push("+");
+				rest = rest.slice(1);
+			} else {
+				parts.push(rest.slice(0, idx));
+				rest = rest.slice(idx + 1);
+			}
+		}
+		if (rest) parts.push(rest);
+		return parts;
+	}
+	if (/^[⌘⇧⌥⌃]+.+$/.test(formatted)) {
+		const mods = formatted.match(/^[⌘⇧⌥⌃]+/)![0]!;
+		const tail = formatted.slice(mods.length);
+		return [...mods.split(""), tail];
+	}
+	if (formatted.includes(" ")) return formatted.split(/\s+/).filter(Boolean);
+	return [formatted];
+}
+
+function Keycaps({ binding, capturing, emptyLabel }: { binding?: string | null; capturing: boolean; emptyLabel?: string }) {
+	if (capturing) {
+		return (
+			<kbd className="inline-flex h-6 items-center rounded-sm border border-ring bg-accent/60 px-2 font-ui text-xs font-medium text-foreground">
+				Press keys…
+			</kbd>
+		);
+	}
+	if (!binding) {
+		return (
+			<kbd className="inline-flex h-6 items-center rounded-sm border border-border/60 bg-muted/40 px-2 font-ui text-xs text-muted-foreground">
+				{emptyLabel ?? "Unbound"}
+			</kbd>
+		);
+	}
+	const caps = splitKeycaps(formatBinding(binding));
+	return (
+		<span className="inline-flex items-center gap-1">
+			{caps.map((cap, idx) => (
+				<kbd
+					key={`${cap}-${idx}`}
+					className="inline-flex h-6 min-w-6 items-center justify-center rounded-sm border border-border/80 bg-muted/80 px-1.5 font-mono text-xs font-medium text-foreground shadow-[0_1px_0_var(--border)]"
+				>
+					{cap}
+				</kbd>
+			))}
+		</span>
+	);
+}
 
 /** The overrides map after ONE change (pure — exported for tests):
  *  binding null = reset the action to its default (key removed). */
@@ -61,6 +123,7 @@ export function KeyboardSection() {
 	const [overrides, setOverrides] = useState<KeymapOverrides>({});
 	const [rebinding, setRebinding] = useState<KeymapAction | null>(null);
 	const [rebindError, setRebindError] = useState<string | null>(null);
+	const [filter, setFilter] = useState("");
 	const [nonce, setNonce] = useState(0);
 	const revision = useKeymapRevision();
 	const { candidates, rows: pluginRows } = usePluginShortcutRows();
@@ -116,93 +179,209 @@ export function KeyboardSection() {
 	}
 
 	const overridden = (id: KeyAction) => overrides[id] !== undefined;
+	const q = filter.trim().toLowerCase();
+	const hasAnyOverride = Object.keys(overrides).length > 0;
+
+	const visibleScopes = SCOPES.map(({ scope, label }) => ({
+		scope,
+		label,
+		actions: KEYBOARD_ACTIONS.filter((a) => {
+			if (a.scope !== scope) return false;
+			if (!q) return true;
+			const effective = overrides[a.id] ?? a.binding;
+			return (
+				a.label.toLowerCase().includes(q) ||
+				label.toLowerCase().includes(q) ||
+				formatBinding(effective).toLowerCase().includes(q)
+			);
+		}),
+	})).filter((s) => s.actions.length > 0);
+
+	const visiblePluginIds = [...new Set(pluginRows.map((row) => row.pluginId))].filter((pluginId) =>
+		pluginRows
+			.filter((row) => row.pluginId === pluginId)
+			.some((row) => !q || row.name.toLowerCase().includes(q) || row.pluginName.toLowerCase().includes(q) || (row.binding ? formatBinding(row.binding).toLowerCase().includes(q) : false)),
+	);
 
 	return (
-		<>
-			{rebindError && rebinding && <p role="alert" className="text-xs text-destructive">{rebindError}</p>}
-			{SCOPES.map(({ scope, label }) => {
-				const actions = KEYBOARD_ACTIONS.filter((a) => a.scope === scope);
-				if (!actions.length) return null;
-				return (
-					<div key={scope} ref={scope === "global" ? rootRef : undefined} data-testid={`kbd-scope-${scope}`}>
-						<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">{label}</p>
-						<div className="flex flex-col gap-2">
-							{actions.map((def) => {
-								const effective = overrides[def.id] ?? def.binding;
-								return (
-									<SettingsRow
-										key={def.id}
-										label={def.label}
-										hint={def.displayOnly ? "Fixed — part of this screen" : def.fixed ? "Fixed — vim-style key" : undefined}
-										testid={`kbd-row-${def.id}`}
-									>
-										<span className="flex items-center gap-2">
-											<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">
-												{rebinding === def.id ? "Press keys…" : formatBinding(effective)}
-											</kbd>
-											{def.displayOnly || def.fixed ? null : rebinding === def.id ? (
-												<button
+		<div ref={rootRef} className="flex flex-col gap-4">
+			<div className="relative flex items-center">
+				<SearchIcon aria-hidden="true" className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+				<input
+					type="search"
+					value={filter}
+					onChange={(e) => setFilter(e.target.value)}
+					placeholder="Filter shortcuts…"
+					aria-label="Filter keyboard shortcuts"
+					data-testid="kbd-search"
+					className="h-8 w-full rounded-md border border-border/70 bg-background pl-8 pr-7 font-ui text-xs text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-ring"
+				/>
+				{filter && (
+					<button
+						type="button"
+						aria-label="Clear filter"
+						onClick={() => setFilter("")}
+						className="absolute right-2 flex size-4 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
+					>
+						<XIcon className="size-3" aria-hidden="true" />
+					</button>
+				)}
+			</div>
+
+			{visibleScopes.map(({ scope, label, actions }) => (
+				<SettingsGroup key={scope} label={label} card testid={`kbd-scope-${scope}`}>
+					{actions.map((def) => {
+						const effective = overrides[def.id] ?? def.binding;
+						const active = rebinding === def.id;
+						return (
+							<div key={def.id}>
+								<SettingsRow
+									label={def.label}
+									hint={def.displayOnly ? "Fixed — part of this screen" : def.fixed ? "Fixed — vim-style key" : undefined}
+									testid={`kbd-row-${def.id}`}
+								>
+									<span className="flex shrink-0 items-center gap-2">
+										<Keycaps binding={effective} capturing={active} />
+										{def.displayOnly || def.fixed ? null : active ? (
+											<Button
+												type="button"
+												size="xs"
+												variant="ghost"
+												onClick={() => { setRebinding(null); setRebindError(null); }}
+												className="text-muted-foreground hover:text-foreground"
+											>
+												Cancel
+											</Button>
+										) : (
+											<>
+												<Button
 													type="button"
-													onClick={() => setRebinding(null)}
-													className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+													size="xs"
+													variant="ghost"
+													onClick={() => beginRebind(def.id)}
+													data-testid={`kbd-rebind-${def.id}`}
+													className="text-muted-foreground hover:text-foreground"
+												>
+													Rebind
+												</Button>
+												{overridden(def.id) && (
+													<Button
+														type="button"
+														size="xs"
+														variant="ghost"
+														onClick={() => resetOne(def.id)}
+														data-testid={`kbd-reset-${def.id}`}
+														className="text-muted-foreground hover:text-foreground"
+													>
+														Reset
+													</Button>
+												)}
+											</>
+										)}
+									</span>
+								</SettingsRow>
+								{active && rebindError && (
+									<p role="alert" className="pb-2 text-xs text-destructive">{rebindError}</p>
+								)}
+							</div>
+						);
+					})}
+				</SettingsGroup>
+			))}
+
+			{visiblePluginIds.map((pluginId) => {
+				const rows = pluginRows.filter(
+					(row) => row.pluginId === pluginId && (!q || row.name.toLowerCase().includes(q) || row.pluginName.toLowerCase().includes(q) || (row.binding ? formatBinding(row.binding).toLowerCase().includes(q) : false)),
+				);
+				return (
+					<SettingsGroup key={pluginId} label={pluginRows.find((row) => row.pluginId === pluginId)!.pluginName} card testid={`kbd-plugin-${pluginId}`}>
+						{rows.map((row) => {
+							const active = rebinding === row.id;
+							return (
+								<div key={row.id}>
+									<SettingsRow
+										label={row.name}
+										hint={`${pluginShortcutScopeLabel(row)}${row.reason ? ` · Inactive: ${row.reason}` : ""}`}
+										testid={`kbd-row-${row.id}`}
+									>
+										<span className="flex shrink-0 items-center gap-2">
+											<Keycaps binding={row.binding} capturing={active} emptyLabel="Unbound" />
+											{active ? (
+												<Button
+													type="button"
+													size="xs"
+													variant="ghost"
+													onClick={() => { setRebinding(null); setRebindError(null); }}
+													className="text-muted-foreground hover:text-foreground"
 												>
 													Cancel
-												</button>
+												</Button>
 											) : (
 												<>
-													<button
+													<Button
 														type="button"
-														onClick={() => beginRebind(def.id)}
-														data-testid={`kbd-rebind-${def.id}`}
-														className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+														size="xs"
+														variant="ghost"
+														data-testid={`kbd-rebind-${row.id}`}
+														onClick={() => beginRebind(row.id)}
+														className="text-muted-foreground hover:text-foreground"
 													>
 														Rebind
-													</button>
-													{overridden(def.id) && (
-														<button
+													</Button>
+													{row.binding && (
+														<Button
 															type="button"
-															onClick={() => resetOne(def.id)}
-															data-testid={`kbd-reset-${def.id}`}
-															className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+															size="xs"
+															variant="ghost"
+															data-testid={`kbd-clear-${row.id}`}
+															onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce((n) => n + 1); }}
+															className="text-muted-foreground hover:text-foreground"
+														>
+															Clear
+														</Button>
+													)}
+													{overrides[row.id] !== undefined && (
+														<Button
+															type="button"
+															size="xs"
+															variant="ghost"
+															data-testid={`kbd-reset-${row.id}`}
+															onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce((n) => n + 1); }}
+															className="text-muted-foreground hover:text-foreground"
 														>
 															Reset
-														</button>
+														</Button>
 													)}
 												</>
 											)}
 										</span>
 									</SettingsRow>
-								);
-							})}
-						</div>
-					</div>
+									{active && rebindError && (
+										<p role="alert" className="pb-2 text-xs text-destructive">{rebindError}</p>
+									)}
+								</div>
+							);
+						})}
+					</SettingsGroup>
 				);
 			})}
-			{[...new Set(pluginRows.map(row => row.pluginId))].map(pluginId => <div key={pluginId} data-testid={`kbd-plugin-${pluginId}`}>
-				<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">{pluginRows.find(row => row.pluginId === pluginId)!.pluginName}</p>
-				<div className="flex flex-col gap-2">{pluginRows.filter(row => row.pluginId === pluginId).map(row => <SettingsRow key={row.id} label={row.name}
-					hint={`${pluginShortcutScopeLabel(row)}${row.reason ? ` · Inactive: ${row.reason}` : ""}`} testid={`kbd-row-${row.id}`}>
-					<span className="flex items-center gap-2">
-						<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">{rebinding === row.id ? "Press keys…" : row.binding ? formatBinding(row.binding) : "Unbound"}</kbd>
-						{rebinding === row.id ? <button type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground">Cancel</button> : <>
-							<button type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline">Rebind</button>
-							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Clear</button>}
-							{overrides[row.id] !== undefined && <button type="button" data-testid={`kbd-reset-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Reset</button>}
-						</>}
-					</span>
-				</SettingsRow>)}</div>
-			</div>)}
-			<div className="mt-1 flex items-center justify-between">
-				<span className="text-xs text-muted-foreground/70">Stored on this device (lh:keymap) — overrides only.</span>
-				<button
+
+			{visibleScopes.length === 0 && visiblePluginIds.length === 0 && (
+				<p className="py-4 text-center text-xs text-muted-foreground">No shortcuts match “{filter}”.</p>
+			)}
+
+			<div className="flex items-center justify-end pt-1">
+				<Button
 					type="button"
+					size="xs"
+					variant="ghost"
 					onClick={resetAll}
 					data-testid="kbd-reset-all"
-					className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+					className={hasAnyOverride ? "text-foreground" : "text-muted-foreground hover:text-foreground"}
 				>
 					Reset all to defaults
-				</button>
+				</Button>
 			</div>
-		</>
+		</div>
 	);
 }

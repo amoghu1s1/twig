@@ -47,6 +47,7 @@ const EXPECTED_ICONS: Record<string, string> = {
 	EraserIcon: "eraser",
 	ExternalLinkIcon: "external-link",
 	EyeIcon: "eye",
+	EyeOffIcon: "eye-off",
 	File: "file",
 	FileArchive: "file-archive",
 	FileAudio: "file-audio",
@@ -155,12 +156,12 @@ function renderSvg(
 }
 
 describe("components/icons", () => {
-	it("exports all 133 required icon components", () => {
+	it("exports all 134 required icon components", () => {
 		const expectedNames = Object.keys(EXPECTED_ICONS);
-		assert.equal(expectedNames.length, 133);
+		assert.equal(expectedNames.length, 134);
 
 		const exportedComponents = Object.entries(Icons).filter(([, value]) => typeof value === "function");
-		assert.equal(exportedComponents.length, 133);
+		assert.equal(exportedComponents.length, 134);
 
 		for (const name of expectedNames) {
 			const icon = (Icons as Record<string, unknown>)[name];

@@ -354,6 +354,16 @@ export const EyeIcon = /*#__PURE__*/ createIcon(
 	</>,
 );
 
+export const EyeOffIcon = /*#__PURE__*/ createIcon(
+	"eye-off",
+	<>
+		<path d="M9.9 5.9A9.5 9.5 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16.8 16.8 0 0 1-3.3 4.1" />
+		<path d="M6.2 7.5A16.7 16.7 0 0 0 2.5 12s3.5 6.5 9.5 6.5a9.4 9.4 0 0 0 3.7-.7" />
+		<path d="M9.8 9.9a3 3 0 0 0 4.3 4.3" />
+		<path d="M3 3l18 18" />
+	</>,
+);
+
 export const File = /*#__PURE__*/ createIcon(
 	"file",
 	<>

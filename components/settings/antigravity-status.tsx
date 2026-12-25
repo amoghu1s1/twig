@@ -98,15 +98,15 @@ export function AntigravityInstallationStatus() {
 		return () => request.current?.abort();
 	}, [enabled, refresh]);
 
-	return <div className="space-y-2" data-testid="antigravity-installation">
-		<div className="flex items-center gap-3">
-			<span className="font-prose text-(length:--lh-prose-size) text-foreground">Antigravity (ACP)</span>
+	return <div className="space-y-2 py-2" data-testid="antigravity-installation">
+		<div className="flex items-center justify-between gap-4">
+			<span className="font-ui text-sm font-medium text-foreground">Antigravity (ACP)</span>
 			<Toggle label="Antigravity (ACP)" checked={enabled} disabled={!loaded || saving} onChange={(next) => void save(next)} />
 		</div>
 		{error && <p role="alert" className="text-xs text-destructive">{error}</p>}
 		{enabled && <>
-			<div className="flex flex-wrap items-center gap-3">
-				<span role="status" className="text-xs text-muted-foreground">{busy ? "Checking…" : antigravityStatusLabel(status)}</span>
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<span role="status" className="font-mono text-xs tabular-nums text-muted-foreground">{busy ? "Checking…" : antigravityStatusLabel(status)}</span>
 				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh(true)} data-testid="antigravity-check-again">Check again</Button>
 			</div>
 			{!busy && status?.catalogError && <p role="alert" className="text-xs text-destructive">{status.catalogError}</p>}

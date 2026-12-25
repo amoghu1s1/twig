@@ -8,6 +8,24 @@ import type {
 } from "@/src/core";
 import { SettingsGroup, SettingsRow, ThinSelect, Toggle, type SettingsCommitResult } from "./controls.tsx";
 
+const COACHING_HINTS: Record<PracticeCoachingLevel, string> = {
+	socratic: "Strict tiny hints on misses, never auto-ends the problem",
+	balanced: "Escalates hints across tries; offers exit after 2–3 misses",
+	direct: "Reveals the full solution after a single miss",
+};
+
+const DEPTH_HINTS: Record<PracticeDepth, string> = {
+	recall: "Short checks and crisp discrimination prompts",
+	adaptive: "Starts with warm-up, then interleaves and retests",
+	deep: "Multi-step derivations, proofs, and composition",
+};
+
+const STYLE_HINTS: Record<PracticePresentation, string> = {
+	auto: "Varies between formal theory and applied scenarios",
+	theory: "Formal, conceptual, and definition-focused prompts",
+	applied: "Concrete real-world scenarios and debugging",
+};
+
 export function PracticeSettingsRows({
 	practice,
 	onPracticeChange,
@@ -21,10 +39,10 @@ export function PracticeSettingsRows({
 	const verify = practice?.defaultVerifySolutions ?? false;
 
 	return (
-		<SettingsGroup label="Practice" testid="group-practice">
+		<SettingsGroup label="Practice" card testid="group-practice">
 			<SettingsRow
 				label="Default coaching mode"
-				hint="How Practice responds when you miss or ask for hints"
+				hint={COACHING_HINTS[coaching]}
 				testid="row-practice-coaching"
 			>
 				<ThinSelect
@@ -37,14 +55,14 @@ export function PracticeSettingsRows({
 						}
 					}}
 				>
-					<option value="socratic">Socratic (strict tiny hints, never auto-ends)</option>
-					<option value="balanced">Balanced (escalates; offers exit after 2–3 tries)</option>
-					<option value="direct">Direct (reveals solution after 1 miss)</option>
+					<option value="socratic">Socratic</option>
+					<option value="balanced">Balanced</option>
+					<option value="direct">Direct</option>
 				</ThinSelect>
 			</SettingsRow>
 			<SettingsRow
 				label="Default difficulty & depth"
-				hint="Initial problem complexity for new Practice sessions"
+				hint={DEPTH_HINTS[depth]}
 				testid="row-practice-depth"
 			>
 				<ThinSelect
@@ -57,14 +75,14 @@ export function PracticeSettingsRows({
 						}
 					}}
 				>
-					<option value="recall">Quick recall (short checks &amp; discrimination)</option>
-					<option value="adaptive">Adaptive (warm-up → interleaving → retest)</option>
-					<option value="deep">Deep multi-step (derivations &amp; composition)</option>
+					<option value="recall">Quick recall</option>
+					<option value="adaptive">Adaptive</option>
+					<option value="deep">Deep multi-step</option>
 				</ThinSelect>
 			</SettingsRow>
 			<SettingsRow
 				label="Default style"
-				hint="Abstract theory vs. concrete real-world scenarios"
+				hint={STYLE_HINTS[presentation]}
 				testid="row-practice-style"
 			>
 				<ThinSelect
@@ -77,9 +95,9 @@ export function PracticeSettingsRows({
 						}
 					}}
 				>
-					<option value="auto">Auto (vary across problems)</option>
-					<option value="theory">Theory (formal &amp; conceptual)</option>
-					<option value="applied">Applied (concrete scenarios &amp; debugging)</option>
+					<option value="auto">Auto</option>
+					<option value="theory">Theory</option>
+					<option value="applied">Applied</option>
 				</ThinSelect>
 			</SettingsRow>
 			<SettingsRow

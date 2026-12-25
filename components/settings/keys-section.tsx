@@ -34,7 +34,9 @@ import {
 	type CustomModel,
 	type CustomModelOverride,
 } from "@/src/core";
-import { SettingsGroup } from "./controls.tsx";
+import { EyeIcon, EyeOffIcon, PlusIcon } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { SettingsCard, SettingsGroup } from "./controls.tsx";
 import { SubscriptionConnections } from "./subscription-connections.tsx";
 import { ClaudeCodeInstallationStatus } from "./claude-code-status.tsx";
 import { AntigravityInstallationStatus } from "./antigravity-status.tsx";
@@ -188,6 +190,7 @@ function KeyTableRow({
 }) {
 	const envOwned = status.source === "env";
 	const [value, setValue] = useState("");
+	const [revealed, setRevealed] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 
@@ -198,7 +201,10 @@ function KeyTableRow({
 		try {
 			const err = await onSave(value);
 			if (err) setError(err);
-			else setValue("");
+			else {
+				setValue("");
+				setRevealed(false);
+			}
 		} catch {
 			setError("Couldn't reach the app server. Try again.");
 		} finally {
@@ -212,55 +218,73 @@ function KeyTableRow({
 	// right — instead of a second line beneath the row.
 	if (expanded && !envOwned) {
 		return (
-			<div data-testid={testid}>
-				<div className="flex items-center gap-2 rounded-sm px-1 py-1.5" data-testid={`${testid}-editor`}>
-					<span className="shrink-0 font-ui text-xs text-foreground">{label}</span>
-					<input
-						type="text"
-						value={value}
-						onChange={(e) => setValue(e.target.value)}
-						onKeyDown={(e) => {
-							if (e.key === "Enter") void save();
-						}}
-						placeholder="Paste key…"
-						aria-label={`${label} key`}
-						data-testid={`${testid}-input`}
-						disabled={busy}
-						autoFocus
-						className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
-					/>
-					<button
+			<div data-testid={testid} className="py-1">
+				<div className="flex items-center gap-2 py-1" data-testid={`${testid}-editor`}>
+					<span className="shrink-0 font-ui text-sm font-medium text-foreground">{label}</span>
+					<div className="relative flex min-w-0 flex-1 items-center">
+						<input
+							type={revealed ? "text" : "password"}
+							value={value}
+							onChange={(e) => setValue(e.target.value)}
+							onKeyDown={(e) => {
+								if (e.key === "Enter") void save();
+							}}
+							placeholder="Paste key…"
+							autoComplete="off"
+							spellCheck={false}
+							aria-label={`${label} key`}
+							data-testid={`${testid}-input`}
+							disabled={busy}
+							autoFocus
+							className="h-7 w-full rounded-md border border-border bg-background pl-2 pr-7 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+						/>
+						<button
+							type="button"
+							tabIndex={-1}
+							aria-label={revealed ? "Hide key" : "Show key"}
+							onClick={() => setRevealed((v) => !v)}
+							className="absolute right-1.5 flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground"
+						>
+							{revealed ? <EyeOffIcon className="size-3.5" aria-hidden="true" /> : <EyeIcon className="size-3.5" aria-hidden="true" />}
+						</button>
+					</div>
+					<Button
 						type="button"
+						size="xs"
+						variant="default"
 						onClick={() => void save()}
 						disabled={busy || !value.trim()}
 						data-testid={`${testid}-save`}
-						className="shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 					>
 						Save
-					</button>
-					<button
+					</Button>
+					<Button
 						type="button"
-						onClick={onCancel}
+						size="xs"
+						variant="ghost"
+						onClick={() => { setRevealed(false); onCancel(); }}
 						disabled={busy}
 						data-testid={`${testid}-cancel`}
-						className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+						className="text-muted-foreground hover:text-foreground"
 					>
 						Cancel
-					</button>
+					</Button>
 					{status.present && status.source === "file" && onDelete && (
-						<button
+						<Button
 							type="button"
+							size="xs"
+							variant="ghost"
 							onClick={() => void onDelete()}
 							disabled={busy}
 							data-testid={`${testid}-delete`}
-							className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-error hover:underline"
+							className="text-muted-foreground hover:text-destructive"
 						>
 							Delete
-						</button>
+						</Button>
 					)}
 				</div>
 				{error && (
-					<p role="alert" data-testid={`${testid}-error`} className="px-1 text-xs text-error">
+					<p role="alert" data-testid={`${testid}-error`} className="pb-1 text-xs text-destructive">
 						{error}
 					</p>
 				)}
@@ -268,37 +292,46 @@ function KeyTableRow({
 		);
 	}
 
+	const statusDotClass = status.present
+		? envOwned
+			? "bg-muted-foreground/60"
+			: "bg-(--lh-mastered)"
+		: "bg-border";
+
 	return (
-		<div data-testid={testid} className={envOwned ? "opacity-40" : undefined}>
+		<div data-testid={testid} className={envOwned ? "opacity-50" : undefined}>
 			<button
 				type="button"
 				aria-expanded={expanded}
 				data-testid={`${testid}-row`}
 				onClick={() => !envOwned && onToggle()}
-				className={`flex w-full items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left ${
+				className={`-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-md px-2 py-2 text-left ${
 					envOwned ? "cursor-default" : "cursor-pointer transition-colors hover:bg-accent/50"
 				}`}
 			>
-				<span className="font-ui text-xs text-foreground">{label}</span>
-				<span className="flex items-center gap-2">
+				<span className="flex min-w-0 items-center gap-2">
+					<span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${statusDotClass}`} />
+					<span className="truncate font-ui text-sm font-medium text-foreground">{label}</span>
+				</span>
+				<span className="flex shrink-0 items-center gap-2.5">
 					{docsUrl && (
 						<a
 							href={docsUrl}
 							target="_blank"
 							rel="noreferrer"
 							onClick={(e) => e.stopPropagation()}
-							className="text-[10px] text-muted-foreground/60 underline-offset-2 hover:text-foreground hover:underline"
+							className="font-ui text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
 						>
 							key ↗
 						</a>
 					)}
-					<span data-testid={`${testid}-status`} className="font-mono text-[11px] text-muted-foreground">
+					<span data-testid={`${testid}-status`} className="font-mono text-xs tabular-nums text-muted-foreground">
 						{keyStatusLine(status)}
 					</span>
 				</span>
 			</button>
 			{error && (
-				<p role="alert" data-testid={`${testid}-error`} className="pl-6 text-xs text-error">
+				<p role="alert" data-testid={`${testid}-error`} className="pb-1.5 pl-4 text-xs text-destructive">
 					{error}
 				</p>
 			)}
@@ -353,10 +386,13 @@ function AddProviderRow({
 				aria-expanded={open}
 				data-testid="add-provider"
 				onClick={() => setOpen((v) => !v)}
-				className="flex w-full items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left font-ui text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+				className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 text-left font-ui text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
 			>
-				<span>+ Add a provider</span>
-				{addable.length > 0 && <span className="font-mono text-[11px]">{addable.length}</span>}
+				<span className="flex items-center gap-1.5">
+					<PlusIcon aria-hidden="true" className="size-3.5" />
+					<span>Add a provider</span>
+				</span>
+				{addable.length > 0 && <span className="font-mono text-xs tabular-nums">{addable.length}</span>}
 			</button>
 			{open && (
 				<MenuShell
@@ -364,7 +400,7 @@ function AddProviderRow({
 					testid="add-provider-menu"
 					onClose={() => { setOpen(false); return "closed"; }}
 					preferredSide="down"
-					menuClass="flex w-72 flex-col rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
+					menuClass="lh-surface-pop lh-pop-enter flex w-72 flex-col rounded-xl p-2 text-xs"
 				>
 					{/* Close on pick (owner, fix wave): a chosen provider ends
 					    the dropdown — the paste row is the next step. */}
@@ -530,7 +566,7 @@ export function KeysSection({
 					</button>
 				</div>
 			)}
-			<SettingsGroup label="Model API keys" testid="group-provider-keys">
+			<SettingsGroup label="Model API keys" card testid="group-provider-keys">
 				{providerRows.map((status) => (
 					<KeyTableRow
 						key={status.id}
@@ -604,52 +640,52 @@ export function KeysSection({
 				{addingEditors.map(provider => (
 					<div key={provider.id} hidden={adding?.id !== provider.id} inert={adding?.id !== provider.id}
 						style={{ display: adding?.id === provider.id ? undefined : "none" }}
-						className="flex items-center gap-2 rounded-sm px-1 py-1.5" data-testid={`key-${provider.id}-editor`}>
-						<span className="shrink-0 font-ui text-xs text-foreground">{provider.label}</span>
+						className="flex flex-wrap items-center gap-2 py-2" data-testid={`key-${provider.id}-editor`}>
+						<span className="shrink-0 font-ui text-sm font-medium text-foreground">{provider.label}</span>
 						<AddProviderEditor provider={provider} active={adding?.id === provider.id} onSave={(v) => void saveNewProvider(provider, v)} onCancel={() => discardProviderEditor(provider.id)} error={addError} />
 					</div>
 				))}
 				{unknownRows.length > 0 && <div data-testid="group-unknown-keys">
-					{unknownRows.map((status) => <div key={status.id} data-testid={`unknown-${status.id}`} className="flex items-center justify-between gap-3 px-1 py-1.5 opacity-40">
+					{unknownRows.map((status) => <div key={status.id} data-testid={`unknown-${status.id}`} className="flex items-center justify-between gap-3 py-2 opacity-50">
 						<span className="font-mono text-xs text-foreground">{status.id}</span>
-						<span className="font-mono text-[11px] text-muted-foreground">{status.masked}</span>
+						<span className="font-mono text-xs tabular-nums text-muted-foreground">{status.masked}</span>
 					</div>)}
 				</div>}
 			</SettingsGroup>
 
-			<SettingsGroup label="Subscriptions" testid="group-subscriptions">
+			<SettingsGroup label="Subscriptions" card testid="group-subscriptions">
 				<SubscriptionConnections />
 			</SettingsGroup>
 
-			<SettingsGroup label="External CLI" testid="group-external-cli">
-				<div className="space-y-5">
-					<ClaudeCodeInstallationStatus />
-					<AntigravityInstallationStatus />
-				</div>
+			<SettingsGroup label="External CLI" card testid="group-external-cli">
+				<ClaudeCodeInstallationStatus />
+				<AntigravityInstallationStatus />
 			</SettingsGroup>
 
 			{(["Dictation", "Search"] as const).map((label) => <SettingsGroup key={label} label={label} testid={label === "Dictation" ? "group-dictation" : "group-search"}>
-				{toolRows.filter((status) => label === "Dictation" ? status.id === "DEEPGRAM_API_KEY" : status.id !== "DEEPGRAM_API_KEY").map((status) => (
-					<KeyTableRow
-						key={status.id}
-						label={status.info?.label ?? status.id}
-						docsUrl={status.info?.docsUrl}
-						status={status}
-						expanded={openRow === status.id}
-						onToggle={() => setOpenRow(openRow === status.id ? null : status.id)}
-						onSave={async (v) => {
-							const err = await saveKey(status.id, v);
-							if (!err) setOpenRow(null);
-							return err;
-						}}
-						onCancel={() => setOpenRow(null)}
-						onDelete={() => deleteKey(status.id)}
-						testid={`key-${status.id.toLowerCase()}`}
-					/>
-				))}
-				{label === "Dictation" && <>
-					<DictationLanguageSetting />
-					<p data-testid="dictation-setup-hint" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">
+				<SettingsCard>
+					{toolRows.filter((status) => label === "Dictation" ? status.id === "DEEPGRAM_API_KEY" : status.id !== "DEEPGRAM_API_KEY").map((status) => (
+						<KeyTableRow
+							key={status.id}
+							label={status.info?.label ?? status.id}
+							docsUrl={status.info?.docsUrl}
+							status={status}
+							expanded={openRow === status.id}
+							onToggle={() => setOpenRow(openRow === status.id ? null : status.id)}
+							onSave={async (v) => {
+								const err = await saveKey(status.id, v);
+								if (!err) setOpenRow(null);
+								return err;
+							}}
+							onCancel={() => setOpenRow(null)}
+							onDelete={() => deleteKey(status.id)}
+							testid={`key-${status.id.toLowerCase()}`}
+						/>
+					))}
+					{label === "Dictation" && <DictationLanguageSetting />}
+				</SettingsCard>
+				{label === "Dictation" && (
+					<p data-testid="dictation-setup-hint" className="px-1 text-xs leading-relaxed text-muted-foreground/80">
 						Create a <a
 							href="https://console.deepgram.com/"
 							target="_blank"
@@ -657,7 +693,7 @@ export function KeysSection({
 							className="underline underline-offset-2 hover:text-foreground"
 						>Deepgram API key</a> with the Member role or higher, then add it above.
 					</p>
-				</>}
+				)}
 			</SettingsGroup>)}
 
 		</div>
@@ -680,6 +716,7 @@ function AddProviderEditor({
 	error: string | null;
 }) {
 	const [value, setValue] = useState("");
+	const [revealed, setRevealed] = useState(false);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const interactions = useInteractionLayers();
 	useEffect(() => {
@@ -687,39 +724,55 @@ function AddProviderEditor({
 	}, [active, interactions]);
 	return (
 		<>
-			<input
-				ref={inputRef}
-				type="text"
-				value={value}
-				onChange={(e) => setValue(e.target.value)}
-				onKeyDown={(e) => {
-					if (e.key === "Enter" && value.trim()) onSave(value);
-				}}
-				placeholder="Paste key…"
-				aria-label={`${provider.label} key`}
-				data-testid={`key-${provider.id}-input`}
-				autoFocus={active}
-				className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
-			/>
-			<button
+			<div className="relative flex min-w-0 flex-1 items-center">
+				<input
+					ref={inputRef}
+					type={revealed ? "text" : "password"}
+					value={value}
+					onChange={(e) => setValue(e.target.value)}
+					onKeyDown={(e) => {
+						if (e.key === "Enter" && value.trim()) onSave(value);
+					}}
+					placeholder="Paste key…"
+					autoComplete="off"
+					spellCheck={false}
+					aria-label={`${provider.label} key`}
+					data-testid={`key-${provider.id}-input`}
+					autoFocus={active}
+					className="h-7 w-full rounded-md border border-border bg-background pl-2 pr-7 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
+				/>
+				<button
+					type="button"
+					tabIndex={-1}
+					aria-label={revealed ? "Hide key" : "Show key"}
+					onClick={() => setRevealed((v) => !v)}
+					className="absolute right-1.5 flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground"
+				>
+					{revealed ? <EyeOffIcon className="size-3.5" aria-hidden="true" /> : <EyeIcon className="size-3.5" aria-hidden="true" />}
+				</button>
+			</div>
+			<Button
 				type="button"
+				size="xs"
+				variant="default"
 				onClick={() => value.trim() && onSave(value)}
 				disabled={!value.trim()}
 				data-testid={`key-${provider.id}-save`}
-				className="shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 			>
 				Save
-			</button>
-			<button
+			</Button>
+			<Button
 				type="button"
+				size="xs"
+				variant="ghost"
 				onClick={onCancel}
 				data-testid={`key-${provider.id}-cancel`}
-				className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+				className="text-muted-foreground hover:text-foreground"
 			>
 				Cancel
-			</button>
+			</Button>
 			{error && (
-				<p role="alert" className="w-full pl-0 text-xs text-error" data-testid={`key-${provider.id}-error`}>
+				<p role="alert" className="w-full pl-0 text-xs text-destructive" data-testid={`key-${provider.id}-error`}>
 					{error}
 				</p>
 			)}
@@ -753,6 +806,7 @@ function CustomEndpointRow({
 }) {
 	const count = status.models.length;
 	const line = `${status.baseUrl} · ${count} model${count === 1 ? "" : "s"} · ${status.authMode === "keyless" ? "keyless" : status.keyPresent ? "API key" : "API key missing"}`;
+	const healthy = status.authMode === "keyless" || status.keyPresent;
 	return (
 		<div data-testid="custom-endpoint-row">
 			<button
@@ -760,10 +814,13 @@ function CustomEndpointRow({
 				data-testid="custom-endpoint-row-btn"
 				aria-expanded={expanded}
 				onClick={onToggle}
-				className="flex w-full items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left cursor-pointer transition-colors hover:bg-accent/50"
+				className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent/50"
 			>
-				<span className="font-ui text-xs text-foreground">Custom endpoint</span>
-				<span data-testid="custom-endpoint-status" className="max-w-[60%] truncate font-mono text-[11px] text-muted-foreground">
+				<span className="flex min-w-0 items-center gap-2">
+					<span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${healthy ? "bg-(--lh-mastered)" : "bg-warning"}`} />
+					<span className="truncate font-ui text-sm font-medium text-foreground">Custom endpoint</span>
+				</span>
+				<span data-testid="custom-endpoint-status" className="max-w-[60%] truncate font-mono text-xs tabular-nums text-muted-foreground">
 					{line}
 				</span>
 			</button>
@@ -940,9 +997,9 @@ function CustomEndpointEditor({
 	}
 
 	return (
-		<div data-testid="custom-endpoint-editor" className="flex flex-col gap-2 rounded-sm px-1 py-1.5">
+		<div data-testid="custom-endpoint-editor" className="flex flex-col gap-2.5 py-2.5">
 			<div className="flex items-center gap-2">
-				<span className="shrink-0 font-ui text-xs text-foreground">Custom endpoint</span>
+				<span className="shrink-0 font-ui text-sm font-medium text-foreground">Custom endpoint</span>
 				<input
 					ref={baseUrlRef}
 					type="text"
@@ -953,26 +1010,27 @@ function CustomEndpointEditor({
 					data-testid="custom-baseurl-input"
 					disabled={busy}
 					autoFocus={active}
-					className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
+					className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
 				/>
 			</div>
 			<input
 				type="text"
 				value={manualModels}
 				onChange={(e) => setManualModels(e.target.value)}
-				placeholder="Model IDs, comma-separated — optional, needed when the endpoint has no /models list"
+				placeholder="Model IDs, comma-separated (optional when endpoint has no /models list)"
 				aria-label="Custom endpoint model IDs"
 				data-testid="custom-models-input"
 				disabled={busy}
-				className="h-7 min-w-0 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
+				className="h-7 min-w-0 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
 			/>
-			<label className="flex items-center gap-2 text-xs">Authentication
-				<select aria-label="Custom endpoint authentication" data-testid="custom-auth-mode" value={authMode} disabled={busy || pinsBusy} onChange={(e) => { setAuthMode(e.target.value as "keyless" | "apiKey"); setReuseKey(false); }}>
+			<label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+				<span className="font-ui font-medium text-foreground">Authentication</span>
+				<select aria-label="Custom endpoint authentication" data-testid="custom-auth-mode" value={authMode} disabled={busy || pinsBusy} onChange={(e) => { setAuthMode(e.target.value as "keyless" | "apiKey"); setReuseKey(false); }} className="h-7 rounded-md border border-border bg-background px-2 font-ui text-xs text-foreground outline-none focus:border-ring">
 					<option value="keyless">Keyless</option><option value="apiKey">API key</option>
 				</select>
 			</label>
-			{authMode === "apiKey" && keySource === "env" && <p className="text-[11px] text-muted-foreground" data-testid="custom-env-owned">Environment supplies the effective key. Change the environment to replace it.</p>}
-			{authMode === "apiKey" && keyPresent && (changedTarget || keyReuseRequired) && <label className="text-[11px]"><input type="checkbox" data-testid="custom-reuse-key" checked={reuseKey} onChange={(e) => setReuseKey(e.target.checked)} /> Allow reuse of the effective existing key for this URL</label>}
+			{authMode === "apiKey" && keySource === "env" && <p className="text-xs text-muted-foreground" data-testid="custom-env-owned">Environment supplies the effective key. Change the environment to replace it.</p>}
+			{authMode === "apiKey" && keyPresent && (changedTarget || keyReuseRequired) && <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" data-testid="custom-reuse-key" checked={reuseKey} onChange={(e) => setReuseKey(e.target.checked)} /> Allow reuse of the effective existing key for this URL</label>}
 			<div className="flex items-center gap-2">
 				{authMode === "apiKey" && <input
 					type="password"
@@ -986,51 +1044,56 @@ function CustomEndpointEditor({
 					aria-label="Custom endpoint API key"
 					data-testid="custom-key-input"
 					disabled={busy || pinsBusy || keySource === "env"}
-					className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
+					className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
 				/>}
-				<button
+				<Button
 					type="button"
+					size="xs"
+					variant="default"
 					onClick={() => void save()}
 					disabled={busy || pinsBusy || !canConnect}
 					data-testid="custom-save"
-					className="shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 				>
 					{busy ? "Connecting…" : "Connect"}
-				</button>
-				<button
+				</Button>
+				<Button
 					type="button"
+					size="xs"
+					variant="ghost"
 					onClick={onCancel}
 					disabled={busy}
 					data-testid="custom-cancel"
-					className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+					className="text-muted-foreground hover:text-foreground"
 				>
 					Cancel
-				</button>
+				</Button>
 				{/* Disconnect rides beside Connect, exactly the stored-key rows' Delete:
 				    quiet text, one click, no confirm — and only once there IS an
 				    endpoint (a fresh add has nothing to delete). */}
 				{onDelete && baseUrl0.trim() && (
-					<button
+					<Button
 						type="button"
+						size="xs"
+						variant="ghost"
 						onClick={async () => { setBusy(true); const err = await onDelete(revision); if (err) setError(err); setBusy(false); }}
 						disabled={busy || pinsBusy}
 						data-testid="custom-delete"
-						className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-error hover:underline"
+						className="text-muted-foreground hover:text-destructive"
 					>
 						Disconnect
-					</button>
+					</Button>
 				)}
 			</div>
 			{!setup && models.length > 0 && (
-				<div className="flex flex-col gap-1" data-testid="custom-pins">
-					<div className="flex max-h-56 flex-col gap-1 overflow-y-auto pr-1">
+				<div className="flex flex-col gap-1.5 rounded-md border border-border/60 bg-card/40 p-2" data-testid="custom-pins">
+					<div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto pr-1">
 						{models.map((m) => {
 							const d = draftOf(m);
 							return (
 								<div key={m.id} className="flex items-center gap-2" data-testid={pinTestid("custom-pin-row", m.id)}>
-									<span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground" title={m.id}>
+									<span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground" title={m.id}>
 										{m.id}
-										<span className="block text-[10px] text-muted-foreground">Context: {d.context.trim() ? "user pin" : m.context ? `reported ${m.context}` : `fallback ${CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW}`} · Output: {d.maxTokens.trim() ? "user pin" : m.maxTokens ? `reported ${m.maxTokens}` : `fallback ${CUSTOM_MODEL_DEFAULT_MAX_TOKENS}`}</span>
+										<span className="block font-ui text-xs text-muted-foreground">Context: {d.context.trim() ? "user pin" : m.context ? `reported ${m.context}` : `fallback ${CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW}`} · Output: {d.maxTokens.trim() ? "user pin" : m.maxTokens ? `reported ${m.maxTokens}` : `fallback ${CUSTOM_MODEL_DEFAULT_MAX_TOKENS}`}</span>
 									</span>
 									<input
 										type="text"
@@ -1041,7 +1104,7 @@ function CustomEndpointEditor({
 										aria-label={`${m.id} context window in tokens`}
 										data-testid={pinTestid("custom-pin-context", m.id)}
 										disabled={pinsBusy}
-										className="h-7 w-20 shrink-0 rounded-sm border border-border bg-background px-1.5 text-right font-mono text-[11px] text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
+										className="h-7 w-20 shrink-0 rounded-md border border-border bg-background px-1.5 text-right font-mono text-xs tabular-nums text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
 									/>
 									<input
 										type="text"
@@ -1052,7 +1115,7 @@ function CustomEndpointEditor({
 										aria-label={`${m.id} max output tokens`}
 										data-testid={pinTestid("custom-pin-maxtokens", m.id)}
 										disabled={pinsBusy}
-										className="h-7 w-20 shrink-0 rounded-sm border border-border bg-background px-1.5 text-right font-mono text-[11px] text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
+										className="h-7 w-20 shrink-0 rounded-md border border-border bg-background px-1.5 text-right font-mono text-xs tabular-nums text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring"
 									/>
 									<select
 										value={d.reasoning}
@@ -1060,7 +1123,7 @@ function CustomEndpointEditor({
 										aria-label={`${m.id} reasoning effort support`}
 										data-testid={pinTestid("custom-pin-reasoning", m.id)}
 										disabled={pinsBusy}
-										className="h-7 shrink-0 rounded-sm border border-border bg-background px-1 font-ui text-[11px] text-foreground outline-none focus:border-muted-foreground/50"
+										className="h-7 shrink-0 rounded-md border border-border bg-background px-1.5 font-ui text-xs text-foreground outline-none focus:border-ring"
 									>
 										<option value="">Reasoning effort: Use reported</option>
 										<option value="on">Reasoning effort: Supported</option>
@@ -1070,31 +1133,33 @@ function CustomEndpointEditor({
 							);
 						})}
 					</div>
-					<div className="flex items-center gap-2">
+					<div className="flex items-center gap-2 pt-1">
 						{pinsError && (
-							<p role="alert" data-testid="custom-pins-error" className="text-[11px] text-error">
+							<p role="alert" data-testid="custom-pins-error" className="text-xs text-destructive">
 								{pinsError}
 							</p>
 						)}
-						<button
+						<Button
 							type="button"
+							size="xs"
+							variant="outline"
 							onClick={() => void savePins()}
 							disabled={pinsBusy || !dirty}
 							data-testid="custom-pins-save"
-							className="ml-auto shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
+							className="ml-auto shrink-0"
 						>
 							{pinsBusy ? "Saving…" : "Save limits"}
-						</button>
+						</Button>
 					</div>
 				</div>
 			)}
-			<div className="flex flex-col gap-1 text-[11px] text-muted-foreground" data-testid="custom-help">
+			<div className="flex flex-col gap-1 text-xs text-muted-foreground" data-testid="custom-help">
 				{!setup && models.length > 0 && <p data-testid="custom-budget-help">Budget pins do not resize backend context. Blank uses reported limits, then fallback (8192 context / 4096 output). Custom pricing is unknown.</p>}
 				<p data-testid="custom-reasoning-help">Reasoning support is a capability declaration. The effort picker’s Off may not disable a custom backend’s default thinking.</p>
 			</div>
-			{(error || pinsError) && <button type="button" data-testid="custom-reload" onClick={() => void onReload()} className="text-left text-xs underline">Reload configuration</button>}
+			{(error || pinsError) && <button type="button" data-testid="custom-reload" onClick={() => void onReload()} className="text-left text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">Reload configuration</button>}
 			{error && (
-				<p role="alert" data-testid="custom-error" className="text-xs text-error">
+				<p role="alert" data-testid="custom-error" className="text-xs text-destructive">
 					{error}
 				</p>
 			)}

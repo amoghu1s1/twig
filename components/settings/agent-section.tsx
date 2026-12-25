@@ -81,6 +81,7 @@ import {
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { prettyModel } from "@/components/usage-format";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { SettingsGroup, SettingsRow, SettingsMenuTrigger, Toggle, CommitInput } from "./controls.tsx";
 import { ModelMenuList, ThinkingMenuList } from "./model-menu";
 import { ChatGPTBackgroundAccess } from "./chatgpt-connection";
@@ -97,6 +98,22 @@ const SLOT_META: Record<ModelSlotName, { label: string; roster: string }> = {
 /** The owner's final toggleable-tool list (confirm with the user before
  *  changing — the Teacher stream settled this 2026-09-19). */
 export const TOGGLE_TOOLS = ["research", "demo", "visual", "pdf"] as const;
+
+const TOOL_META: Record<(typeof TOGGLE_TOOLS)[number], { label: string; hint: string }> = {
+	research: { label: "Web research", hint: "Search the web and read source pages" },
+	demo: { label: "Interactive demos", hint: "Build live widgets and simulations inline" },
+	visual: { label: "Visual diagrams", hint: "Generate illustrations and concept figures" },
+	pdf: { label: "PDF reading", hint: "Inspect and quote uploaded PDF documents" },
+};
+
+type AgentTab = "all" | "models" | "tools" | "context" | "prompts";
+const AGENT_TABS: readonly { id: AgentTab; label: string }[] = [
+	{ id: "all", label: "All" },
+	{ id: "models", label: "Models" },
+	{ id: "tools", label: "Tools" },
+	{ id: "context", label: "Context" },
+	{ id: "prompts", label: "Prompts" },
+];
 
 const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
@@ -408,6 +425,7 @@ export function AgentSection({
 	/** One open dropdown for the whole section: which slot (or the search
 	 *  row), which kind. */
 	const [openMenu, setOpenMenu] = useState<{ target: ModelSlotName | "search"; kind: "model" | "thinking" | "engine" | "cache" } | null>(null);
+	const [activeTab, setActiveTab] = useState<AgentTab>("all");
 	const [advancedModels, setAdvancedModels] = useState(false);
 	const [workerConcurrencyError, setWorkerConcurrencyError] = useState<string | null>(null);
 	const menuAnchorRef = useRef<HTMLSpanElement>(null);
@@ -575,99 +593,93 @@ export function AgentSection({
 	const segmentRow = (info: PromptRow) => {
 		const fileExists = info.overrideText !== null;
 		const open = openSegment === info.path;
-		// The Save affordance (owner ruling, refined 2026-09-26): clickable
-		// only when there's something to save — the draft differs from
-		// what's on disk. An unchanged editor shows a grayed, inert Save
-		// (the always-active button was the "doesn't feel like it does
-		// anything" half of the report).
 		const draft = segmentDraft[info.path] ?? info.overrideText ?? "";
 		const dirty = draft !== (info.overrideText ?? "");
+		const sourceLines = info.sourceText ? info.sourceText.split("\n").length : 0;
+		const draftLines = draft ? draft.split("\n").length : 0;
 		return (
-			<div key={info.path} data-testid={`prompt-segment-${info.path}`}>
+			<div key={info.path} data-testid={`prompt-segment-${info.path}`} className="py-1">
 				<SettingsRow
 					label={info.path}
-					// Overhaul rulings (2026-09-26, refined): the small text
-					// states WHICH VERSION IS IN USE — nothing when the
-					// default composes (even with a saved override sitting
-					// on disk unused), "Your version is in use" when the
-					// switch is on. The switch's meaning becomes legible
-					// through this line.
 					hint={[info.usageHint, info.enabled ? PROMPT_IN_USE_HINT : undefined].filter(Boolean).join(" · ") || undefined}
 					testid={`prompt-row-${info.path}`}
 				>
-					{/* Graying ruling: ONLY the toggle dims without an
-					    override file — the file name above stays
-					    full-contrast (the whole-row dim is dead). */}
-					<span className={fileExists ? undefined : "opacity-40"}>
-						<Toggle
-							checked={info.enabled}
-							disabled={!fileExists}
-							label={`prompt ${info.path}`}
-							onChange={(on) => onSectionChange(composePromptSwitch(agent, info.path, on))}
-						/>
-					</span>
+					<div className="flex shrink-0 items-center gap-2.5">
+						<Button
+							type="button"
+							size="xs"
+							variant="ghost"
+							onClick={() => {
+								setOpenSegment(open ? null : info.path);
+								setSegmentStatus(null);
+							}}
+							className="text-muted-foreground hover:text-foreground"
+						>
+							{open ? "Hide text" : "Show text"}
+						</Button>
+						{/* Graying ruling: ONLY the toggle dims without an
+						    override file — the file name above stays
+						    full-contrast (the whole-row dim is dead). */}
+						<span className={fileExists ? undefined : "opacity-40"}>
+							<Toggle
+								checked={info.enabled}
+								disabled={!fileExists}
+								label={`prompt ${info.path}`}
+								onChange={(on) => onSectionChange(composePromptSwitch(agent, info.path, on))}
+							/>
+						</span>
+					</div>
 				</SettingsRow>
-				<button
-					type="button"
-					onClick={() => {
-						setOpenSegment(open ? null : info.path);
-						setSegmentStatus(null);
-					}}
-					className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
-				>
-					{open ? "Hide text" : "Show text"}
-				</button>
 				{open && (
-					<div className="mt-1 flex flex-col gap-2">
+					<div className="mb-2 mt-1 flex flex-col gap-2.5 rounded-md border border-border/60 bg-card/50 p-3">
 						<div>
-							<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">Source</p>
+							<div className="mb-1 flex items-baseline justify-between gap-2">
+								<p className="font-ui text-xs font-medium text-muted-foreground">Source</p>
+								<span className="font-mono text-xs tabular-nums text-muted-foreground/70">{sourceLines} lines</span>
+							</div>
 							<textarea
 								readOnly
 								value={info.sourceText}
 								aria-label="The original instructions"
-								className="h-24 w-full resize-y rounded-sm border border-border bg-muted p-2 font-ui text-xs text-muted-foreground"
+								className="h-28 w-full resize-y rounded-md border border-border/80 bg-muted/60 p-2.5 font-mono text-xs leading-relaxed text-muted-foreground outline-none"
 							/>
 						</div>
 						<div>
-							<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">Override</p>
+							<div className="mb-1 flex items-baseline justify-between gap-2">
+								<p className="font-ui text-xs font-medium text-muted-foreground">Override</p>
+								<span className="font-mono text-xs tabular-nums text-muted-foreground/70">{draftLines} lines</span>
+							</div>
 							<textarea
-								value={segmentDraft[info.path] ?? info.overrideText ?? ""}
+								value={draft}
 								onChange={(e) => setSegmentDraft({ ...segmentDraft, [info.path]: e.target.value })}
 								aria-label="Your version of the instructions"
 								placeholder="Add your own instructions…"
-								className="h-24 w-full resize-y rounded-sm border border-border bg-background p-2 font-ui text-xs text-foreground outline-none"
+								className="h-28 w-full resize-y rounded-md border border-border bg-background p-2.5 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-ring"
 							/>
 						</div>
-						<div className="flex items-center gap-3">
-							<button
+						<div className="flex items-center gap-2">
+							<Button
 								type="button"
+								size="xs"
+								variant="default"
 								disabled={!dirty}
 								onClick={() => void saveSegment(info.path, segmentDraft[info.path] ?? "")}
-								className={
-									dirty
-										? "text-xs text-foreground underline-offset-2 hover:underline"
-										: "cursor-not-allowed text-xs text-muted-foreground/40 underline-offset-2"
-								}
 							>
 								Save
-							</button>
+							</Button>
 							{fileExists && (
-								<button
+								<Button
 									type="button"
+									size="xs"
+									variant="ghost"
 									onClick={() => void deleteSegment(info.path)}
-									className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-error hover:underline"
+									className="text-muted-foreground hover:text-destructive"
 								>
 									Delete
-								</button>
+								</Button>
 							)}
-							{/* The quiet inline confirmation — next to the
-							    action, not the old path-echoing line at the
-							    section's bottom (production-copy: no file
-							    paths in user-facing status). One editor is
-							    open at a time (openSegment), so one shared
-							    status reads unambiguously. */}
 							{segmentStatus && (
-								<p className="text-xs text-muted-foreground/70" data-testid="segment-status">
+								<p className="font-ui text-xs text-muted-foreground" data-testid="segment-status">
 									{segmentStatus}
 								</p>
 							)}
@@ -688,17 +700,55 @@ export function AgentSection({
 		compaction === undefined ? null : { version: 1, compaction },
 	).compaction;
 
+	const showGroup = (tab: Exclude<AgentTab, "all">) => activeTab === "all" || activeTab === tab;
+
 	return (
 		<>
-			<SettingsGroup label="Models" testid="group-models">
-				<button
-					type="button"
-					data-testid="models-advanced"
-					aria-expanded={advancedModels}
-					onClick={() => { setAdvancedModels(!advancedModels); setOpenMenu(null); }}
-					className="mb-1 self-start text-xs text-muted-foreground hover:text-foreground"
-				>{advancedModels ? "Hide advanced settings" : "Show advanced settings"}</button>
-				{catalogFailed && <p role="alert" className="text-xs text-error">Model catalog could not be loaded. Check the connection and retry. <button type="button" className="underline" onClick={refreshCatalog}>Retry</button></p>}
+			<div
+				role="tablist"
+				aria-label="Agent settings groups"
+				data-testid="agent-subtabs"
+				className="inline-flex w-fit items-center rounded-lg border border-border/60 bg-muted/30 p-0.5"
+			>
+				{AGENT_TABS.map((tab) => {
+					const selected = activeTab === tab.id;
+					return (
+						<button
+							key={tab.id}
+							type="button"
+							role="tab"
+							aria-selected={selected}
+							data-testid={`agent-tab-${tab.id}`}
+							onClick={() => { setActiveTab(tab.id); setOpenMenu(null); }}
+							className={cn(
+								"h-7 rounded-md px-2.5 font-ui text-xs font-medium transition-colors",
+								selected ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+							)}
+						>
+							{tab.label}
+						</button>
+					);
+				})}
+			</div>
+
+			{showGroup("models") && (
+			<SettingsGroup
+				label="Models"
+				card
+				testid="group-models"
+				action={
+					<button
+						type="button"
+						data-testid="models-advanced"
+						aria-expanded={advancedModels}
+						onClick={() => { setAdvancedModels(!advancedModels); setOpenMenu(null); }}
+						className="font-ui text-xs text-muted-foreground transition-colors hover:text-foreground"
+					>
+						{advancedModels ? "Hide advanced settings" : "Show advanced settings"}
+					</button>
+				}
+			>
+				{catalogFailed && <p role="alert" className="py-2 text-xs text-destructive">Model catalog could not be loaded. Check the connection and retry. <button type="button" className="underline" onClick={refreshCatalog}>Retry</button></p>}
 				{MODEL_SLOTS.map((slot) => {
 					const override = models?.[slot];
 					const modelId = override?.model?.id ?? "";
@@ -768,7 +818,7 @@ export function AgentSection({
 									anchorTestid={`slot-cache-${slot}`}
 									testid={`slot-cache-menu-${slot}`}
 									onClose={() => { setOpenMenu(null); return "closed"; }}
-									menuClass="flex w-80 flex-col gap-0.5 rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
+									menuClass="lh-surface-pop lh-pop-enter flex w-80 flex-col gap-0.5 rounded-xl p-2 text-xs"
 								>
 									<CacheRetentionMenu value={override?.cacheRetention} onPick={(value) => {
 										onModelsChange(composeSlotCacheRetention(models, slot, value));
@@ -781,7 +831,7 @@ export function AgentSection({
 											anchorTestid={`slot-model-${slot}`}
 										testid={`slot-model-menu-${slot}`}
 										onClose={() => { setOpenMenu(null); return "closed"; }}
-										menuClass="flex w-[22rem] flex-col rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
+										menuClass="lh-surface-pop lh-pop-enter flex w-[22rem] flex-col rounded-xl p-2 text-xs"
 									>
 										<ModelMenuList
 											models={catalog ?? undefined}
@@ -810,7 +860,7 @@ export function AgentSection({
 											anchorTestid={`slot-thinking-${slot}`}
 										testid={`slot-thinking-menu-${slot}`}
 										onClose={() => { setOpenMenu(null); return "closed"; }}
-										menuClass="flex w-44 flex-col gap-0.5 rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
+										menuClass="lh-surface-pop lh-pop-enter flex w-44 flex-col gap-0.5 rounded-xl p-2 text-xs"
 									>
 										<ThinkingMenuList
 											levels={levels.map(String)}
@@ -863,8 +913,10 @@ export function AgentSection({
 					</div>
 				</SettingsRow>
 			</SettingsGroup>
+			)}
 
-			<SettingsGroup label="Tools" testid="group-tools">
+			{showGroup("tools") && (
+			<SettingsGroup label="Tools" card testid="group-tools">
 				{/* The prober's graph tools (wave 7, owner ruling 2026-09-23):
 				    FIRST row of the group — its subject is the map, its
 				    mechanism is agent capability, so it lives in Tools but
@@ -918,8 +970,8 @@ export function AgentSection({
 											data-testid={`quiz-mechanics-${m}`}
 											onClick={() => onSectionChange(composeQuizMechanics(agent, m))}
 											className={cn(
-												"h-8 rounded-md px-3 text-sm font-medium transition-colors",
-												active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+												"h-7 rounded-md px-2.5 font-ui text-xs font-medium transition-colors",
+												active ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
 											)}
 										>
 											{m === "choice" ? "Multiple choice" : "Free recall"}
@@ -933,7 +985,8 @@ export function AgentSection({
 				{TOGGLE_TOOLS.map((id) => (
 					<SettingsRow
 						key={id}
-						label={`Tool · ${id}`}
+						label={TOOL_META[id].label}
+						hint={TOOL_META[id].hint}
 						testid={`tool-row-${id}`}
 					>
 						<Toggle
@@ -955,33 +1008,37 @@ export function AgentSection({
 						setFolderError(null);
 					};
 					return (
-						<div data-testid="file-access-row" className="flex flex-col gap-2">
+						<div data-testid="file-access-row" className="flex flex-col gap-2 py-1">
 							<SettingsRow label="File access" hint={!restricted
 								? "Broad local source access, except protected locations"
 								: folders.length ? "Only listed folders and subfolders."
 									: "Restricted: no folders allowed. Add a folder to enable access."}>
-								<div className="flex items-center gap-2 text-xs">
+								<div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
 									<span>Restrict to listed folders</span>
 									<Toggle checked={restricted} label="Restrict to listed folders" onChange={(on) => onSectionChange(composeFileRestriction(effectiveAgent, on))} />
 								</div>
 							</SettingsRow>
-							{fileAccessError && <p role="alert" data-testid="file-access-config-error" className="text-xs text-error">{fileAccessError}</p>}
-							<div className="flex gap-2 pl-3">
+							{fileAccessError && <p role="alert" data-testid="file-access-config-error" className="text-xs text-destructive">{fileAccessError}</p>}
+							<div className="flex items-center gap-2 pb-1">
 								<input value={folderInput} aria-label="Allowed folder path" data-testid="file-access-add" placeholder="Absolute path or ~/folder"
 									onChange={(event) => { setFolderInput(event.target.value); setFolderError(null); }}
 									onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addFolder(); } }}
-									className="min-w-0 flex-1 rounded-sm border border-border bg-background px-2 py-1 font-ui text-xs" />
-								<button type="button" data-testid="file-access-add-button" disabled={!folderInput.trim()} onClick={addFolder} className="rounded-sm border border-border px-2 text-xs disabled:opacity-40">Add folder</button>
+									className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground outline-none focus:border-ring" />
+								<Button type="button" size="xs" variant="outline" data-testid="file-access-add-button" disabled={!folderInput.trim()} onClick={addFolder}>Add folder</Button>
 							</div>
-							{folderError && <p role="alert" data-testid="file-access-input-error" className="pl-3 text-xs text-error">{folderError}</p>}
-							{folders.map((folder) => (
-								<div key={folder} data-testid="file-access-folder" className="flex items-center justify-between gap-4 pl-3 text-xs">
-									<span title={folder} className="min-w-0 truncate font-ui text-muted-foreground">{folder}</span>
-									<button type="button" aria-label={`Remove ${folder}`} data-testid="file-access-remove"
-										onClick={() => onSectionChange(composeRemoveFolder(effectiveAgent, folder))}
-										className="rounded-sm px-1.5 text-muted-foreground hover:text-foreground">Remove</button>
+							{folderError && <p role="alert" data-testid="file-access-input-error" className="text-xs text-destructive">{folderError}</p>}
+							{folders.length > 0 && (
+								<div className="flex flex-col gap-1 pb-1">
+									{folders.map((folder) => (
+										<div key={folder} data-testid="file-access-folder" className="flex items-center justify-between gap-4 rounded-md bg-muted/40 px-2 py-1 text-xs">
+											<span title={folder} className="min-w-0 truncate font-mono text-muted-foreground">{folder}</span>
+											<Button type="button" size="xs" variant="ghost" aria-label={`Remove ${folder}`} data-testid="file-access-remove"
+												onClick={() => onSectionChange(composeRemoveFolder(effectiveAgent, folder))}
+												className="h-5 px-1.5 text-muted-foreground hover:text-destructive">Remove</Button>
+										</div>
+									))}
 								</div>
-							))}
+							)}
 						</div>
 					);
 				})()}
@@ -1013,7 +1070,7 @@ export function AgentSection({
 											anchorTestid="search-engine-trigger"
 										testid="search-engine-menu"
 										onClose={() => { setOpenMenu(null); return "closed"; }}
-										menuClass="flex w-44 flex-col gap-0.5 rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
+										menuClass="lh-surface-pop lh-pop-enter flex w-44 flex-col gap-0.5 rounded-xl p-2 text-xs"
 									>
 										{engineOption("auto", "Automatic", engine === null, null, () => {
 											onSectionChange(composeSearchEngine(agent, null));
@@ -1083,8 +1140,10 @@ export function AgentSection({
 					/>
 				</SettingsRow>
 			</SettingsGroup>
+			)}
 
-			<SettingsGroup label="Context" testid="group-context">
+			{showGroup("context") && (
+			<SettingsGroup label="Context" card testid="group-context">
 				<SettingsRow
 					label="Compaction threshold"
 					hint={`${resolvedCompaction.thresholdTokens} tok`}
@@ -1092,6 +1151,7 @@ export function AgentSection({
 				>
 					<CommitInput
 						type="number"
+						unit="tok"
 						value={String(compaction?.thresholdTokens ?? "")}
 						placeholder={String(resolvedCompaction.thresholdTokens)}
 						ariaLabel="compaction threshold"
@@ -1126,20 +1186,22 @@ export function AgentSection({
 					/>
 				</SettingsRow>
 			</SettingsGroup>
+			)}
 
+			{showGroup("prompts") && (
 			<SettingsGroup label="System prompts" testid="group-prompts">
 				{prompts === null ? (
 					<p className="text-xs text-muted-foreground/70">Loading prompt segments…</p>
 				) : (
-					<div className="flex flex-col gap-4">
+					<div className="flex flex-col gap-3">
 						{/* Teacher, Prober, Practice, Shared — shared chunks once,
 						    each agent's own section in prompt-assembly order. */}
 						{sectionedSegments(prompts).map((section) => (
 							<div key={section.id} data-testid={`prompt-section-${section.id}`}>
-								<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">
+								<p className="mb-1.5 font-ui text-xs font-medium text-muted-foreground">
 									{section.label}
 								</p>
-								<div className="flex flex-col gap-2">
+								<div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background/40 px-3.5">
 									{section.segments.map((info) => segmentRow(info))}
 								</div>
 							</div>
@@ -1147,6 +1209,7 @@ export function AgentSection({
 					</div>
 				)}
 			</SettingsGroup>
+			)}
 		</>
 	);
 }

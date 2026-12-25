@@ -85,13 +85,17 @@ export function SettingsGroup({
 }) {
 	return (
 		<div data-testid={testid} className="mt-3 first:mt-0">
-			<div className="mb-2 flex items-baseline justify-between gap-3">
-				<div className="min-w-0">
-					<p className="font-ui text-xs font-medium text-muted-foreground">{label}</p>
-					{hint && <p className="text-xs text-muted-foreground/70">{hint}</p>}
+			{hint || action ? (
+				<div className="mb-2 flex items-baseline justify-between gap-3">
+					<div className="min-w-0">
+						<p className="font-ui text-xs font-medium text-muted-foreground">{label}</p>
+						{hint && <p className="text-xs text-muted-foreground/70">{hint}</p>}
+					</div>
+					{action}
 				</div>
-				{action}
-			</div>
+			) : (
+				<p className="mb-2 font-ui text-xs font-medium text-muted-foreground">{label}</p>
+			)}
 			{card ? <SettingsCard>{children}</SettingsCard> : <div className="flex flex-col gap-2.5">{children}</div>}
 		</div>
 	);
