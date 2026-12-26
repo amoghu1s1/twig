@@ -4,14 +4,20 @@
  * Registers 5 structured artifact types for both Teaching (Question) and Practice (Problem).
  */
 
-export const ARTIFACT_WIDGET_IDS = ["lp_relational_map", "lp_encoding_contrast", "lp_derivation_trace", "lp_retrieval_cue", "lp_micro_code"] as const;
-export type ArtifactWidgetId = (typeof ARTIFACT_WIDGET_IDS)[number];
+import {
+	ARTIFACT_PROBLEM_DEFINITIONS,
+	ARTIFACT_QUESTION_DEFINITIONS,
+	ARTIFACT_WIDGET_IDS,
+	WIDGET_SPECS,
+	type ArtifactWidgetId,
+} from "../core/artifact-definitions.ts";
+export { ARTIFACT_PROBLEM_DEFINITIONS, ARTIFACT_QUESTION_DEFINITIONS, ARTIFACT_WIDGET_IDS, WIDGET_SPECS, type ArtifactWidgetId };
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type WidgetAnswerState = { status: "empty" } | { status: "unready" | "ready"; value: JsonValue };
 export type WidgetEditorKey = "Tab" | "Enter" | "Shift+Enter" | "Escape";
 export interface ArtifactSavePayload { artifactType: ArtifactWidgetId; title: string; markdown: string; chatId?: string; itemId?: string }
 export interface RegisterArtifactWidgetsOptions {
-	onSaveArtifact?: (payload: ArtifactSavePayload) => void | Promise<void>;
+	onSaveArtifact?: (payload: ArtifactSavePayload) => boolean | void | Promise<boolean | void>;
 	isLinkedSession?: (chatId: string) => boolean;
 	autoSaveOnSubmit?: boolean;
 }
@@ -62,65 +68,13 @@ export interface WidgetProblemRenderer {
 	mountSubmitted(container: HTMLElement, context: WidgetMountContext & { readonly submission: JsonValue; readonly headerContainer?: HTMLElement; readonly footerContainer?: HTMLElement }): () => void;
 }
 export interface ArtifactWidgetRegistrationContext {
-	registerQuestionType?(definition: (typeof ARTIFACT_QUESTION_DEFINITIONS)[number]): () => void;
-	registerProblemType?(definition: (typeof ARTIFACT_PROBLEM_DEFINITIONS)[number]): () => void;
-	registerQuestionRenderer?(renderer: WidgetQuestionRenderer): () => void;
-	registerProblemRenderer?(renderer: WidgetProblemRenderer): () => void;
+	registerQuestionType?(definition: any): () => void;
+	registerProblemType?(definition: any): () => void;
+	registerQuestionRenderer?(renderer: any): () => void;
+	registerProblemRenderer?(renderer: any): () => void;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const STR = { type: "string" } as const;
-const STR_ARR = { type: "array", items: STR } as const;
-const objS = (properties: Record<string, unknown>, required?: string[]) => ({ type: "object", properties, ...(required ? { required } : {}), additionalProperties: false });
-const arrS = (properties: Record<string, unknown>, required: string[]) => ({ type: "array", items: objS(properties, required) });
-const MODE_ENUM = { type: "string", enum: ["contrast_matrix", "blank_page"] } as const;
-const EDGE_ARR = arrS({ from: STR, relation: STR, to: STR }, ["from", "relation", "to"]);
-const STEP_ARR = arrS({ claim: STR, justification: STR }, ["claim", "justification"]);
-const CASE_ARR = arrS({ input: STR, expected: STR }, ["input", "expected"]);
-
-const WIDGET_SPECS: Record<ArtifactWidgetId, { label: string; description: string; payloadSchema: Record<string, unknown>; answerSchema: Record<string, unknown> }> = {
-	lp_relational_map: {
-		label: "Relational Map",
-		description: "Concept-node list and labeled directed edge builder with live SVG preview and Mermaid export.",
-		payloadSchema: objS({ title: STR, prompt: STR, seedNodes: STR_ARR, seedEdges: EDGE_ARR }),
-		answerSchema: objS({ nodes: STR_ARR, edges: EDGE_ARR, mermaid: STR, markdown: STR }, ["nodes", "edges", "mermaid", "markdown"]),
-	},
-	lp_encoding_contrast: {
-		label: "Encoding & Contrast",
-		description: "Contrast Matrix (Dimension | Concept A | Concept B) or Blank-Page Feynman explanation composer.",
-		payloadSchema: objS({ title: STR, prompt: STR, mode: MODE_ENUM, conceptA: STR, conceptB: STR, seedDimensions: STR_ARR, hints: STR_ARR }),
-		answerSchema: objS({ mode: MODE_ENUM, conceptA: STR, conceptB: STR, rows: arrS({ dimension: STR, a: STR, b: STR }, ["dimension", "a", "b"]), explanation: STR, hintsHidden: { type: "boolean" }, markdown: STR }, ["mode", "markdown"]),
-	},
-	lp_derivation_trace: {
-		label: "Derivation Trace",
-		description: "Ordered step-by-step trace pairing each claim/expression with its justification/rule.",
-		payloadSchema: objS({ title: STR, prompt: STR, seedSteps: STEP_ARR }),
-		answerSchema: objS({ steps: STEP_ARR, markdown: STR }, ["steps", "markdown"]),
-	},
-	lp_retrieval_cue: {
-		label: "Retrieval Cue Cards",
-		description: "Atomic cue-pair builder with Prompt/Trigger, Target Recall, and optional Boundary/Trap.",
-		payloadSchema: objS({ title: STR, prompt: STR, seedCards: arrS({ prompt: STR, recall: STR, trap: STR }, ["prompt", "recall"]) }),
-		answerSchema: objS({ cards: arrS({ prompt: STR, recall: STR, trap: STR }, ["prompt", "recall", "trap"]), markdown: STR }, ["cards", "markdown"]),
-	},
-	lp_micro_code: {
-		label: "Micro-Code & Edge Cases",
-		description: "Monospace code editor paired with structured edge-case input/expected pairs.",
-		payloadSchema: objS({ title: STR, prompt: STR, language: STR, starterCode: STR, seedCases: CASE_ARR }),
-		answerSchema: objS({ language: STR, code: STR, cases: CASE_ARR, markdown: STR }, ["language", "code", "cases", "markdown"]),
-	},
-};
-
-export const ARTIFACT_QUESTION_DEFINITIONS = ARTIFACT_WIDGET_IDS.map(id => ({
-	id, label: WIDGET_SPECS[id].label, contractVersion: 1, showThinking: true,
-	questionSchema: WIDGET_SPECS[id].payloadSchema, answerSchema: WIDGET_SPECS[id].answerSchema,
-	teach: { toolName: `${id}_question`, description: `Pose a ${WIDGET_SPECS[id].label} generative artifact prompt. ${WIDGET_SPECS[id].description}` },
-}));
-export const ARTIFACT_PROBLEM_DEFINITIONS = ARTIFACT_WIDGET_IDS.map(id => ({
-	id, label: WIDGET_SPECS[id].label, contractVersion: 1,
-	tool: { toolName: `${id}_problem`, description: `Pose a ${WIDGET_SPECS[id].label} practice artifact. ${WIDGET_SPECS[id].description}` },
-	problemSchema: WIDGET_SPECS[id].payloadSchema, submissionSchema: WIDGET_SPECS[id].answerSchema,
-}));
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const str = (v: unknown, fb = ""): string => (typeof v === "string" ? v : fb);
@@ -288,10 +242,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, cls: s
 const S = {
 	frame: "display:flex;flex-direction:column;gap:12px;padding:12px;border-radius:16px;border:1px solid var(--lh-border-subtle);background:var(--card);color:var(--foreground);font-family:var(--font-ui);",
 	well: "display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:8px;border:1px solid var(--lh-border-subtle);background:var(--lh-surface-sunken);",
-	input: "width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--foreground);font-family:inherit;font-size:13px;",
-	mono: "width:100%;min-height:112px;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--lh-surface-sunken);color:var(--foreground);font-family:var(--font-mono);font-size:13px;line-height:1.5;",
-	btn: "padding:4px 8px;border-radius:4px;border:1px solid var(--border);background:var(--card);color:var(--foreground);font-size:12px;cursor:pointer;",
-	muted: "color:var(--muted-foreground);font-size:12px;margin:0;",
+	input: "width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--foreground);font-family:inherit;font-size:12.5px;",
+	mono: "width:100%;min-height:112px;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--lh-surface-sunken);color:var(--foreground);font-family:var(--font-mono);font-size:12.5px;line-height:1.5;",
+	btn: "padding:4px 8px;border-radius:4px;border:1px solid var(--border);background:var(--card);color:var(--foreground);font-size:11px;cursor:pointer;",
+	muted: "color:var(--muted-foreground);font-size:11px;margin:0;",
 } as const;
 const mkInput = (doc: Document, value: string, placeholder: string, aria: string, onInput: (v: string) => void, extra = "") => {
 	const i = el(doc, "input", "lp-widget-input", { type: "text", placeholder, "aria-label": aria, style: `${S.input}${extra}` });
@@ -320,19 +274,53 @@ const mkTable = (doc: Document, headers: string[], rows: string[][], mono = fals
 	return table;
 };
 
-function mountSaveControl(doc: Document, target: HTMLElement, getPayload: () => ArtifactSavePayload, options: RegisterArtifactWidgetsOptions | undefined, signal: AbortSignal, canSave?: () => boolean) {
+function mountSaveControl(
+	doc: Document,
+	target: HTMLElement,
+	getPayload: () => ArtifactSavePayload,
+	options: RegisterArtifactWidgetsOptions | undefined,
+	signal: AbortSignal,
+	canSave?: () => boolean,
+	savedKeys?: Set<string>,
+	saveKey?: string,
+) {
 	if (!options?.onSaveArtifact) return { refresh() {}, remove() {} };
+	const initialPayload = getPayload();
+	if (options.isLinkedSession && initialPayload.chatId && !options.isLinkedSession(initialPayload.chatId)) {
+		return { refresh() {}, remove() {} };
+	}
 	const wrap = el(doc, "div", "lp-widget-footer", { style: "display:flex;align-items:center;gap:8px;margin-top:8px;" });
-	const btn = el(doc, "button", "lp-widget-btn lp-widget-save", { type: "button", style: S.btn, "aria-label": "Save artifact to Workspace" }, "Save to Workspace");
-	const status = el(doc, "span", "lp-widget-status", { role: "status", style: S.muted });
+	const alreadySaved = Boolean(saveKey && savedKeys?.has(saveKey));
+	const btn = el(doc, "button", "lp-widget-btn lp-widget-save", { type: "button", style: S.btn, "aria-label": "Save artifact to Workspace" }, alreadySaved ? "Saved to Workspace" : "Save to Workspace");
+	const status = el(doc, "span", "lp-widget-status", { role: "status", style: S.muted }, alreadySaved ? "Saved to Workspace" : "");
 	let busy = false;
-	const refresh = () => { btn.disabled = busy || (canSave ? !canSave() : false); };
+	let saved = alreadySaved;
+	const refresh = () => {
+		const isDisabled = busy || saved || (canSave ? !canSave() : false);
+		btn.disabled = isDisabled;
+		btn.style.opacity = isDisabled ? "0.45" : "";
+		btn.style.cursor = isDisabled ? "not-allowed" : "pointer";
+	};
 	btn.addEventListener("click", async () => {
-		if (busy || signal.aborted) return;
+		if (busy || saved || signal.aborted) return;
 		busy = true; refresh(); status.textContent = "Saving…";
-		try { await options.onSaveArtifact!(getPayload()); if (!signal.aborted) status.textContent = "Saved to Workspace"; }
-		catch (err) { if (!signal.aborted) status.textContent = err instanceof Error ? err.message : "Could not save"; }
-		finally { busy = false; if (!signal.aborted) refresh(); }
+		try {
+			const res = await options.onSaveArtifact!(getPayload());
+			if (signal.aborted) return;
+			if (res === false) {
+				status.textContent = "Not linked to a Learning Path";
+				return;
+			}
+			saved = true;
+			if (saveKey && savedKeys) savedKeys.add(saveKey);
+			btn.textContent = "Saved to Workspace";
+			status.textContent = "Saved to Workspace";
+		} catch (err) {
+			if (!signal.aborted) status.textContent = err instanceof Error ? err.message : "Could not save";
+		} finally {
+			busy = false;
+			if (!signal.aborted) refresh();
+		}
 	}, { signal });
 	refresh(); wrap.append(btn, status); target.append(wrap);
 	return { refresh, remove() { wrap.remove(); } };
@@ -360,10 +348,10 @@ function createKeyHandler(root: HTMLElement, onSpecialEnter?: (el: HTMLElement) 
 	};
 }
 
-function mountEditorBase(typeId: ArtifactWidgetId, container: HTMLElement, context: WidgetMountContext & { readonly active: boolean; readonly initial: WidgetAnswerState; onChange(s: WidgetAnswerState): void }, options?: RegisterArtifactWidgetsOptions) {
+function mountEditorBase(typeId: ArtifactWidgetId, container: HTMLElement, context: WidgetMountContext & { readonly active: boolean; readonly initial: WidgetAnswerState; onChange(s: WidgetAnswerState): void }, options?: RegisterArtifactWidgetsOptions, savedIds?: Set<string>) {
 	const doc = container.ownerDocument, p = rec(context.input.payload), title = str(p.title).trim() || WIDGET_SPECS[typeId].label;
 	const root = el(doc, "div", `lp-widget lp-widget--${typeId}`, { role: "region", "aria-label": WIDGET_SPECS[typeId].label, style: S.frame });
-	root.append(gridRow(doc, "1fr auto", el(doc, "span", "lp-widget-title", { style: "font-weight:600;font-size:13px;" }, title), el(doc, "span", "lp-widget-badge", { style: S.muted }, WIDGET_SPECS[typeId].label)));
+	root.append(gridRow(doc, "1fr auto", el(doc, "span", "lp-widget-title", { style: "font-weight:600;font-size:12.5px;" }, title), el(doc, "span", "lp-widget-badge", { style: S.muted }, WIDGET_SPECS[typeId].label)));
 	if (str(p.prompt).trim()) root.append(el(doc, "p", "lp-widget-prompt", { style: S.muted }, str(p.prompt).trim()));
 	const body = el(doc, "div", "lp-widget-body", { style: "display:flex;flex-direction:column;gap:12px;" }), footerHost = el(doc, "div", "lp-widget-footer-host");
 	root.append(body, footerHost); container.append(root);
@@ -372,7 +360,9 @@ function mountEditorBase(typeId: ArtifactWidgetId, container: HTMLElement, conte
 	let onSpecialEnter: ((f: HTMLElement) => boolean) | undefined;
 	const blurred = new Set<HTMLElement>();
 	const clearBlur = () => { for (const h of blurred) { h.classList.remove("lp-widget-hints-blurred"); h.style.filter = ""; } blurred.clear(); };
-	const saveCtl = mountSaveControl(doc, footerHost, () => ({ artifactType: typeId, title, markdown: serializeArtifact(typeId, value, context.input.payload).markdown, chatId: context.chatId, itemId: context.questionId ?? context.problemId }), options, context.signal, () => active && isArtifactReady(typeId, value));
+	const itemId = context.questionId ?? context.problemId;
+	const saveKey = `${context.chatId}:${itemId ?? typeId}`;
+	const saveCtl = mountSaveControl(doc, footerHost, () => ({ artifactType: typeId, title, markdown: serializeArtifact(typeId, value, context.input.payload).markdown, chatId: context.chatId, itemId }), options, context.signal, () => active && isArtifactReady(typeId, value), savedIds, saveKey);
 	const publish = (next: ArtifactValue) => {
 		if (disposed || context.signal.aborted) return;
 		value = finalizeValue(typeId, next, context.input.payload); lastJson = JSON.stringify(value); saveCtl.refresh();
@@ -392,7 +382,16 @@ function mountEditorBase(typeId: ArtifactWidgetId, container: HTMLElement, conte
 			const refreshSvg = () => svgWrap.replaceChildren(renderRelationalMapSvg(doc, v.nodes, v.edges));
 			refreshSvg();
 			const nodesWell = mkWell(doc, "Concepts"), nodeInput = el(doc, "input", "lp-widget-input", { type: "text", placeholder: "Add concept node…", "aria-label": "New concept node", style: S.input });
-			const commitNode = () => { const lbl = nodeInput.value.trim(); if (!lbl || v.nodes.includes(lbl)) return false; v.nodes = [...v.nodes, lbl]; nodeInput.value = ""; publish(v); renderBody(); return true; };
+			const commitNode = () => {
+				const lbl = nodeInput.value.trim();
+				if (!lbl || v.nodes.includes(lbl)) return false;
+				v.nodes = [...v.nodes, lbl];
+				nodeInput.value = "";
+				publish(v);
+				renderBody();
+				body.querySelector<HTMLInputElement>('input[aria-label="New concept node"]')?.focus();
+				return true;
+			};
 			onSpecialEnter = f => f === nodeInput && commitNode();
 			const chips = el(doc, "div", "lp-widget-chips", { style: "display:flex;flex-wrap:wrap;gap:4px;" });
 			v.nodes.forEach((n, idx) => {
@@ -432,7 +431,16 @@ function mountEditorBase(typeId: ArtifactWidgetId, container: HTMLElement, conte
 					toggle.textContent = v.hintsHidden ? "Show prior hints" : "Hide prior hints";
 					if (hintBox) { hintBox.classList.toggle("lp-widget-hints-blurred", v.hintsHidden); hintBox.style.filter = v.hintsHidden ? "blur(6px)" : ""; hintBox.setAttribute("aria-hidden", String(v.hintsHidden)); }
 					clearBlur();
-					if (v.hintsHidden && container.parentElement) for (const ext of container.parentElement.querySelectorAll<HTMLElement>("[data-lp-hint]")) if (!root.contains(ext)) { ext.classList.add("lp-widget-hints-blurred"); ext.style.filter = "blur(6px)"; blurred.add(ext); }
+					if (v.hintsHidden) {
+						const scope: ParentNode = root.closest("main, [role='main']") ?? doc;
+						for (const ext of scope.querySelectorAll<HTMLElement>("[data-lp-hint]")) {
+							if (!root.contains(ext)) {
+								ext.classList.add("lp-widget-hints-blurred");
+								ext.style.filter = "blur(6px)";
+								blurred.add(ext);
+							}
+						}
+					}
 				};
 				toggle.addEventListener("click", () => { v.hintsHidden = !v.hintsHidden; applyBlur(); publish(v); });
 				const ta = el(doc, "textarea", "lp-widget-textarea", { rows: "6", placeholder: "Explain the concept from a blank page in your own words…", "aria-label": "Feynman explanation", style: `${S.input}min-height:128px;line-height:1.5;` });
@@ -493,7 +501,7 @@ function mountEditorBase(typeId: ArtifactWidgetId, container: HTMLElement, conte
 	};
 }
 
-function mountReadOnlyBase(typeId: ArtifactWidgetId, container: HTMLElement, context: WidgetMountContext & { readonly value: JsonValue; readonly headerContainer?: HTMLElement; readonly footerContainer?: HTMLElement }, options: RegisterArtifactWidgetsOptions | undefined, autoSavedIds: Set<string>): () => void {
+function mountReadOnlyBase(typeId: ArtifactWidgetId, container: HTMLElement, context: WidgetMountContext & { readonly value: JsonValue; readonly headerContainer?: HTMLElement; readonly footerContainer?: HTMLElement }, options: RegisterArtifactWidgetsOptions | undefined, autoSavedIds: Set<string>, savedIds: Set<string>): () => void {
 	if (context.signal.aborted) return () => {};
 	const doc = container.ownerDocument, value = normalizeValue(typeId, context.value, context.input.payload), ser = serializeArtifact(typeId, value, context.input.payload);
 	const root = el(doc, "div", `lp-widget lp-widget--readonly lp-widget--${typeId}`, { role: "region", "aria-label": `${ser.title} (submitted)`, style: S.frame });
@@ -519,11 +527,13 @@ function mountReadOnlyBase(typeId: ArtifactWidgetId, container: HTMLElement, con
 		const cases = v.cases.filter(c => c.input.trim() || c.expected.trim());
 		if (cases.length) root.append(mkTable(doc, ["Input", "Expected"], cases.map(c => [c.input, c.expected]), true));
 	}
-	const itemId = context.questionId ?? context.problemId, savePayload: ArtifactSavePayload = { artifactType: typeId, title: ser.title, markdown: ser.markdown, chatId: context.chatId, itemId };
-	const saveCtl = mountSaveControl(doc, context.footerContainer ?? root, () => savePayload, options, context.signal);
+	const itemId = context.questionId ?? context.problemId, saveKey = `${context.chatId}:${itemId ?? typeId}`, savePayload: ArtifactSavePayload = { artifactType: typeId, title: ser.title, markdown: ser.markdown, chatId: context.chatId, itemId };
+	const saveCtl = mountSaveControl(doc, context.footerContainer ?? root, () => savePayload, options, context.signal, undefined, savedIds, saveKey);
 	if (options?.onSaveArtifact && options.autoSaveOnSubmit && options.isLinkedSession?.(context.chatId)) {
-		const key = `${context.chatId}:${itemId ?? typeId}`;
-		if (!autoSavedIds.has(key)) { autoSavedIds.add(key); void Promise.resolve(options.onSaveArtifact(savePayload)).catch(() => {}); }
+		if (!autoSavedIds.has(saveKey) && !savedIds.has(saveKey)) {
+			autoSavedIds.add(saveKey);
+			void Promise.resolve(options.onSaveArtifact(savePayload)).then((res) => { if (res !== false) savedIds.add(saveKey); }).catch(() => {});
+		}
 	}
 	container.append(root);
 	let disposed = false;
@@ -533,21 +543,21 @@ function mountReadOnlyBase(typeId: ArtifactWidgetId, container: HTMLElement, con
 }
 
 export function registerArtifactWidgets(ctx: ArtifactWidgetRegistrationContext, options?: RegisterArtifactWidgetsOptions): () => void {
-	const cleanups: Array<() => void> = [], autoSavedIds = new Set<string>();
+	const cleanups: Array<() => void> = [], autoSavedIds = new Set<string>(), savedIds = new Set<string>();
 	if (ctx.registerQuestionType) for (const def of ARTIFACT_QUESTION_DEFINITIONS) cleanups.push(ctx.registerQuestionType(def));
 	if (ctx.registerProblemType) for (const def of ARTIFACT_PROBLEM_DEFINITIONS) cleanups.push(ctx.registerProblemType(def));
 	if (ctx.registerQuestionRenderer) {
 		for (const id of ARTIFACT_WIDGET_IDS) cleanups.push(ctx.registerQuestionRenderer({
 			id, supportedContractVersions: [1],
-			mountAnswerEditor: (container, props) => { const ed = mountEditorBase(id, container, { ...props, initial: props.answer }, options); return { update: next => ed.update(next.answer, next.active), focus: ed.focus, handleKeyDown: ed.handleKeyDown, dispose: ed.dispose }; },
-			mountAnswered: (container, props) => mountReadOnlyBase(id, container, { ...props, value: props.answer }, options, autoSavedIds),
+			mountAnswerEditor: (container: HTMLElement, props: any) => { const ed = mountEditorBase(id, container, { ...props, initial: props.answer }, options, savedIds); return { update: (next: any) => ed.update(next.answer, next.active), focus: ed.focus, handleKeyDown: ed.handleKeyDown, dispose: ed.dispose }; },
+			mountAnswered: (container: HTMLElement, props: any) => mountReadOnlyBase(id, container, { ...props, value: props.answer }, options, autoSavedIds, savedIds),
 		}));
 	}
 	if (ctx.registerProblemRenderer) {
 		for (const id of ARTIFACT_WIDGET_IDS) cleanups.push(ctx.registerProblemRenderer({
 			id, supportedContractVersions: [1],
-			mountSubmissionEditor: (container, props) => { const ed = mountEditorBase(id, container, { ...props, initial: props.submission }, options); return { update: next => ed.update(next.submission, next.active), focus: ed.focus, handleKeyDown: ed.handleKeyDown, dispose: ed.dispose }; },
-			mountSubmitted: (container, props) => mountReadOnlyBase(id, container, { ...props, value: props.submission }, options, autoSavedIds),
+			mountSubmissionEditor: (container: HTMLElement, props: any) => { const ed = mountEditorBase(id, container, { ...props, initial: props.submission }, options, savedIds); return { update: (next: any) => ed.update(next.submission, next.active), focus: ed.focus, handleKeyDown: ed.handleKeyDown, dispose: ed.dispose }; },
+			mountSubmitted: (container: HTMLElement, props: any) => mountReadOnlyBase(id, container, { ...props, value: props.submission }, options, autoSavedIds, savedIds),
 		}));
 	}
 	let disposed = false;

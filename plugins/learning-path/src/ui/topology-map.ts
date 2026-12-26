@@ -22,6 +22,7 @@ export function createTopologyMap(
 	let currentMode: StudioViewMode = "topology";
 	let selectedId: string | null = null;
 	let hoveredId: string | null = null;
+	let focusedId: string | null = null;
 	let resizeObserver: ResizeObserver | null = null;
 	let rafId: number | null = null;
 	let disposed = false;
@@ -58,8 +59,8 @@ export function createTopologyMap(
 	};
 
 	const applyNeighborhoodFocus = () => {
-		const focusId = hoveredId;
-		if (!focusId || !currentPath) {
+		const focusId = hoveredId ?? focusedId;
+		if (!focusId || !currentPath || currentMode !== "topology") {
 			for (const card of cardEls.values()) {
 				card.classList.remove("is-dimmed", "is-neighbor");
 			}
@@ -101,20 +102,21 @@ export function createTopologyMap(
 			const b = toCard.getBoundingClientRect();
 			if (a.width === 0 && b.width === 0) continue;
 
-			const ax = a.left - base.left + canvasEl.scrollLeft;
-			const ay = a.top - base.top + canvasEl.scrollTop;
-			const bx = b.left - base.left + canvasEl.scrollLeft;
-			const by = b.top - base.top + canvasEl.scrollTop;
+			const ax = a.left - base.left - canvasEl.clientLeft + canvasEl.scrollLeft;
+			const ay = a.top - base.top - canvasEl.clientTop + canvasEl.scrollTop;
+			const bx = b.left - base.left - canvasEl.clientLeft + canvasEl.scrollLeft;
+			const by = b.top - base.top - canvasEl.clientTop + canvasEl.scrollTop;
 
 			const sameColumn = Math.abs(ax - bx) < 40;
 			let d: string;
 			if (sameColumn) {
-				// Clean right-side arc between cards in the same module column
+				// Compact right-side arc between cards in the same module column (stays inside 24px gap)
 				const x1 = ax + a.width;
 				const y1 = ay + a.height * 0.5;
 				const x2 = bx + b.width;
 				const y2 = by + b.height * 0.5;
-				const bulge = Math.min(44, Math.max(20, Math.abs(y2 - y1) * 0.25));
+				const maxRight = Math.max(0, width - x1 - 4);
+				const bulge = Math.min(18, maxRight, Math.max(12, Math.abs(y2 - y1) * 0.16));
 				d = `M ${x1} ${y1} C ${x1 + bulge} ${y1}, ${x2 + bulge} ${y2}, ${x2} ${y2}`;
 			} else {
 				const leftToRight = ax < bx;
@@ -132,17 +134,19 @@ export function createTopologyMap(
 	};
 
 	const scheduleDraw = () => {
-		if (rafId !== null || typeof requestAnimationFrame !== "function") {
+		if (disposed || !svgEl || !canvasEl || currentMode !== "topology") return;
+		if (typeof requestAnimationFrame !== "function") {
 			drawEdges();
 			return;
 		}
+		if (rafId !== null) return;
 		rafId = requestAnimationFrame(() => {
 			rafId = null;
 			drawEdges();
 		});
 	};
 
-	const buildNodeCard = (node: PathNode, flatIds: readonly string[]): HTMLButtonElement => {
+	const buildNodeCard = (node: PathNode, colIdx: number, rowIdx: number, gridIds: string[][]): HTMLButtonElement => {
 		const isSelected = node.id === selectedId;
 		const unresolved = node.errors.filter((e) => !e.resolved).length;
 		const pendingPivots = node.pivotSuggestions.filter((p) => p.status === "pending").length;
@@ -183,19 +187,28 @@ export function createTopologyMap(
 		});
 		card.addEventListener("mouseenter", () => { hoveredId = node.id; applyNeighborhoodFocus(); });
 		card.addEventListener("mouseleave", () => { if (hoveredId === node.id) { hoveredId = null; applyNeighborhoodFocus(); } });
-		card.addEventListener("focus", () => { hoveredId = node.id; applyNeighborhoodFocus(); });
-		card.addEventListener("blur", () => { if (hoveredId === node.id) { hoveredId = null; applyNeighborhoodFocus(); } });
+		card.addEventListener("focus", () => { focusedId = node.id; applyNeighborhoodFocus(); });
+		card.addEventListener("blur", () => { if (focusedId === node.id) { focusedId = null; applyNeighborhoodFocus(); } });
 		card.addEventListener("keydown", (e) => {
-			const idx = flatIds.indexOf(node.id);
-			if (idx === -1) return;
-			if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+			const col = gridIds[colIdx] ?? [];
+			if (e.key === "ArrowDown") {
 				e.preventDefault();
-				const nextId = flatIds[(idx + 1) % flatIds.length]!;
-				cardEls.get(nextId)?.focus();
-			} else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+				const nextId = col[(rowIdx + 1) % col.length];
+				if (nextId) cardEls.get(nextId)?.focus();
+			} else if (e.key === "ArrowUp") {
 				e.preventDefault();
-				const prevId = flatIds[(idx - 1 + flatIds.length) % flatIds.length]!;
-				cardEls.get(prevId)?.focus();
+				const prevId = col[(rowIdx - 1 + col.length) % col.length];
+				if (prevId) cardEls.get(prevId)?.focus();
+			} else if (e.key === "ArrowRight") {
+				e.preventDefault();
+				const nextCol = gridIds[(colIdx + 1) % gridIds.length];
+				const nextId = nextCol?.[Math.min(rowIdx, nextCol.length - 1)];
+				if (nextId) cardEls.get(nextId)?.focus();
+			} else if (e.key === "ArrowLeft") {
+				e.preventDefault();
+				const prevCol = gridIds[(colIdx - 1 + gridIds.length) % gridIds.length];
+				const prevId = prevCol?.[Math.min(rowIdx, prevCol.length - 1)];
+				if (prevId) cardEls.get(prevId)?.focus();
 			}
 		});
 		return card;
@@ -217,13 +230,14 @@ export function createTopologyMap(
 		currentMode = mode;
 		selectedId = selId;
 		hoveredId = null;
+		focusedId = null;
 		cardEls = new Map();
 		edgePaths = [];
 		svgEl = null;
 		canvasEl = null;
 		container.replaceChildren();
 
-		const flatIds = p.modules.flatMap((m) => m.nodes.map((n) => n.id));
+		const gridIds = p.modules.map((m) => m.nodes.map((n) => n.id));
 		const surface = el(doc, "div", mode === "topology" ? "lp-topology-canvas" : "lp-lanes-board");
 		surface.setAttribute("aria-label", mode === "topology" ? "Path topology map" : "Path module lanes");
 		canvasEl = surface;
@@ -261,11 +275,11 @@ export function createTopologyMap(
 			}
 
 			const list = el(doc, "div", mode === "topology" ? "lp-module-nodes" : "lp-lane-grid");
-			for (const node of mod.nodes) {
-				const card = buildNodeCard(node, flatIds);
+			mod.nodes.forEach((node, rowIdx) => {
+				const card = buildNodeCard(node, modIdx, rowIdx, gridIds);
 				cardEls.set(node.id, card);
 				list.append(card);
-			}
+			});
 			section.append(list);
 			columns.append(section);
 		});
@@ -278,7 +292,11 @@ export function createTopologyMap(
 			if (typeof ResizeObserver === "function") {
 				resizeObserver = new ResizeObserver(() => scheduleDraw());
 				resizeObserver.observe(surface);
+				resizeObserver.observe(columns);
+				for (const colEl of columns.children) resizeObserver.observe(colEl);
 			}
+			const fonts = (doc as Document & { fonts?: { ready?: Promise<unknown> } }).fonts;
+			if (fonts?.ready) void fonts.ready.then(() => { if (!disposed) scheduleDraw(); });
 		}
 	};
 

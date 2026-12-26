@@ -281,8 +281,16 @@ export function createPluginHost(deps: PluginHostDependencies) {
 				const services = deps.createServices({ manifest, directory: pkg.directory, dataDirectory, signal: activation.controller.signal, cleanup });
 				cleanup(() => services.agents.dispose());
 				cleanup(() => services.workers.dispose());
+				const baseLearning: PluginLearningData = manifest.apiVersion === 2 ? services.learning : (() => {
+					const descriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(services.learning);
+					delete descriptors.listReadings;
+					delete descriptors.getReading;
+					delete descriptors.listMistakes;
+					return Object.create(Object.getPrototypeOf(services.learning), descriptors) as PluginLearningData;
+				})();
 				const ctx: PluginBackendContext = {
 					manifest, directory: pkg.directory, dataDirectory, signal: activation.controller.signal, cleanup, ...services,
+					learning: baseLearning,
 					createBackgroundTool(context, definition) { requireLive(); return services.createBackgroundTool(context, definition); },
 					registerInstructions(contribution: PluginInstructions) {
 						requireLive();

@@ -1,4 +1,4 @@
-/** Two-level Paths Library <-> Path Studio shell with SSE stream sync and <1100px ctx.ui.openSurface collapse. */
+/** Two-level Paths Library <-> Path Studio shell with non-destructive incremental updates & SSE sync. */
 import type { PluginFrontendContextV2, PluginWidgetHandle } from "learnharness-plugin-api";
 import {
 	defaultPluginConfig,
@@ -11,16 +11,16 @@ import {
 import { STREAM_RPC_NAME } from "../core/rpc-contract.ts";
 import {
 	EVENT_ARCHITECT_CHANGED, EVENT_BRIDGE_CHANGED, EVENT_PATHS_CHANGED,
-	EVENT_SETTINGS_CHANGED, EVENT_WORKSPACE_CHANGED,
+	EVENT_SETTINGS_CHANGED, EVENT_WORKSPACE_CHANGED, type ArchitectProgress,
 } from "../core/topics.ts";
 import {
-	ICONS, btn, consumeHubTarget, describeError, downloadText, el, nodeStateCounts, pill, rpcCall, segmentedControl,
+	ICONS, btn, consumeHubTarget, describeError, downloadText, el, nodeStateCounts, peekHubTarget, pill, rpcCall, segmentedControl,
 } from "./dom.ts";
-import { createLibraryView } from "./library-view.ts";
-import { createTopologyMap, type StudioViewMode } from "./topology-map.ts";
-import { createNodeInspector } from "./node-inspector.ts";
-import { createWorkspacePane } from "./workspace-pane.ts";
-import { createArchitectPane } from "./architect-pane.ts";
+import { createLibraryView, type LibraryViewHandle } from "./library-view.ts";
+import { createTopologyMap, type StudioViewMode, type TopologyMapHandle } from "./topology-map.ts";
+import { createNodeInspector, type NodeInspectorHandle } from "./node-inspector.ts";
+import { createWorkspacePane, type WorkspacePaneHandle } from "./workspace-pane.ts";
+import { createArchitectPane, type ArchitectPaneHandle } from "./architect-pane.ts";
 
 type RightTab = "node" | "workspace" | "architect";
 const NARROW_BREAKPOINT = 1100;
@@ -51,10 +51,30 @@ export function mountPathHub(
 	let selectedNodeId: string | null = null;
 	let config: PluginConfig = defaultPluginConfig();
 	let disposed = false;
+	let refreshSeq = 0;
+	let streamActive = false;
+
+	// Mounted shell references for incremental (non-destructive) updates (CRIT-06)
+	let mountedKey = "";
+	let libraryHandle: LibraryViewHandle | null = null;
+	let mapHandle: TopologyMapHandle | null = null;
+	let inspectorHandle: NodeInspectorHandle | null = null;
+	let workspaceHandle: WorkspacePaneHandle | null = null;
+	let architectRef: ArchitectPaneHandle | null = null;
 	let surfaceHandle: PluginWidgetHandle<unknown> | null = null;
-	let childDisposers: Array<() => void> = [];
-	let architectRef: ReturnType<typeof createArchitectPane> | null = null;
+	let studioTitleEl: HTMLElement | null = null;
+	let studioCountEl: HTMLElement | null = null;
+	let studioInspectorBtn: HTMLButtonElement | null = null;
+	let studioGridEl: HTMLElement | null = null;
+	let dockEl: HTMLElement | null = null;
+	let tabHeaderEl: HTMLElement | null = null;
+	let nodeTabHost: HTMLElement | null = null;
+	let workspaceTabHost: HTMLElement | null = null;
+	let architectTabHost: HTMLElement | null = null;
 	let activeArchChatId: string | null = null;
+	let architectLoadedKey: string | null = null;
+	let mountedInNarrow: boolean | null = null;
+	let childDisposers: Array<() => void> = [];
 
 	const showError = (msg: string | null) => {
 		if (disposed || signal.aborted) return;
@@ -70,25 +90,345 @@ export function mountPathHub(
 	};
 
 	const clearStage = () => {
+		activeArchChatId = architectRef?.activeChatId() ?? activeArchChatId;
 		surfaceHandle?.dispose();
 		surfaceHandle = null;
+		libraryHandle?.dispose();
+		libraryHandle = null;
+		mapHandle?.dispose();
+		mapHandle = null;
+		inspectorHandle?.dispose();
+		inspectorHandle = null;
+		workspaceHandle?.dispose();
+		workspaceHandle = null;
+		architectRef?.dispose();
 		architectRef = null;
 		for (const d of childDisposers.reverse()) { try { d(); } catch { /* ignore */ } }
 		childDisposers = [];
+		studioTitleEl = null;
+		studioCountEl = null;
+		studioInspectorBtn = null;
+		studioGridEl = null;
+		dockEl = null;
+		tabHeaderEl = null;
+		nodeTabHost = null;
+		workspaceTabHost = null;
+		architectTabHost = null;
+		architectLoadedKey = null;
+		mountedKey = "";
+		mountedInNarrow = null;
 		stage.replaceChildren();
 	};
 
-	const refreshAll = async (opts: { preserveScreen?: boolean; selectCreatedPathId?: string; configOnly?: boolean } = {}) => {
-		const { preserveScreen = true, selectCreatedPathId, configOnly = false } = opts;
+	const updateTabHeader = () => {
+		if (!tabHeaderEl || !activePath) return;
+		tabHeaderEl.replaceChildren();
+		const wsCount = activeWorkspace?.items.length ?? 0;
+		const tabCtrl = segmentedControl<RightTab>(
+			doc,
+			"Inspector panel tab",
+			[
+				{ value: "node", label: "Node" },
+				{ value: "workspace", label: `Workspace (${wsCount})` },
+				{ value: "architect", label: "Architect" },
+			],
+			rightTab,
+			(next) => {
+				rightTab = next;
+				syncStudioView();
+			},
+		);
+		tabHeaderEl.append(tabCtrl);
+		if (!mountedInNarrow) {
+			tabHeaderEl.append(
+				btn(doc, "", () => {
+					rightOpen = false;
+					syncStudioView();
+				}, { variant: "ghost", size: "xs", icon: ICONS.close, title: "Close inspector" }),
+			);
+		}
+	};
+
+	const syncRightTabPanels = () => {
+		if (!nodeTabHost || !workspaceTabHost || !architectTabHost) return;
+		const showNode = Boolean(activePath) && rightTab === "node";
+		const showWs = Boolean(activePath) && rightTab === "workspace";
+		const showArch = !activePath || rightTab === "architect";
+		nodeTabHost.hidden = !showNode;
+		workspaceTabHost.hidden = !showWs;
+		architectTabHost.hidden = !showArch;
+		updateTabHeader();
+
+		if (showNode && activePath && inspectorHandle) {
+			inspectorHandle.render(activePath, findActiveNode(), activeWorkspace, config);
+		}
+		if (showWs && activePath && workspaceHandle) {
+			workspaceHandle.render(activePath, findActiveNode(), activeWorkspace);
+		}
+		if (showArch && architectRef) {
+			const loadKey = `${activePath?.id ?? "__new__"}:${activeArchChatId ?? ""}`;
+			if (architectLoadedKey !== loadKey) {
+				architectLoadedKey = loadKey;
+				void architectRef.loadForPath(activePath, activeArchChatId);
+			}
+		}
+	};
+
+	const mountDockContents = (paneBody: HTMLElement, subSig: AbortSignal) => {
+		if (activePath) {
+			tabHeaderEl = el(doc, "div", "lp-dock-header");
+			paneBody.append(tabHeaderEl);
+		} else {
+			tabHeaderEl = null;
+		}
+		const contentWrap = el(doc, "div", "lp-dock-content");
+		nodeTabHost = el(doc, "div", "lp-tab-panel");
+		workspaceTabHost = el(doc, "div", "lp-tab-panel");
+		architectTabHost = el(doc, "div", "lp-tab-panel");
+		contentWrap.append(nodeTabHost, workspaceTabHost, architectTabHost);
+		paneBody.append(contentWrap);
+
+		if (activePath) {
+			inspectorHandle = createNodeInspector(ctx, nodeTabHost, subSig, {
+				onSelectNode: (id) => {
+					selectedNodeId = id;
+					mapHandle?.setSelected(id);
+					if (rightTab === "node" && activePath) inspectorHandle?.render(activePath, findActiveNode(), activeWorkspace, config);
+					if (rightTab === "workspace" && activePath) workspaceHandle?.render(activePath, findActiveNode(), activeWorkspace);
+				},
+				onDiscussPivot: (piv: PivotSuggestion, node: PathNode) => {
+					rightTab = "architect";
+					rightOpen = true;
+					syncStudioView();
+					architectRef?.prefillPrompt(`Let's discuss the pending ${piv.proposalType} pivot "${piv.title}" suggested for node "${node.title}": ${piv.rationale}`);
+				},
+				onDataChanged: () => { void refreshAll(); },
+				onError: showError,
+			});
+			workspaceHandle = createWorkspacePane(ctx, workspaceTabHost, subSig, {
+				onWorkspaceChanged: () => { void refreshAll(); },
+				onError: showError,
+			});
+		} else {
+			inspectorHandle = null;
+			workspaceHandle = null;
+		}
+		architectRef = createArchitectPane(ctx, architectTabHost, subSig, {
+			onPathChanged: () => { void refreshAll(); },
+			onError: showError,
+		});
+		syncRightTabPanels();
+	};
+
+	const syncStudioHeader = () => {
+		if (studioTitleEl) studioTitleEl.textContent = activePath?.title ?? "New Learning Path";
+		if (studioCountEl && activePath) {
+			const allNodes = activePath.modules.flatMap((m) => m.nodes);
+			const counts = nodeStateCounts(allNodes);
+			studioCountEl.textContent = `${counts.consolidated}/${allNodes.length} consolidated`;
+		}
+		if (studioInspectorBtn) {
+			studioInspectorBtn.textContent = rightOpen ? "Hide Inspector" : "Inspector";
+			studioInspectorBtn.className = `lp-btn lp-btn-xs lp-btn-${rightOpen ? "outline" : "primary"}`;
+		}
+	};
+
+	const mountDockOrSurface = (narrow: boolean) => {
+		if (!studioGridEl || !activePath) return;
+		studioGridEl.classList.toggle("has-dock", rightOpen && !narrow);
+		if (!rightOpen) {
+			surfaceHandle?.dispose();
+			surfaceHandle = null;
+			dockEl?.remove();
+			dockEl = null;
+			inspectorHandle?.dispose(); inspectorHandle = null;
+			workspaceHandle?.dispose(); workspaceHandle = null;
+			architectRef?.dispose(); architectRef = null;
+			tabHeaderEl = null; nodeTabHost = null; workspaceTabHost = null; architectTabHost = null;
+			architectLoadedKey = null;
+			mountedInNarrow = narrow;
+			return;
+		}
+		if (narrow) {
+			dockEl?.remove();
+			dockEl = null;
+			mountedInNarrow = true;
+			surfaceHandle = ctx.ui.openSurface({
+				title: activePath.title,
+				background: "dimmed",
+				onClose: () => {
+					rightOpen = false;
+					syncStudioView();
+				},
+				content: (surfaceContainer, surfSig) => {
+					const pane = el(surfaceContainer.ownerDocument, "div", "lp-surface-dock");
+					surfaceContainer.append(pane);
+					mountDockContents(pane, surfSig);
+				},
+			}, { signal });
+		} else {
+			surfaceHandle?.dispose();
+			surfaceHandle = null;
+			mountedInNarrow = false;
+			dockEl = el(doc, "aside", "lp-studio-dock lh-enter-rise");
+			dockEl.setAttribute("aria-label", "Path inspector, workspace, and architect");
+			mountDockContents(dockEl, signal);
+			studioGridEl.append(dockEl);
+		}
+	};
+
+	const desiredMountKey = (): string => {
+		if (screen === "library") return "library";
+		return `studio:${activePath?.id ?? "__new__"}`;
+	};
+
+	const syncStudioView = (opts: { updateMap?: boolean; updateInspector?: boolean; updateWorkspace?: boolean } = {}) => {
 		if (disposed || signal.aborted) return;
+		const key = desiredMountKey();
+		const narrow = isNarrow();
+
+		if (key !== mountedKey) {
+			clearStage();
+			mountedKey = key;
+
+			if (screen === "library") {
+				libraryHandle = createLibraryView(ctx, stage, signal, {
+					onOpenPath: (id) => openPath(id),
+					onNewPath: () => openNewPathArchitect(),
+					onPathsChanged: () => { void refreshAll(); },
+					onError: showError,
+				});
+				libraryHandle.render(paths);
+				return;
+			}
+
+			// Level 2 — Path Studio shell
+			const studio = el(doc, "div", "lp-studio");
+			const header = el(doc, "header", "lp-studio-header");
+			const left = el(doc, "div", "lp-studio-header-left");
+			studioTitleEl = el(doc, "h1", "lp-studio-title", activePath?.title ?? "New Learning Path");
+			left.append(
+				btn(doc, "Library", () => {
+					screen = "library";
+					activePath = null;
+					activePathId = null;
+					syncStudioView();
+				}, { variant: "ghost", size: "sm", icon: ICONS.back }),
+				studioTitleEl,
+			);
+
+			const right = el(doc, "div", "lp-studio-header-right");
+			if (activePath) {
+				const allNodes = activePath.modules.flatMap((m) => m.nodes);
+				const counts = nodeStateCounts(allNodes);
+				studioCountEl = pill(doc, `${counts.consolidated}/${allNodes.length} consolidated`, "lp-pill-neutral");
+				studioInspectorBtn = btn(doc, rightOpen ? "Hide Inspector" : "Inspector", () => {
+					rightOpen = !rightOpen;
+					mountDockOrSurface(isNarrow());
+					syncStudioHeader();
+				}, { variant: rightOpen ? "outline" : "primary", size: "xs" });
+				right.append(
+					studioCountEl,
+					segmentedControl<StudioViewMode>(
+						doc,
+						"Path layout view",
+						[{ value: "topology", label: "Topology" }, { value: "lanes", label: "Lanes" }],
+						viewMode,
+						(next) => {
+							viewMode = next;
+							if (activePath && mapHandle) mapHandle.render(activePath, viewMode, selectedNodeId);
+						},
+					),
+					btn(doc, "Export JSON", async () => {
+						if (!activePath) return;
+						try {
+							const exp = await rpcCall(ctx, "paths.export", { pathId: activePath.id, format: "json" });
+							downloadText(doc, exp.filename, exp.content, exp.mimeType);
+						} catch (e) { showError(describeError(e)); }
+					}, { variant: "ghost", size: "xs" }),
+					btn(doc, "Export MD", async () => {
+						if (!activePath) return;
+						try {
+							const exp = await rpcCall(ctx, "paths.export", { pathId: activePath.id, format: "markdown" });
+							downloadText(doc, exp.filename, exp.content, exp.mimeType);
+						} catch (e) { showError(describeError(e)); }
+					}, { variant: "ghost", size: "xs" }),
+					studioInspectorBtn,
+				);
+			}
+			header.append(left, right);
+			studio.append(header);
+
+			studioGridEl = el(doc, "div", `lp-studio-grid${rightOpen && !narrow && activePath ? " has-dock" : ""}`);
+			if (activePath) {
+				const mapHost = el(doc, "div", "lp-studio-main");
+				mapHandle = createTopologyMap(mapHost, signal, (nodeId) => {
+					selectedNodeId = nodeId;
+					rightTab = "node";
+					if (!rightOpen) {
+						rightOpen = true;
+						mountDockOrSurface(isNarrow());
+						syncStudioHeader();
+					} else {
+						syncRightTabPanels();
+					}
+					mapHandle?.setSelected(nodeId);
+				});
+				mapHandle.render(activePath, viewMode, selectedNodeId);
+				studioGridEl.append(mapHost);
+				mountDockOrSurface(narrow);
+			} else {
+				const soloArch = el(doc, "div", "lp-studio-solo-architect");
+				mountedInNarrow = false;
+				mountDockContents(soloArch, signal);
+				studioGridEl.append(soloArch);
+			}
+
+			studio.append(studioGridEl);
+			stage.append(studio);
+			return;
+		}
+
+		// Same screen/path already mounted — update in place without tearing down DOM or losing drafts/focus!
+		if (screen === "library") {
+			libraryHandle?.render(paths);
+			return;
+		}
+
+		syncStudioHeader();
+		if (activePath) {
+			if (mountedInNarrow !== narrow) {
+				activeArchChatId = architectRef?.activeChatId() ?? activeArchChatId;
+				mountDockOrSurface(narrow);
+			} else if (rightOpen && !dockEl && !surfaceHandle) {
+				mountDockOrSurface(narrow);
+			} else if (!rightOpen && (dockEl || surfaceHandle)) {
+				mountDockOrSurface(narrow);
+			}
+			if (opts.updateMap !== false && mapHandle) {
+				mapHandle.render(activePath, viewMode, selectedNodeId);
+			}
+			if (rightOpen) {
+				if (opts.updateInspector !== false || opts.updateWorkspace !== false) {
+					syncRightTabPanels();
+				}
+			}
+		} else if (rightTab === "architect" && architectRef) {
+			syncRightTabPanels();
+		}
+	};
+
+	const refreshAll = async (opts: { preserveScreen?: boolean; selectCreatedPathId?: string; configOnly?: boolean; invalidateWsItemId?: string } = {}) => {
+		const { preserveScreen = true, selectCreatedPathId, configOnly = false, invalidateWsItemId } = opts;
+		if (disposed || signal.aborted) return;
+		const seq = ++refreshSeq;
 		try {
 			if (configOnly) {
 				const cfgRes = await rpcCall(ctx, "settings.get", {});
-				if (disposed || signal.aborted) return;
+				if (disposed || signal.aborted || seq !== refreshSeq) return;
 				config = cfgRes.config;
-				// Never unmount an active Architect pane just because settings changed!
 				if (screen === "studio" && rightTab === "architect") return;
-				renderCurrent();
+				syncStudioView({ updateMap: false, updateWorkspace: false });
 				return;
 			}
 
@@ -96,49 +436,65 @@ export function mountPathHub(
 				rpcCall(ctx, "paths.list", {}),
 				rpcCall(ctx, "settings.get", {}),
 			]);
-			if (disposed || signal.aborted) return;
+			if (disposed || signal.aborted || seq !== refreshSeq) return;
 			paths = listRes.paths;
 			config = cfgRes.config;
 
-			const target = consumeHubTarget();
-			if (target) {
-				activePathId = target.pathId;
-				selectedNodeId = target.nodeId ?? null;
-				screen = "studio";
-				rightTab = "node";
-				rightOpen = true;
+			const pendingTarget = peekHubTarget();
+			let nextScreen = screen;
+			let nextPathId = activePathId;
+			let nextNodeId = selectedNodeId;
+			let nextRightTab = rightTab;
+			let nextRightOpen = rightOpen;
+			let consumingTarget = false;
+
+			if (pendingTarget) {
+				nextPathId = pendingTarget.pathId;
+				nextNodeId = pendingTarget.nodeId ?? null;
+				nextScreen = "studio";
+				nextRightTab = "node";
+				nextRightOpen = true;
+				consumingTarget = true;
 			} else if (selectCreatedPathId && screen === "studio" && !activePathId) {
-				// Architect just created a brand-new path from the solo-Architect view:
-				// seamlessly open Path Studio showing the new topology map beside the live Architect conversation!
-				activePathId = selectCreatedPathId;
-				selectedNodeId = null;
-				rightTab = "architect";
-				rightOpen = true;
+				nextPathId = selectCreatedPathId;
+				nextNodeId = null;
+				nextRightTab = "architect";
+				nextRightOpen = true;
 			}
 
-			if (screen === "studio" && activePathId) {
-				const found = paths.find((p) => p.id === activePathId);
+			if (nextScreen === "studio" && nextPathId) {
+				const found = paths.find((p) => p.id === nextPathId);
 				if (found) {
 					const detail = await rpcCall(ctx, "paths.get", { pathId: found.id });
-					if (disposed || signal.aborted) return;
+					if (disposed || signal.aborted || seq !== refreshSeq) return;
+					if (consumingTarget) consumeHubTarget();
+					screen = nextScreen;
+					activePathId = nextPathId;
+					rightTab = nextRightTab;
+					rightOpen = nextRightOpen;
 					activePath = detail.path;
 					activeWorkspace = detail.workspace;
 					const allNodes = activePath.modules.flatMap((m) => m.nodes);
-					if (!selectedNodeId || !allNodes.some((n) => n.id === selectedNodeId)) {
-						selectedNodeId = allNodes[0]?.id ?? null;
+					selectedNodeId = nextNodeId && allNodes.some((n) => n.id === nextNodeId)
+						? nextNodeId
+						: (allNodes[0]?.id ?? null);
+				} else {
+					if (consumingTarget) consumeHubTarget();
+					if (preserveScreen) {
+						screen = "library";
+						activePathId = null;
+						activePath = null;
+						activeWorkspace = null;
 					}
-				} else if (preserveScreen) {
-					screen = "library";
-					activePathId = null;
-					activePath = null;
-					activeWorkspace = null;
 				}
 			}
-			// Preserve live Architect conversation ID across Studio re-renders
+			if (invalidateWsItemId !== undefined) {
+				workspaceHandle?.invalidatePreview(invalidateWsItemId || undefined);
+			}
 			activeArchChatId = architectRef?.activeChatId() ?? activeArchChatId;
-			renderCurrent();
+			syncStudioView();
 		} catch (e) {
-			showError(describeError(e));
+			if (seq === refreshSeq) showError(describeError(e));
 		}
 	};
 
@@ -161,185 +517,14 @@ export function mountPathHub(
 		activeArchChatId = null;
 		rightTab = "architect";
 		rightOpen = true;
-		renderCurrent();
-	};
-
-	const mountRightContent = (paneBody: HTMLElement, subSig: AbortSignal, inSurface = false) => {
-		const tabContent = el(doc, "div", "lp-dock-content");
-		// Only show the [Node | Workspace | Architect] tab bar when viewing an existing path.
-		// During solo "New Path" creation (activePath === null), there is no node or workspace yet.
-		if (activePath) {
-			const tabBar = el(doc, "div", "lp-dock-header");
-			const wsCount = activeWorkspace?.items.length ?? 0;
-			const tabCtrl = segmentedControl<RightTab>(
-				doc,
-				"Inspector panel tab",
-				[
-					{ value: "node", label: "Node" },
-					{ value: "workspace", label: `Workspace (${wsCount})` },
-					{ value: "architect", label: "Architect" },
-				],
-				rightTab,
-				(next) => {
-					rightTab = next;
-					renderCurrent();
-				},
-			);
-			tabBar.append(tabCtrl);
-			if (!inSurface) {
-				tabBar.append(
-					btn(doc, "", () => {
-						rightOpen = false;
-						renderCurrent();
-					}, { variant: "ghost", size: "xs", icon: ICONS.close, title: "Close inspector" }),
-				);
-			}
-			paneBody.append(tabBar);
-		}
-		paneBody.append(tabContent);
-
-		if (rightTab === "node" && activePath) {
-			const insp = createNodeInspector(ctx, tabContent, subSig, {
-				onSelectNode: (id) => { selectedNodeId = id; renderCurrent(); },
-				onDiscussPivot: (piv: PivotSuggestion, node: PathNode) => {
-					rightTab = "architect";
-					rightOpen = true;
-					renderCurrent();
-					architectRef?.prefillPrompt(`Let's discuss the pending ${piv.proposalType} pivot "${piv.title}" suggested for node "${node.title}": ${piv.rationale}`);
-				},
-				onDataChanged: () => { void refreshAll(); },
-				onError: showError,
-			});
-			insp.render(activePath, findActiveNode(), activeWorkspace, config);
-			childDisposers.push(() => insp.dispose());
-		} else if (rightTab === "workspace" && activePath) {
-			const ws = createWorkspacePane(ctx, tabContent, subSig, {
-				onWorkspaceChanged: () => { void refreshAll(); },
-				onError: showError,
-			});
-			ws.render(activePath, findActiveNode(), activeWorkspace);
-			childDisposers.push(() => ws.dispose());
-		} else {
-			const arch = createArchitectPane(ctx, tabContent, subSig, {
-				onPathChanged: () => { void refreshAll(); },
-				onError: showError,
-			});
-			architectRef = arch;
-			void arch.loadForPath(activePath, activeArchChatId);
-			childDisposers.push(() => arch.dispose());
-		}
-	};
-
-	const renderCurrent = () => {
-		if (disposed || signal.aborted) return;
-		clearStage();
-
-		if (screen === "library") {
-			const lib = createLibraryView(ctx, stage, signal, {
-				onOpenPath: (id) => openPath(id),
-				onNewPath: () => openNewPathArchitect(),
-				onPathsChanged: () => { void refreshAll(); },
-				onError: showError,
-			});
-			lib.render(paths);
-			childDisposers.push(() => lib.dispose());
-			return;
-		}
-
-		// Level 2 — Path Studio
-		const studio = el(doc, "div", "lp-studio");
-
-		// Slim sticky studio header
-		const header = el(doc, "header", "lp-studio-header");
-		const left = el(doc, "div", "lp-studio-header-left");
-		left.append(
-			btn(doc, "Library", () => {
-				screen = "library";
-				activePath = null;
-				activePathId = null;
-				renderCurrent();
-			}, { variant: "ghost", size: "sm", icon: ICONS.back }),
-			el(doc, "h1", "lp-studio-title", activePath?.title ?? "New Learning Path"),
-		);
-
-		const right = el(doc, "div", "lp-studio-header-right");
-		if (activePath) {
-			const allNodes = activePath.modules.flatMap((m) => m.nodes);
-			const counts = nodeStateCounts(allNodes);
-			right.append(
-				pill(doc, `${counts.consolidated}/${allNodes.length} consolidated`, "lp-pill-neutral"),
-				segmentedControl<StudioViewMode>(
-					doc,
-					"Path layout view",
-					[{ value: "topology", label: "Topology" }, { value: "lanes", label: "Lanes" }],
-					viewMode,
-					(next) => { viewMode = next; renderCurrent(); },
-				),
-				btn(doc, "Export JSON", async () => {
-					try {
-						const exp = await rpcCall(ctx, "paths.export", { pathId: activePath!.id, format: "json" });
-						downloadText(doc, exp.filename, exp.content, exp.mimeType);
-					} catch (e) { showError(describeError(e)); }
-				}, { variant: "ghost", size: "xs" }),
-				btn(doc, rightOpen ? "Hide Inspector" : "Inspector", () => {
-					rightOpen = !rightOpen;
-					renderCurrent();
-				}, { variant: rightOpen ? "outline" : "primary", size: "xs" }),
-			);
-		}
-		header.append(left, right);
-		studio.append(header);
-
-		const narrow = isNarrow();
-		const workspaceGrid = el(doc, "div", `lp-studio-grid${rightOpen && !narrow && activePath ? " has-dock" : ""}`);
-
-		if (activePath) {
-			const mapHost = el(doc, "div", "lp-studio-main");
-			const map = createTopologyMap(mapHost, signal, (nodeId) => {
-				selectedNodeId = nodeId;
-				rightTab = "node";
-				rightOpen = true;
-				renderCurrent();
-			});
-			map.render(activePath, viewMode, selectedNodeId);
-			childDisposers.push(() => map.dispose());
-			workspaceGrid.append(mapHost);
-
-			if (rightOpen) {
-				if (narrow) {
-					surfaceHandle = ctx.ui.openSurface({
-						title: activePath.title,
-						background: "dimmed",
-						onClose: () => { rightOpen = false; renderCurrent(); },
-						content: (surfaceContainer, surfSig) => {
-							const pane = el(surfaceContainer.ownerDocument, "div", "lp-surface-dock");
-							surfaceContainer.append(pane);
-							mountRightContent(pane, surfSig, true);
-						},
-					}, { signal });
-				} else {
-					const dock = el(doc, "aside", "lp-studio-dock lh-enter-rise");
-					dock.setAttribute("aria-label", "Path inspector, workspace, and architect");
-					mountRightContent(dock, signal);
-					workspaceGrid.append(dock);
-				}
-			}
-		} else {
-			// Full-width Architect Studio when creating a brand new path
-			const soloArch = el(doc, "div", "lp-studio-solo-architect");
-			mountRightContent(soloArch, signal);
-			workspaceGrid.append(soloArch);
-		}
-
-		studio.append(workspaceGrid);
-		stage.append(studio);
+		syncStudioView();
 	};
 
 	const handleDataEvent = (kind: string, data: unknown) => {
 		if (disposed || signal.aborted) return;
 		if (kind === "architect") {
-			const d = data as { id?: string } | undefined;
-			if (d?.id) architectRef?.onProgress(d.id);
+			const d = data as ArchitectProgress | undefined;
+			if (d?.id) architectRef?.onProgress(d);
 			return;
 		}
 		if (kind === "settings") {
@@ -351,19 +536,26 @@ export function mountPathHub(
 			void refreshAll({ selectCreatedPathId: d?.reason === "architect" ? d.pathId : undefined });
 			return;
 		}
-		if (kind === "workspace" || kind === "bridge") {
-			// Skip destructive re-render when the user is actively composing in the solo Architect view
+		if (kind === "workspace") {
+			const d = data as { pathId?: string; itemId?: string } | undefined;
+			if (screen === "studio" && !activePathId && rightTab === "architect") return;
+			void refreshAll({ invalidateWsItemId: d?.itemId ?? "" });
+			return;
+		}
+		if (kind === "bridge") {
 			if (screen === "studio" && !activePathId && rightTab === "architect") return;
 			void refreshAll();
 		}
 	};
 
-	// Live SSE stream subscription (ctx.stream) + fallback notifications/resync
+	// Live SSE stream subscription (ctx.stream); falls back to ctx.onNotification only when stream is inactive (HIGH-04)
 	const startStream = async () => {
 		if (typeof ctx.stream !== "function") return;
 		try {
 			for await (const chunk of ctx.stream(STREAM_RPC_NAME, {}, { signal })) {
 				if (disposed || signal.aborted) break;
+				streamActive = true;
+				if (chunk.event === "ready") continue;
 				if (chunk.event === "architect.progress") handleDataEvent("architect", chunk.data);
 				else if (chunk.event === "paths.changed") handleDataEvent("paths", chunk.data);
 				else if (chunk.event === "workspace.changed") handleDataEvent("workspace", chunk.data);
@@ -371,10 +563,12 @@ export function mountPathHub(
 				else if (chunk.event === "bridge.changed") handleDataEvent("bridge", chunk.data);
 			}
 		} catch { /* fallback notifications stay active */ }
+		finally { streamActive = false; }
 	};
 	void startStream();
 
 	const unsubNotif = ctx.onNotification((n) => {
+		if (streamActive) return;
 		if (n.topic === EVENT_ARCHITECT_CHANGED) handleDataEvent("architect", n.data);
 		else if (n.topic === EVENT_PATHS_CHANGED) handleDataEvent("paths", n.data);
 		else if (n.topic === EVENT_WORKSPACE_CHANGED) handleDataEvent("workspace", n.data);
@@ -386,9 +580,11 @@ export function mountPathHub(
 	let lastNarrow = isNarrow();
 	const onResize = () => {
 		const nowNarrow = isNarrow();
-		if (nowNarrow !== lastNarrow && screen === "studio" && rightOpen) {
+		if (nowNarrow !== lastNarrow) {
 			lastNarrow = nowNarrow;
-			renderCurrent();
+			if (screen === "studio" && rightOpen && activePath) {
+				syncStudioView({ updateMap: true, updateInspector: false, updateWorkspace: false });
+			}
 		}
 	};
 	win?.addEventListener("resize", onResize);

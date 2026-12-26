@@ -10,6 +10,7 @@ export interface WorkspacePaneCallbacks {
 
 export interface WorkspacePaneHandle {
 	render(path: LearningPath, activeNode: PathNode | null, manifest: WorkspaceManifest | null): void;
+	invalidatePreview(itemId?: string): void;
 	dispose(): void;
 }
 
@@ -104,42 +105,64 @@ export function createWorkspacePane(
 			content: (body, dSig) => {
 				const dDoc = body.ownerDocument;
 				const stack = el(dDoc, "div", "lp-dialog-stack");
+				const existingRelByTarget = new Map(item.links.map((l) => [l.to, l.rel] as const));
 				const picker = buildNodeCheckboxes(dDoc, path, new Set(item.links.map((l) => l.to)));
-				const rel = item.kind === "source" ? "grounds" : item.kind === "session_artifact" ? "produced_by" : "informs";
+				const defaultRel = item.kind === "source" ? "grounds" : item.kind === "session_artifact" ? "produced_by" : "informs";
+				const errEl = el(dDoc, "p", "lp-inline-error");
+				errEl.hidden = true;
 				const acts = el(dDoc, "div", "lp-dialog-actions");
 				acts.append(
 					btn(dDoc, "Cancel", () => dlg?.dispose(), { variant: "ghost", size: "sm" }),
 					btn(dDoc, "Update links", async () => {
 						if (dSig.aborted) return;
 						try {
-							const links = picker.selected().map((to) => ({ to, rel: rel as "grounds" | "informs" | "produced_by" }));
+							const links = picker.selected().map((to) => ({ to, rel: (existingRelByTarget.get(to) ?? defaultRel) as "grounds" | "informs" | "produced_by" }));
 							await rpcCall(ctx, "workspace.setLinks", { pathId: path.id, itemId: item.id, links });
 							dlg?.dispose();
 							cb.onWorkspaceChanged();
-						} catch (e) { cb.onError(describeError(e)); }
+						} catch (e) {
+							errEl.textContent = describeError(e);
+							errEl.hidden = false;
+						}
 					}, { variant: "primary", size: "sm" }),
 				);
-				stack.append(picker.root, acts);
+				stack.append(picker.root, errEl, acts);
 				body.append(stack);
 			},
 		}, { signal });
 		handles.push(dlg);
 	};
 
-	const ingestFile = async (path: LearningPath, activeNode: PathNode | null, file: File) => {
+	let ingestBusy = false;
+	let ingestStatusText = "";
+	const ingestFile = async (path: LearningPath, activeNode: PathNode | null, file: File, statusEl?: HTMLElement) => {
+		if (ingestBusy) return;
 		if (!CONVERTIBLE_RE.test(file.name)) {
 			cb.onError("Only PDF, Markdown, or UTF-8 text files can be filed into the workspace.");
 			return;
 		}
+		ingestBusy = true;
+		ingestStatusText = `Converting ${file.name}…`;
+		if (statusEl) statusEl.textContent = ingestStatusText;
 		try {
 			cb.onError(null);
 			const converted = await ctx.documents.toMarkdown(file, { signal });
 			const uploaded = await rpcCall(ctx, "sources.upload", { name: file.name, markdown: converted.markdown });
 			const links = activeNode ? [{ to: activeNode.id, rel: "grounds" as const }] : [];
 			await rpcCall(ctx, "workspace.saveSource", { pathId: path.id, sourceId: uploaded.reference.sourceId, title: file.name, links });
+			if (converted.notices?.length) {
+				ingestStatusText = `Filed "${file.name}" (${converted.notices.join("; ")})`;
+			} else {
+				ingestStatusText = `Filed "${file.name}"`;
+			}
+			if (statusEl) statusEl.textContent = ingestStatusText;
 			cb.onWorkspaceChanged();
 		} catch (e) {
+			ingestStatusText = "";
+			if (statusEl) statusEl.textContent = "Drop PDF or Markdown here to file into workspace";
 			cb.onError(`File conversion failed: ${describeError(e)}`);
+		} finally {
+			ingestBusy = false;
 		}
 	};
 
@@ -158,35 +181,42 @@ export function createWorkspacePane(
 			el(doc, "span", "lp-mono lp-muted", `${items.length} item${items.length === 1 ? "" : "s"}`),
 			btn(doc, "Add Note", () => openAddNoteDialog(path, activeNode), { variant: "primary", size: "xs", icon: ICONS.plus }),
 			btn(doc, "Open Folder", () => {
-				void rpcCall(ctx, "workspace.openExternal", { pathId: path.id }).catch((e) => cb.onError(describeError(e)));
+				void rpcCall(ctx, "workspace.openExternal", { pathId: path.id })
+					.then((res) => { if (!res.opened) cb.onError(res.error ?? "Could not open workspace folder."); })
+					.catch((e) => cb.onError(describeError(e)));
 			}, { variant: "ghost", size: "xs", icon: ICONS.folder }),
 		);
 		root.append(head);
 
 		// Scoped filing strip (only this strip accepts file drops)
 		const drop = el(doc, "div", "lp-drop-strip");
+		const dropLabel = el(doc, "span", "lp-muted", ingestStatusText || "Drop PDF or Markdown here to file into workspace");
 		const fileIn = el(doc, "input", "lp-sr-only");
 		fileIn.type = "file";
 		fileIn.accept = ".pdf,.md,.markdown,.txt,text/plain,text/markdown,application/pdf";
 		fileIn.setAttribute("aria-label", "File PDF or Markdown into workspace");
 		fileIn.addEventListener("change", () => {
 			const f = fileIn.files?.[0];
-			if (f) void ingestFile(path, activeNode, f);
+			if (f) void ingestFile(path, activeNode, f, dropLabel);
 			fileIn.value = "";
 		});
 		drop.append(
 			iconSpan(doc, ICONS.upload),
-			el(doc, "span", "lp-muted", "Drop PDF or Markdown here to file into workspace"),
+			dropLabel,
 			fileIn,
-			btn(doc, "Select file…", () => fileIn.click(), { variant: "outline", size: "xs" }),
+			btn(doc, "Select file…", () => fileIn.click(), { variant: "outline", size: "xs", disabled: ingestBusy }),
 		);
 		drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("is-armed"); });
-		drop.addEventListener("dragleave", () => { drop.classList.remove("is-armed"); });
+		drop.addEventListener("dragleave", (e) => {
+			const related = e.relatedTarget as Node | null;
+			if (related && drop.contains(related)) return;
+			drop.classList.remove("is-armed");
+		});
 		drop.addEventListener("drop", (e) => {
 			e.preventDefault();
 			drop.classList.remove("is-armed");
 			const f = e.dataTransfer?.files?.[0];
-			if (f) void ingestFile(path, activeNode, f);
+			if (f) void ingestFile(path, activeNode, f, dropLabel);
 		});
 		root.append(drop);
 
@@ -219,7 +249,9 @@ export function createWorkspacePane(
 			);
 			if (item.kind !== "source") {
 				acts.append(btn(doc, "Editor", () => {
-					void rpcCall(ctx, "workspace.openExternal", { pathId: path.id, itemId: item.id }).catch((e) => cb.onError(describeError(e)));
+					void rpcCall(ctx, "workspace.openExternal", { pathId: path.id, itemId: item.id })
+						.then((res) => { if (!res.opened) cb.onError(res.error ?? "Could not open item externally."); })
+						.catch((e) => cb.onError(describeError(e)));
 				}, { variant: "ghost", size: "xs", icon: ICONS.external }));
 			}
 			acts.append(btn(doc, "Delete", () => {
@@ -261,7 +293,7 @@ export function createWorkspacePane(
 						if (disposed || signal.aborted) return;
 						previewCache.set(item.id, content);
 						mountContent(content);
-					}).catch((e) => { preview.textContent = describeError(e); });
+					}).catch((e) => { if (!disposed && !signal.aborted) preview.textContent = describeError(e); });
 				}
 				row.append(preview);
 			}
@@ -272,6 +304,11 @@ export function createWorkspacePane(
 		container.append(root);
 	};
 
+	const invalidatePreview = (itemId?: string) => {
+		if (itemId) previewCache.delete(itemId);
+		else previewCache.clear();
+	};
+
 	const dispose = () => {
 		if (disposed) return;
 		disposed = true;
@@ -280,5 +317,5 @@ export function createWorkspacePane(
 	};
 	signal.addEventListener("abort", dispose, { once: true });
 
-	return { render, dispose };
+	return { render, invalidatePreview, dispose };
 }

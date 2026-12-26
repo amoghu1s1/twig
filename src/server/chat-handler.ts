@@ -171,10 +171,15 @@ function nativeAnswerBatch(messages: readonly LhMessage[], input: TurnInput, app
 	return { calls, resultMessageIds };
 }
 
-/** The compaction estimate's system-prompt share: doctrine + attachments manifest. */
+/** Last observed plugin prompt-middleware delta (chars) per chatId, so compaction
+ *  accounts for private plugin additions like Learning Paths node briefs. */
+const pluginPromptDeltaChars = new Map<string, number>();
+
+/** The compaction estimate's system-prompt share: doctrine + attachments + plugin prompt delta. */
 function systemPromptTokens(record: ChatRecord): number {
 	const kind = record.kind === "practice" ? record.kind : "teacher";
-	return Math.ceil(systemPromptFor(kind, { attachments: sessionAttachments(record) }).length / 4);
+	const extra = pluginPromptDeltaChars.get(record.id) ?? 0;
+	return Math.ceil((systemPromptFor(kind, { attachments: sessionAttachments(record) }).length + extra) / 4);
 }
 
 const jobRunner = createJobRunner({
@@ -332,7 +337,13 @@ export async function applyPromptMiddleware(
 		agent: context.agent,
 		systemPrompt: initialPrompt,
 	});
-	if (promptRes.systemPrompt === initialPrompt) return false;
+	if (promptRes.systemPrompt === initialPrompt) {
+		pluginPromptDeltaChars.delete(context.chatId);
+		return false;
+	}
+	const delta = promptRes.systemPrompt.length - initialPrompt.length;
+	if (delta > 0) pluginPromptDeltaChars.set(context.chatId, delta);
+	else pluginPromptDeltaChars.delete(context.chatId);
 	const msgs = Array.isArray(constructed.state.messages) ? constructed.state.messages : [];
 	const first = msgs[0];
 	constructed.state.messages = first?.role === "system"

@@ -275,7 +275,7 @@ export function createPluginAgentService(deps: PluginAgentServiceDeps): PluginAg
 							// Runtime-only sentinel: never emitted as a persisted tool result.
 							return { content: [], details: null, terminate: true };
 						}
-						return tool.execute!(id, args, signal, onUpdate);
+						return tool.execute!(id, args, signal, onUpdate, { sessionId: s.record.id, definitionId: d.id });
 					},
 				}));
 				const reference = s.record.antigravityResume;

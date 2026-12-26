@@ -32,7 +32,9 @@ const slugify = (v: string): string =>
 export const exportFilename = (path: Pick<LearningPath, "id" | "title">, format: ExportFormat): string =>
 	`${slugify(path.title) || slugify(path.id) || "learning-path"}.${format === "json" ? "json" : "md"}`;
 
-export const exportLearningPathAsJson = (path: LearningPath): string => `${JSON.stringify(parseLearningPath(path), null, 2)}\n`;
+export function exportLearningPathAsJson(path: LearningPath, alreadyValidated = false): string {
+	return `${JSON.stringify(alreadyValidated ? path : parseLearningPath(path), null, 2)}\n`;
+}
 
 const fmtCanonical = (r: CanonicalReference): string => {
 	const d = [r.author, r.edition ? `edition ${r.edition}` : undefined].filter(Boolean);
@@ -60,7 +62,8 @@ function formatNodeLines(path: LearningPath, node: PathNode, titles: ReadonlyMap
 		`- **Goal:** ${node.goal}`,
 		`- **Source anchor:** ${formatSourceAnchor(node.sourceAnchor)}`,
 	];
-	if (node.readingId) lines.push(`- **Linked reading:** \`${node.readingId}\``);
+	const readingId = node.readingId ?? node.sourceAnchor.readingId;
+	if (readingId) lines.push(`- **Linked reading:** \`${readingId}\``);
 	if (node.graphConceptLinks?.length) lines.push(`- **Graph concepts:** ${node.graphConceptLinks.map((c) => `${c.label} (\`${c.nodeId}\`)`).join(", ")}`);
 	if (node.lightPreReading) lines.push(`- **Light pre-reading:** ${node.lightPreReading}`);
 	if (node.interleavesNodeIds.length) lines.push(`- **Interleaves:** ${node.interleavesNodeIds.map((id) => `${titles.get(id) ?? id} (\`${id}\`)`).join(", ")}`);
@@ -91,8 +94,8 @@ function formatWorkspace(items: readonly WorkspaceExportItem[], titles: Readonly
 	return lines;
 }
 
-export function exportLearningPathAsMarkdown(path: LearningPath, config?: PluginConfig, workspace: readonly WorkspaceExportItem[] = []): string {
-	const parsed = parseLearningPath(path);
+export function exportLearningPathAsMarkdown(path: LearningPath, config?: PluginConfig, workspace: readonly WorkspaceExportItem[] = [], alreadyValidated = false): string {
+	const parsed = alreadyValidated ? path : parseLearningPath(path);
 	const nodes = parsed.modules.flatMap((m) => m.nodes);
 	const titles = new Map(nodes.map((n) => [n.id, n.title]));
 	const consolidated = nodes.filter((n) => n.progression === "consolidated").length;
@@ -123,6 +126,6 @@ export function exportLearningPath(path: LearningPath, format: ExportFormat, con
 	return {
 		pathId: parsed.id, title: parsed.title, format, filename: exportFilename(parsed, format),
 		mimeType: format === "json" ? "application/json" : "text/markdown",
-		content: format === "json" ? exportLearningPathAsJson(parsed) : exportLearningPathAsMarkdown(parsed, config, workspace),
+		content: format === "json" ? exportLearningPathAsJson(parsed, true) : exportLearningPathAsMarkdown(parsed, config, workspace, true),
 	};
 }

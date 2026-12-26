@@ -44,22 +44,40 @@ export function createNodeInspector(
 	let widgetHandles: PluginWidgetHandle<unknown>[] = [];
 	let disposed = false;
 	let renderSeq = 0;
+	let sessionBusy = false;
+	let pickerHandle: PluginWidgetHandle<{ value: readonly string[]; onChange: (ids: readonly string[]) => void }> | null = null;
+	let pickerNodeId: string | null = null;
+	let pickerHostEl: HTMLElement | null = null;
 
-	const clearHandles = () => {
+	const clearHandles = (keepPicker = false) => {
 		for (const h of widgetHandles.reverse()) h.dispose();
 		widgetHandles = [];
+		if (!keepPicker) {
+			pickerHandle?.dispose();
+			pickerHandle = null;
+			pickerNodeId = null;
+			pickerHostEl = null;
+		}
 	};
 
 	const startChildSession = async (path: LearningPath, node: PathNode, kind: ChildSessionKind) => {
+		if (sessionBusy || disposed || signal.aborted) return;
+		sessionBusy = true;
 		try {
 			cb.onError(null);
 			const prep = await rpcCall(ctx, "sessions.prepare", { pathId: path.id, nodeId: node.id, kind });
 			const created = await ctx.app.createSession({ title: prep.title, kind, openingPrompt: prep.openingPrompt });
-			await rpcCall(ctx, "sessions.link", { pathId: path.id, nodeId: node.id, chatId: created.chatId, kind, label: prep.title });
+			try {
+				await rpcCall(ctx, "sessions.link", { pathId: path.id, nodeId: node.id, chatId: created.chatId, kind, label: prep.title });
+			} catch (linkErr) {
+				throw new Error(`Session created (${created.chatId}) but could not be linked to this node: ${describeError(linkErr)}`);
+			}
 			cb.onDataChanged();
 			ctx.app.openSession(created.chatId);
 		} catch (e) {
 			cb.onError(`Could not launch session: ${describeError(e)}`);
+		} finally {
+			sessionBusy = false;
 		}
 	};
 
@@ -71,31 +89,59 @@ export function createNodeInspector(
 				const dDoc = body.ownerDocument;
 				const stack = el(dDoc, "div", "lp-dialog-stack");
 				const status = el(dDoc, "p", "lp-muted", "Loading available sessions…");
-				stack.append(status);
+				const errEl = el(dDoc, "p", "lp-inline-error");
+				errEl.hidden = true;
+				const searchIn = el(dDoc, "input", "lp-input");
+				searchIn.type = "search";
+				searchIn.placeholder = "Filter sessions by title…";
+				searchIn.setAttribute("aria-label", "Filter available sessions");
+				const listEl = el(dDoc, "div", "lp-stack-sm");
+				const acts = el(dDoc, "div", "lp-dialog-actions");
+				acts.append(btn(dDoc, "Cancel", () => dlg?.dispose(), { variant: "ghost", size: "sm" }));
+				stack.append(status, searchIn, listEl, errEl, acts);
 				body.append(stack);
 				void rpcCall(ctx, "sessions.available", { pathId: path.id }).then(({ sessions }) => {
 					if (dSig.aborted) return;
 					status.remove();
 					const unlinked = sessions.filter((s) => !s.linkedTo);
-					if (unlinked.length === 0) {
-						stack.append(el(dDoc, "p", "lp-muted", "No unlinked Teaching or Practice chats available."));
-						return;
-					}
-					for (const s of unlinked.slice(0, 30)) {
-						const row = el(dDoc, "div", "lp-list-row");
-						row.append(
-							el(dDoc, "span", "", s.title),
-							pill(dDoc, s.kind, "lp-pill-subtle"),
-							btn(dDoc, "Link", async () => {
+					const renderList = () => {
+						listEl.replaceChildren();
+						const q = searchIn.value.trim().toLowerCase();
+						const filtered = unlinked.filter((s) => !q || s.title.toLowerCase().includes(q));
+						if (filtered.length === 0) {
+							listEl.append(el(dDoc, "p", "lp-muted", unlinked.length === 0 ? "No unlinked Teaching or Practice chats available." : "No sessions match your filter."));
+							return;
+						}
+						for (const s of filtered) {
+							const row = el(dDoc, "div", "lp-list-row");
+							let busy = false;
+							const linkBtn = btn(dDoc, "Link", async () => {
+								if (busy || dSig.aborted) return;
+								busy = true;
+								linkBtn.disabled = true;
+								errEl.hidden = true;
 								try {
 									await rpcCall(ctx, "sessions.link", { pathId: path.id, nodeId: node.id, chatId: s.chatId, kind: s.kind, label: s.title });
 									dlg?.dispose();
 									cb.onDataChanged();
-								} catch (e) { cb.onError(describeError(e)); }
-							}, { variant: "primary", size: "xs" }),
-						);
-						stack.append(row);
-					}
+								} catch (e) {
+									errEl.textContent = describeError(e);
+									errEl.hidden = false;
+								} finally {
+									busy = false;
+									linkBtn.disabled = false;
+								}
+							}, { variant: "primary", size: "xs" });
+							row.append(
+								el(dDoc, "span", "lp-grow-text", s.title),
+								pill(dDoc, s.kind, "lp-pill-subtle"),
+								linkBtn,
+							);
+							listEl.append(row);
+						}
+					};
+					searchIn.addEventListener("input", renderList);
+					renderList();
 				}).catch((e) => {
 					if (!dSig.aborted) status.textContent = describeError(e);
 				});
@@ -107,7 +153,8 @@ export function createNodeInspector(
 	const render = (path: LearningPath, node: PathNode | null, workspace: WorkspaceManifest | null, config: PluginConfig) => {
 		if (disposed || signal.aborted) return;
 		const seq = ++renderSeq;
-		clearHandles();
+		const sameNodePicker = Boolean(node && pickerHandle && pickerHostEl && pickerNodeId === node.id);
+		clearHandles(sameNodePicker);
 		container.replaceChildren();
 
 		if (!node) {
@@ -217,6 +264,12 @@ export function createNodeInspector(
 		noneOpt.value = "";
 		readingSelect.append(noneOpt);
 		const currentReadingId = node.readingId ?? node.sourceAnchor.readingId ?? "";
+		if (currentReadingId) {
+			const loadingOpt = el(doc, "option", "", "Loading linked reading…") as HTMLOptionElement;
+			loadingOpt.value = currentReadingId;
+			loadingOpt.selected = true;
+			readingSelect.append(loadingOpt);
+		}
 		const openReadingBtn = btn(doc, "Open in Reader", () => {
 			if (readingSelect.value) ctx.app.openReading(readingSelect.value);
 		}, { variant: "outline", size: "xs", icon: ICONS.book, disabled: !currentReadingId });
@@ -237,31 +290,39 @@ export function createNodeInspector(
 		}
 		root.append(srcSec);
 
-		// 5. Knowledge Graph Concepts (read-only mountKnowledgePicker)
+		// 5. Knowledge Graph Concepts (read-only mountKnowledgePicker, kept mounted across onChange)
 		const graphSec = el(doc, "section", "lp-section");
 		graphSec.append(
 			el(doc, "h3", "lp-section-heading", "Linked Knowledge Graph concepts"),
 			el(doc, "p", "lp-muted", "Anchored read-only for private recall checks in linked sessions."),
 		);
-		const pickerHost = el(doc, "div", "lp-knowledge-picker-host");
-		graphSec.append(pickerHost);
 		const currentGraphIds = (node.graphConceptLinks ?? []).map((g) => g.nodeId);
-		try {
-			const h = ctx.ui.mountKnowledgePicker(pickerHost, {
-				value: currentGraphIds,
-				onChange: async (ids) => {
-					try {
-						const { concepts } = await rpcCall(ctx, "bridge.graphConcepts", {});
-						const byId = new Map(concepts.map((c) => [c.id, c.statement]));
-						const links = ids.map((id) => ({ nodeId: id, label: (byId.get(id) ?? id).slice(0, 140) }));
-						await rpcCall(ctx, "paths.updateNode", { pathId: path.id, nodeId: node.id, graphConceptLinks: links });
-						cb.onDataChanged();
-					} catch (e) { cb.onError(describeError(e)); }
-				},
-			}, { signal });
-			widgetHandles.push(h);
-		} catch {
-			pickerHost.append(el(doc, "p", "lp-muted", `${currentGraphIds.length} concept(s) linked.`));
+		const makeOnChange = () => async (ids: readonly string[]) => {
+			try {
+				const { concepts } = await rpcCall(ctx, "bridge.graphConcepts", { ids: [...ids] });
+				const byId = new Map(concepts.map((c) => [c.id, c.statement]));
+				const links = ids.map((id) => ({ nodeId: id, label: (byId.get(id) ?? id).slice(0, 140) }));
+				await rpcCall(ctx, "paths.updateNode", { pathId: path.id, nodeId: node.id, graphConceptLinks: links });
+				cb.onDataChanged();
+			} catch (e) { cb.onError(describeError(e)); }
+		};
+		if (sameNodePicker && pickerHostEl && pickerHandle) {
+			graphSec.append(pickerHostEl);
+			try { pickerHandle.update({ value: currentGraphIds, onChange: makeOnChange() }); } catch { /* ignore */ }
+		} else {
+			const pickerHost = el(doc, "div", "lp-knowledge-picker-host");
+			graphSec.append(pickerHost);
+			try {
+				const h = ctx.ui.mountKnowledgePicker(pickerHost, {
+					value: currentGraphIds,
+					onChange: makeOnChange(),
+				}, { signal }) as PluginWidgetHandle<{ value: readonly string[]; onChange: (ids: readonly string[]) => void }>;
+				pickerHandle = h;
+				pickerNodeId = node.id;
+				pickerHostEl = pickerHost;
+			} catch {
+				pickerHost.append(el(doc, "p", "lp-muted", `${currentGraphIds.length} concept(s) linked.`));
+			}
 		}
 		root.append(graphSec);
 
@@ -283,10 +344,12 @@ export function createNodeInspector(
 		const artSec = el(doc, "section", "lp-section");
 		artSec.append(el(doc, "h3", "lp-section-heading", "Generative artifact"));
 		const effective = resolveNodeArtifact(path, node, config);
+		const inherited = resolveNodeArtifact(path, { ...node, artifactConfig: undefined }, config);
 		const catalog = artifactCatalogEntry(effective.type);
+		const inheritedCatalog = artifactCatalogEntry(inherited.type);
 		const artSelect = el(doc, "select", "lp-select");
 		artSelect.setAttribute("aria-label", "Generative artifact override");
-		const inheritOpt = el(doc, "option", "", `Inherit default (${catalog.label})`) as HTMLOptionElement;
+		const inheritOpt = el(doc, "option", "", `Inherit default (${inheritedCatalog.label})`) as HTMLOptionElement;
 		inheritOpt.value = "";
 		artSelect.append(inheritOpt);
 		for (const entry of ARTIFACT_CATALOG) {
@@ -325,18 +388,64 @@ export function createNodeInspector(
 			for (const entry of node.errors) {
 				const card = el(doc, "div", `lp-error-entry${entry.resolved ? " is-resolved" : ""}`);
 				const top = el(doc, "div", "lp-list-row");
+				let entryBusy = false;
+				const toggleBtn = btn(doc, entry.resolved ? "Reopen" : "Resolve", () => {
+					if (entryBusy) return;
+					entryBusy = true;
+					toggleBtn.disabled = true;
+					void rpcCall(ctx, "errors.update", { pathId: path.id, nodeId: node.id, action: "update", errorId: entry.id, resolved: !entry.resolved })
+						.then(() => cb.onDataChanged())
+						.catch((e) => cb.onError(describeError(e)))
+						.finally(() => { entryBusy = false; toggleBtn.disabled = false; });
+				}, { variant: "ghost", size: "xs" });
+				const delBtn = btn(doc, "Delete", () => {
+					if (entryBusy) return;
+					entryBusy = true;
+					delBtn.disabled = true;
+					void rpcCall(ctx, "errors.update", { pathId: path.id, nodeId: node.id, action: "delete", errorId: entry.id })
+						.then(() => cb.onDataChanged())
+						.catch((e) => cb.onError(describeError(e)))
+						.finally(() => { entryBusy = false; delBtn.disabled = false; });
+				}, { variant: "ghost", size: "xs" });
+				const noteBtn = btn(doc, entry.notes ? "Edit note" : "Add note", () => {
+					let nDlg: PluginWidgetHandle<unknown> | null = null;
+					nDlg = ctx.ui.openDialog({
+						title: "Reflection note",
+						content: (body, dSig) => {
+							const dDoc = body.ownerDocument;
+							const stack = el(dDoc, "div", "lp-dialog-stack");
+							const ta = el(dDoc, "textarea", "lp-textarea");
+							ta.rows = 4;
+							ta.value = entry.notes ?? "";
+							ta.placeholder = "What changed or what cue helps avoid this next time?";
+							const errEl = el(dDoc, "p", "lp-inline-error");
+							errEl.hidden = true;
+							const acts = el(dDoc, "div", "lp-dialog-actions");
+							acts.append(
+								btn(dDoc, "Cancel", () => nDlg?.dispose(), { variant: "ghost", size: "sm" }),
+								btn(dDoc, "Save", async () => {
+									if (dSig.aborted) return;
+									try {
+										await rpcCall(ctx, "errors.update", { pathId: path.id, nodeId: node.id, action: "update", errorId: entry.id, notes: ta.value.trim() || null });
+										nDlg?.dispose();
+										cb.onDataChanged();
+									} catch (e) {
+										errEl.textContent = describeError(e);
+										errEl.hidden = false;
+									}
+								}, { variant: "primary", size: "sm" }),
+							);
+							stack.append(ta, errEl, acts);
+							body.append(stack);
+						},
+					}, { signal });
+					widgetHandles.push(nDlg);
+				}, { variant: "ghost", size: "xs" });
 				top.append(
 					pill(doc, ERROR_CATEGORY_META[entry.category], entry.resolved ? "lp-pill-subtle" : "lp-pill-error"),
-					btn(doc, entry.resolved ? "Reopen" : "Resolve", () => {
-						void rpcCall(ctx, "errors.update", { pathId: path.id, nodeId: node.id, action: "update", errorId: entry.id, resolved: !entry.resolved })
-							.then(() => cb.onDataChanged())
-							.catch((e) => cb.onError(describeError(e)));
-					}, { variant: "ghost", size: "xs" }),
-					btn(doc, "Delete", () => {
-						void rpcCall(ctx, "errors.update", { pathId: path.id, nodeId: node.id, action: "delete", errorId: entry.id })
-							.then(() => cb.onDataChanged())
-							.catch((e) => cb.onError(describeError(e)));
-					}, { variant: "ghost", size: "xs" }),
+					noteBtn,
+					toggleBtn,
+					delBtn,
 				);
 				card.append(top, el(doc, "p", "", entry.summary));
 				if (entry.notes) card.append(el(doc, "p", "lp-muted", `Reflection: ${entry.notes}`));
@@ -356,13 +465,21 @@ export function createNodeInspector(
 		const sumIn = el(doc, "input", "lp-input");
 		sumIn.placeholder = "Log cognitive friction or misconception…";
 		sumIn.setAttribute("aria-label", "Error summary");
-		const addBtn = btn(doc, "Log", () => {
+		let addBusy = false;
+		const submitAdd = () => {
 			const summary = sumIn.value.trim();
-			if (!summary) return;
+			if (!summary || addBusy) return;
+			addBusy = true;
+			addBtn.disabled = true;
 			void rpcCall(ctx, "errors.update", { pathId: path.id, nodeId: node.id, action: "add", category: catSel.value as ErrorCategory, summary })
 				.then(() => { sumIn.value = ""; cb.onDataChanged(); })
-				.catch((e) => cb.onError(describeError(e)));
-		}, { variant: "outline", size: "xs" });
+				.catch((e) => cb.onError(describeError(e)))
+				.finally(() => { addBusy = false; addBtn.disabled = false; });
+		};
+		const addBtn = btn(doc, "Log", submitAdd, { variant: "outline", size: "xs" });
+		sumIn.addEventListener("keydown", (e) => {
+			if (e.key === "Enter") { e.preventDefault(); submitAdd(); }
+		});
 		addErrRow.append(catSel, sumIn, addBtn);
 		errSec.append(addErrRow);
 
@@ -375,13 +492,23 @@ export function createNodeInspector(
 		// Async enrich Readings & Mistakes (fenced by renderSeq)
 		void rpcCall(ctx, "bridge.listReadings", {}).then(({ readings }: { readings: readonly BridgeReadingSummary[] }) => {
 			if (disposed || signal.aborted || seq !== renderSeq) return;
+			readingSelect.replaceChildren(noneOpt);
+			let foundCurrent = false;
 			for (const r of readings) {
 				const o = el(doc, "option", "", r.title) as HTMLOptionElement;
 				o.value = r.id;
-				if (r.id === currentReadingId) o.selected = true;
+				if (r.id === currentReadingId) { o.selected = true; foundCurrent = true; }
 				readingSelect.append(o);
 			}
-			openReadingBtn.disabled = !readingSelect.value;
+			if (currentReadingId && !foundCurrent) {
+				const missingOpt = el(doc, "option", "", `Missing reading (${currentReadingId})`) as HTMLOptionElement;
+				missingOpt.value = currentReadingId;
+				missingOpt.selected = true;
+				readingSelect.append(missingOpt);
+				openReadingBtn.disabled = true;
+			} else {
+				openReadingBtn.disabled = !readingSelect.value;
+			}
 		}).catch(() => {});
 
 		if (node.childSessions.length > 0) {

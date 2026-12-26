@@ -15,6 +15,7 @@ export interface HubTarget {
 
 let pendingTarget: HubTarget | null = null;
 export const requestHubTarget = (target: HubTarget): void => { pendingTarget = target; };
+export const peekHubTarget = (): HubTarget | null => pendingTarget;
 export const consumeHubTarget = (): HubTarget | null => { const t = pendingTarget; pendingTarget = null; return t; };
 
 export const NODE_TYPE_META: Record<NodeType, { label: string; short: string; colorVar: string }> = {

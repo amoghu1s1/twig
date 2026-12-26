@@ -1,6 +1,7 @@
 /** Learning Paths v2 — Twig Core Plugin Backend Entry (apiVersion: 2). */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import nodePath from "node:path";
 import type {
 	PluginAgentSnapshot,
 	PluginBackendContextV2,
@@ -47,7 +48,7 @@ import {
 	type LearningPathBusEvent,
 } from "../core/topics.ts";
 import { ARCHITECT_DEFINITION_ID, registerArchitect } from "./architect.ts";
-import { locateLinkedChat, registerNativeBridge } from "./native-bridge.ts";
+import { invalidateNativeGraphCache, locateLinkedChat, registerNativeBridge } from "./native-bridge.ts";
 
 function findNode(p: LearningPath, nodeId: string): PathNode {
 	for (const m of p.modules) {
@@ -75,11 +76,33 @@ function updateNode(p: LearningPath, nodeId: string, fn: (n: PathNode) => PathNo
 	return next;
 }
 
-function openExternalPath(targetPath: string): void {
+function openExternalPath(targetPath: string): Promise<{ opened: boolean; error?: string; label?: string }> {
 	const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
 	const args = process.platform === "win32" ? ["/c", "start", "", targetPath] : [targetPath];
-	const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
-	child.unref();
+	const label = nodePath.basename(targetPath);
+	return new Promise((resolve) => {
+		let settled = false;
+		const finish = (res: { opened: boolean; error?: string; label?: string }) => {
+			if (settled) return;
+			settled = true;
+			resolve(res);
+		};
+		try {
+			const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
+			child.once("error", (err: NodeJS.ErrnoException) => {
+				const msg = err.code === "ENOENT"
+					? `No system opener ("${cmd}") found to open "${label}".`
+					: `Could not open "${label}": ${err.message}`;
+				finish({ opened: false, error: msg, label });
+			});
+			child.once("spawn", () => {
+				child.unref();
+				finish({ opened: true, label });
+			});
+		} catch (err) {
+			finish({ opened: false, error: err instanceof Error ? err.message : String(err), label });
+		}
+	});
 }
 
 export async function activate(ctx: PluginBackendContextV2): Promise<() => void> {
@@ -108,8 +131,16 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 	// Resolve active Architect model from config or host inference catalog
 	let activeModel: ArchitectModelConfig | null = null;
 	let architectReg: { unregister: () => void } | null = null;
-	let activeArchChatId: string | null = null;
+	let lastDispatchedArchChatId: string | null = null;
+	let ensurePromise: Promise<ArchitectModelConfig> | null = null;
+	let pendingModelRebind = false;
 	const archUnsubscribers = new Map<string, () => void>();
+	const MAX_STREAM_QUEUE = 500;
+
+	const hasRunningArchitect = (): boolean => {
+		try { return ctx.agents.list().some((s) => s.definitionId === ARCHITECT_DEFINITION_ID && s.status === "running"); }
+		catch { return false; }
+	};
 
 	const resolveArchitectModel = async (cfg: PluginConfig): Promise<ArchitectModelConfig | null> => {
 		if (cfg.architect && !cfg.architect.followHostSlot && cfg.architect.model) {
@@ -121,28 +152,55 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 		}
 		try {
 			const catalog = await ctx.inference.catalog();
-			const strong = (catalog as { slots?: { strong?: { provider?: string; id?: string } }; models?: Array<{ provider: string; id: string }> }).slots?.strong;
-			if (strong?.provider && strong?.id) return { provider: strong.provider, id: strong.id };
+			const strong = (catalog as {
+				slots?: { strong?: { model?: { provider?: string; id?: string }; thinkingLevel?: string } | null };
+				models?: Array<{ provider: string; id: string }>;
+			}).slots?.strong;
+			if (strong?.model?.provider && strong?.model?.id) {
+				return {
+					provider: strong.model.provider,
+					id: strong.model.id,
+					...(strong.thinkingLevel ? { thinkingLevel: strong.thinkingLevel as ArchitectModelConfig["thinkingLevel"] } : {}),
+				};
+			}
 			const first = (catalog as { models?: Array<{ provider: string; id: string }> }).models?.[0];
 			if (first?.provider && first?.id) return { provider: first.provider, id: first.id };
 		} catch { /* catalog unavailable in offline/test env */ }
 		return null;
 	};
 
-	const ensureArchitect = async (): Promise<ArchitectModelConfig> => {
-		if (architectReg && activeModel) return activeModel;
-		const model = (await resolveArchitectModel(readConfig())) ?? { provider: "anthropic", id: "claude-sonnet-4-5" };
-		architectReg?.unregister();
-		architectReg = registerArchitect(ctx, model, {
-			store,
-			getConfig: readConfig,
-			activeChatId: () => activeArchChatId,
-			onPathSaved: (saved) => {
-				broadcast(EVENT_PATHS_CHANGED, { event: "paths.changed", data: { pathId: saved.id, reason: "architect" } }, { kind: "paths", pathId: saved.id, reason: "architect" });
-			},
-		});
-		activeModel = model;
-		return model;
+	const ensureArchitect = async (forceRebind = false): Promise<ArchitectModelConfig> => {
+		if (!forceRebind && architectReg && activeModel) return activeModel;
+		if (ensurePromise) return ensurePromise;
+		ensurePromise = (async () => {
+			try {
+				if (forceRebind && hasRunningArchitect()) {
+					pendingModelRebind = true;
+					if (activeModel) return activeModel;
+				}
+				const model = (await resolveArchitectModel(readConfig())) ?? { provider: "anthropic", id: "claude-sonnet-4-5" };
+				if (forceRebind) {
+					architectReg?.unregister();
+					architectReg = null;
+				}
+				if (!architectReg) {
+					architectReg = registerArchitect(ctx, model, {
+						store,
+						getConfig: readConfig,
+						fallbackChatId: () => lastDispatchedArchChatId,
+						onPathSaved: (saved) => {
+							broadcast(EVENT_PATHS_CHANGED, { event: "paths.changed", data: { pathId: saved.id, reason: "architect" } }, { kind: "paths", pathId: saved.id, reason: "architect" });
+						},
+					});
+				}
+				activeModel = model;
+				pendingModelRebind = false;
+				return model;
+			} finally {
+				ensurePromise = null;
+			}
+		})();
+		return ensurePromise;
 	};
 
 	const watchArchitect = (chatId: string) => {
@@ -155,9 +213,29 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 					messageCount: snap.messages.length, partial: snap.partial,
 				};
 				broadcast(EVENT_ARCHITECT_CHANGED, { event: "architect.progress", data: progress }, { kind: "architect", chatId: snap.id });
+				if (pendingModelRebind && snap.status !== "running" && !hasRunningArchitect()) {
+					void ensureArchitect(true).catch(() => {});
+				}
 			});
 			archUnsubscribers.set(chatId, unsub);
 		} catch { /* ignore */ }
+	};
+
+	const collectReferencedSourceIds = (excludePathId?: string): Set<string> => {
+		const used = new Set<string>();
+		for (const p of store.paths()) {
+			if (p.id === excludePathId) continue;
+			if (p.sourceSpine.mode === "uploaded") {
+				for (const s of p.sourceSpine.sources) used.add(s.sourceId.toLowerCase());
+			} else if (p.sourceSpine.mode === "canonical" && p.sourceSpine.supplements) {
+				for (const s of p.sourceSpine.supplements) used.add(s.sourceId.toLowerCase());
+			}
+			const ws = store.workspace(p.id);
+			for (const item of ws?.items ?? []) {
+				if (item.sourceId) used.add(item.sourceId.toLowerCase());
+			}
+		}
+		return used;
 	};
 
 	// Register initial Architect best-effort
@@ -176,6 +254,7 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 	// Live Twig ecosystem listeners (Knowledge Graph, Mistakes, Readings)
 	disposers.push(
 		ctx.lifecycle.onGraphChanged(() => {
+			invalidateNativeGraphCache();
 			broadcast(EVENT_BRIDGE_CHANGED, { event: "bridge.changed", data: { source: "graph" } }, { kind: "bridge", source: "graph" });
 		}),
 	);
@@ -215,8 +294,16 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 		const cur = store.path(input.pathId);
 		if (!cur) throw new Error(`Unknown learning path "${input.pathId}".`);
 		const next: Record<string, unknown> = { ...cur, updatedAt: new Date().toISOString() };
-		if (input.title !== undefined) next.title = input.title.trim();
-		if (input.goal !== undefined) next.goal = input.goal.trim();
+		if (input.title !== undefined) {
+			const trimmed = input.title.trim();
+			if (!trimmed) throw new Error("title must not be empty.");
+			next.title = trimmed;
+		}
+		if (input.goal !== undefined) {
+			const trimmed = input.goal.trim();
+			if (!trimmed) throw new Error("goal must not be empty.");
+			next.goal = trimmed;
+		}
 		if (input.artifactDefault !== undefined) next.artifactDefault = input.artifactDefault;
 		if (input.tags !== undefined) {
 			const clean = input.tags.map((t, i) => parsePathTag(t.trim(), `tags[${i}]`));
@@ -256,7 +343,17 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 					if (input.lightPreReading === null || !input.lightPreReading.trim()) delete out.lightPreReading;
 					else out.lightPreReading = input.lightPreReading.trim();
 				}
-				if (input.sourceAnchor !== undefined) out.sourceAnchor = input.sourceAnchor;
+				if (input.sourceAnchor !== undefined) {
+					const ref = input.sourceAnchor.reference.trim();
+					if (!ref) throw new Error("sourceAnchor.reference must not be empty.");
+					out.sourceAnchor = {
+						reference: ref,
+						...(input.sourceAnchor.chapter?.trim() ? { chapter: input.sourceAnchor.chapter.trim() } : {}),
+						...(input.sourceAnchor.section?.trim() ? { section: input.sourceAnchor.section.trim() } : {}),
+						...(input.sourceAnchor.pages?.trim() ? { pages: input.sourceAnchor.pages.trim() } : {}),
+						...(input.sourceAnchor.readingId?.trim() ? { readingId: input.sourceAnchor.readingId.trim() } : {}),
+					};
+				}
 				return out as unknown as PathNode;
 			}),
 		);
@@ -265,8 +362,37 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 	});
 
 	reg("paths.delete", ({ pathId }) => {
+		const target = store.path(pathId);
+		const candidateSources = new Set<string>();
+		if (target) {
+			if (target.sourceSpine.mode === "uploaded") {
+				for (const s of target.sourceSpine.sources) candidateSources.add(s.sourceId.toLowerCase());
+			} else if (target.sourceSpine.mode === "canonical" && target.sourceSpine.supplements) {
+				for (const s of target.sourceSpine.supplements) candidateSources.add(s.sourceId.toLowerCase());
+			}
+			const ws = store.workspace(pathId);
+			for (const item of ws?.items ?? []) {
+				if (item.sourceId) candidateSources.add(item.sourceId.toLowerCase());
+			}
+		}
+		if (target?.architectChatId) {
+			try { ctx.agents.abort(target.architectChatId); } catch { /* ignore */ }
+			const unsub = archUnsubscribers.get(target.architectChatId);
+			if (unsub) { try { unsub(); } catch { /* ignore */ } archUnsubscribers.delete(target.architectChatId); }
+			if (lastDispatchedArchChatId === target.architectChatId) lastDispatchedArchChatId = null;
+		}
 		const deleted = store.deletePath(pathId);
-		if (deleted) broadcast(EVENT_PATHS_CHANGED, { event: "paths.changed", data: { pathId, reason: "delete" } }, { kind: "paths", pathId, reason: "delete" });
+		if (deleted) {
+			if (candidateSources.size > 0) {
+				const stillUsed = collectReferencedSourceIds();
+				for (const sid of candidateSources) {
+					if (!stillUsed.has(sid)) {
+						try { store.removeSource(sid); } catch { /* best-effort GC */ }
+					}
+				}
+			}
+			broadcast(EVENT_PATHS_CHANGED, { event: "paths.changed", data: { pathId, reason: "delete" } }, { kind: "paths", pathId, reason: "delete" });
+		}
 		return { deleted };
 	});
 
@@ -304,8 +430,14 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 					};
 				}
 				if (!input.errorId) throw new Error("errorId is required.");
+				if (!n.errors.some((e) => e.id === input.errorId)) {
+					throw new Error(`Unknown error "${input.errorId}" on node "${input.nodeId}".`);
+				}
 				if (input.action === "delete") {
 					return { ...n, errors: n.errors.filter((e) => e.id !== input.errorId) };
+				}
+				if (input.summary !== undefined && !input.summary.trim()) {
+					throw new Error("summary must not be empty.");
 				}
 				return {
 					...n,
@@ -336,6 +468,15 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 		const targetNode = findNode(cur, input.nodeId);
 		const pivot = targetNode.pivotSuggestions.find((p) => p.id === input.pivotId);
 		if (!pivot) throw new Error(`Unknown pivot "${input.pivotId}".`);
+		if (pivot.status !== "pending") {
+			throw new Error(`Pivot "${input.pivotId}" has already been ${pivot.status}.`);
+		}
+		if (input.decision === "accept" && input.insertAfterNodeId) {
+			const targetMod = cur.modules.find((m) => m.nodes.some((n) => n.id === input.nodeId));
+			if (!targetMod || !targetMod.nodes.some((n) => n.id === input.insertAfterNodeId)) {
+				throw new Error(`insertAfterNodeId "${input.insertAfterNodeId}" is not in the same module as node "${input.nodeId}".`);
+			}
+		}
 		let insertedNode: PathNode | undefined;
 
 		const nextModules = cur.modules.map((m) => {
@@ -349,7 +490,7 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 						id: newNodeId,
 						type: pivot.proposalType,
 						title: pivot.title,
-						goal: pivot.rationale,
+						goal: pivot.goal?.trim() || pivot.title,
 						sourceAnchor: targetNode.sourceAnchor,
 						interleavesNodeIds: [targetNode.id],
 						progression: "unstarted",
@@ -389,17 +530,20 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 	});
 
 	reg("workspace.saveNote", (input) => {
+		const trimmedTitle = input.title.trim();
+		if (!trimmedTitle) throw new Error("title must not be empty.");
 		const item = store.saveWorkspaceItem(
 			input.pathId,
 			{
 				...(input.itemId ? { id: input.itemId } : {}),
 				kind: input.kind ?? "note",
-				title: input.title.trim(),
+				title: trimmedTitle,
 				...(input.caption?.trim() ? { caption: input.caption.trim() } : {}),
 				addedBy: input.addedBy ?? "learner",
 				links: input.links ?? [],
 			},
 			input.content,
+			input.itemId ? { upsert: true } : undefined,
 		);
 		const manifest = store.workspace(input.pathId)!;
 		broadcast(EVENT_WORKSPACE_CHANGED, { event: "workspace.changed", data: { pathId: input.pathId, itemId: item.id } }, { kind: "workspace", pathId: input.pathId, itemId: item.id });
@@ -407,7 +551,8 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 	});
 
 	reg("workspace.saveSource", (input) => {
-		const ref = store.sources().find((s) => s.sourceId === input.sourceId);
+		const targetSourceId = input.sourceId.toLowerCase();
+		const ref = store.sources().find((s) => s.sourceId.toLowerCase() === targetSourceId);
 		if (!ref) throw new Error(`Unknown source "${input.sourceId}".`);
 		const item = store.saveWorkspaceItem(input.pathId, {
 			kind: "source",
@@ -423,11 +568,17 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 	});
 
 	reg("workspace.setLinks", (input) => {
-		const item = store.updateWorkspaceItemMeta(input.pathId, input.itemId, {
-			...(input.title !== undefined ? { title: input.title } : {}),
-			...(input.caption !== undefined ? { caption: input.caption } : {}),
-			...(input.links !== undefined ? { links: input.links } : {}),
-		});
+		const patch: Record<string, unknown> = {};
+		if (input.title !== undefined) {
+			const trimmed = input.title.trim();
+			if (!trimmed) throw new Error("title must not be empty.");
+			patch.title = trimmed;
+		}
+		if (input.caption !== undefined) {
+			patch.caption = input.caption === null || !input.caption.trim() ? null : input.caption.trim();
+		}
+		if (input.links !== undefined) patch.links = input.links;
+		const item = store.updateWorkspaceItemMeta(input.pathId, input.itemId, patch);
 		const manifest = store.workspace(input.pathId)!;
 		broadcast(EVENT_WORKSPACE_CHANGED, { event: "workspace.changed", data: { pathId: input.pathId, itemId: item.id } }, { kind: "workspace", pathId: input.pathId, itemId: item.id });
 		return { item, manifest };
@@ -447,11 +598,10 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 		return { deleted, manifest };
 	});
 
-	reg("workspace.openExternal", ({ pathId, itemId }) => {
+	reg("workspace.openExternal", async ({ pathId, itemId }) => {
 		const targetPath = itemId ? store.workspaceItemFile(pathId, itemId) : store.ensureWorkspaceDirectory(pathId);
 		if (!targetPath) throw new Error("No local file exists for this workspace item.");
-		openExternalPath(targetPath);
-		return { opened: true, targetPath };
+		return openExternalPath(targetPath);
 	});
 
 	// ─── Child Sessions RPCs ────────────────────────────────────────────────
@@ -467,6 +617,17 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 		const p = store.path(pathId);
 		if (!p) throw new Error(`Unknown learning path "${pathId}".`);
 		const node = findNode(p, nodeId);
+		const nativeChat = (() => { try { return ctx.learning.getSession(chatId); } catch { return null; } })();
+		if (!nativeChat) throw new Error(`Unknown chat session "${chatId}".`);
+		if (nativeChat.kind === "capstone") throw new Error("Capstone chats cannot be linked to a learning path node.");
+		const expectedKind: ChildSessionKind = nativeChat.kind === "practice" ? "practice" : "teaching";
+		if (kind !== expectedKind) {
+			throw new Error(`Session kind mismatch: chat "${chatId}" is "${expectedKind}", not "${kind}".`);
+		}
+		const elsewhere = locateLinkedChat(store, chatId);
+		if (elsewhere && (elsewhere.path.id !== pathId || elsewhere.node.id !== nodeId)) {
+			throw new Error(`Chat "${chatId}" is already linked to "${elsewhere.node.title}" in path "${elsewhere.path.title}".`);
+		}
 		const existing = node.childSessions.find((s) => s.chatId === chatId);
 		const link = existing ?? {
 			chatId,
@@ -504,7 +665,7 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 		return { match };
 	});
 
-	reg("sessions.available", () => {
+	reg("sessions.available", ({ pathId }) => {
 		const linked = new Map<string, { pathId: string; nodeId: string; nodeTitle: string }>();
 		for (const p of store.paths()) {
 			for (const m of p.modules) {
@@ -513,13 +674,20 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 				}
 			}
 		}
-		const sessions: AvailableSessionSummary[] = ctx.learning.listSessions().map((s) => ({
-			chatId: s.id,
-			title: s.title || "Untitled chat",
-			kind: (s.kind === "practice" ? "practice" : "teaching") as ChildSessionKind,
-			updatedAt: s.updatedAt,
-			...(linked.has(s.id) ? { linkedTo: linked.get(s.id)! } : {}),
-		}));
+		const sessions: AvailableSessionSummary[] = ctx.learning.listSessions()
+			.filter((s) => s.kind !== "capstone")
+			.filter((s) => {
+				if (!pathId) return true;
+				const l = linked.get(s.id);
+				return !l || l.pathId === pathId;
+			})
+			.map((s) => ({
+				chatId: s.id,
+				title: s.title || "Untitled chat",
+				kind: (s.kind === "practice" ? "practice" : "teaching") as ChildSessionKind,
+				updatedAt: s.updatedAt,
+				...(linked.has(s.id) ? { linkedTo: linked.get(s.id)! } : {}),
+			}));
 		return { sessions };
 	});
 
@@ -548,19 +716,34 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 				chatId: m.chatId,
 				topic: m.analysis?.topic ?? m.analysis?.errorType ?? m.missClass ?? m.origin,
 				summary: m.question,
-				resolved: m.status === "ready" && m.outcome === "passed",
+				status: m.status,
 				createdAt: m.createdAt,
 			}));
 		return { mistakes };
 	});
 
-	reg("bridge.graphConcepts", ({ query }) => {
+	reg("bridge.graphConcepts", ({ query, ids, pathId, nodeId }) => {
 		const q = query?.trim().toLowerCase() ?? "";
-		const props = (ctx.learning.graph().nodes ?? []).filter((n) => (n as { kind?: string }).kind !== "implication" && typeof n.statement === "string");
-		const concepts: BridgeGraphConcept[] = props
-			.filter((n) => !q || n.statement.toLowerCase().includes(q) || (n.aliases ?? []).some((a) => a.toLowerCase().includes(q)))
-			.slice(0, 80)
-			.map((n) => ({ id: n.id, statement: n.statement, ...(n.aliases?.length ? { aliases: n.aliases } : {}) }));
+		const props = (ctx.learning.graph().nodes ?? []).filter((n) => !n.id.startsWith("arg_") && typeof n.statement === "string");
+		const wanted = new Set<string>(ids ?? []);
+		if (pathId && nodeId) {
+			const p = store.path(pathId);
+			const node = p?.modules.flatMap((m) => m.nodes).find((n) => n.id === nodeId);
+			for (const link of node?.graphConceptLinks ?? []) wanted.add(link.nodeId);
+		}
+		const matches = props.filter((n) => !q || n.statement.toLowerCase().includes(q) || (n.aliases ?? []).some((a) => a.toLowerCase().includes(q)));
+		const picked: typeof props = [];
+		const seen = new Set<string>();
+		if (wanted.size > 0) {
+			for (const n of props) {
+				if (wanted.has(n.id) && !seen.has(n.id)) { seen.add(n.id); picked.push(n); }
+			}
+		}
+		for (const n of matches) {
+			if (picked.length >= 80 && !wanted.has(n.id)) break;
+			if (!seen.has(n.id)) { seen.add(n.id); picked.push(n); }
+		}
+		const concepts: BridgeGraphConcept[] = picked.map((n) => ({ id: n.id, statement: n.statement, ...(n.aliases?.length ? { aliases: n.aliases } : {}) }));
 		return { concepts };
 	});
 
@@ -568,21 +751,20 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 	reg("architect.get", async ({ chatId, pathId }) => {
 		const model = activeModel ?? (await resolveArchitectModel(readConfig()));
 		const resolvedId = chatId ?? (pathId ? store.path(pathId)?.architectChatId ?? null : null);
-		if (!resolvedId) return { snapshot: null, activeChatId: activeArchChatId, model };
+		if (!resolvedId) return { snapshot: null, activeChatId: null, model };
 		try {
 			const snap = ctx.agents.get(resolvedId);
-			activeArchChatId = snap.id;
 			watchArchitect(snap.id);
 			return { snapshot: snap, activeChatId: snap.id, model };
 		} catch {
-			return { snapshot: null, activeChatId: activeArchChatId, model };
+			return { snapshot: null, activeChatId: null, model };
 		}
 	});
 
 	reg("architect.create", async ({ pathId }) => {
 		await ensureArchitect();
 		const snap = ctx.agents.create(ARCHITECT_DEFINITION_ID);
-		activeArchChatId = snap.id;
+		lastDispatchedArchChatId = snap.id;
 		watchArchitect(snap.id);
 		if (pathId) {
 			const p = store.path(pathId);
@@ -591,9 +773,15 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 		return { snapshot: snap };
 	});
 
-	reg("architect.send", async ({ chatId, text, requestId }) => {
+	reg("architect.send", async ({ chatId, text, requestId, pathId }) => {
 		await ensureArchitect();
-		activeArchChatId = chatId;
+		if (pathId) {
+			const p = store.path(pathId);
+			if (p && p.architectChatId !== chatId) {
+				store.savePath(parseLearningPath({ ...p, architectChatId: chatId, updatedAt: new Date().toISOString() }));
+			}
+		}
+		lastDispatchedArchChatId = chatId;
 		watchArchitect(chatId);
 		const snap = await ctx.agents.send(chatId, text, { requestId, purpose: "user" });
 		return { snapshot: snap };
@@ -613,16 +801,7 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 				: { followHostSlot: false, model, ...(thinkingLevel ? { thinkingLevel } : {}) },
 		});
 		ctx.config.set(nextCfg as unknown as Record<string, unknown>);
-		const hasRunning = (() => {
-			try { return ctx.agents.list().some((s) => s.status === "running"); } catch { return false; }
-		})();
-		let resolved = activeModel;
-		if (!hasRunning) {
-			architectReg?.unregister();
-			architectReg = null;
-			activeModel = null;
-			resolved = await ensureArchitect().catch(() => null);
-		}
+		const resolved = await ensureArchitect(true).catch(() => activeModel);
 		return { config: nextCfg, activeModel: resolved };
 	});
 
@@ -639,6 +818,9 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 			...(input.mapRevisitEnabled !== undefined ? { mapRevisitEnabled: input.mapRevisitEnabled } : {}),
 		});
 		ctx.config.set(next as unknown as Record<string, unknown>);
+		if (input.architect !== undefined) {
+			void ensureArchitect(true).catch(() => {});
+		}
 		broadcast(EVENT_SETTINGS_CHANGED, { event: "settings.changed", data: {} }, { kind: "settings" });
 		return { config: next };
 	});
@@ -656,10 +838,18 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 		ctx.rpc.registerStream({
 			name: STREAM_RPC_NAME,
 			inputSchema: StreamEventsInputSchema,
-			async *stream(_input, callCtx): AsyncIterable<PluginStreamChunk> {
+			async *stream(input, callCtx): AsyncIterable<PluginStreamChunk> {
+				const filter = (input ?? {}) as { architectChatId?: string; pathId?: string };
 				const queue: LearningPathStreamEvent[] = [];
 				let wake: (() => void) | null = null;
+				const matchesFilter = (ev: LearningPathStreamEvent): boolean => {
+					if (ev.event === "architect.progress" && filter.architectChatId && ev.data.id !== filter.architectChatId) return false;
+					if ((ev.event === "paths.changed" || ev.event === "workspace.changed") && filter.pathId && ev.data.pathId && ev.data.pathId !== filter.pathId) return false;
+					return true;
+				};
 				const push = (ev: LearningPathStreamEvent) => {
+					if (!matchesFilter(ev)) return;
+					if (queue.length >= MAX_STREAM_QUEUE) queue.shift();
 					queue.push(ev);
 					if (wake) { const w = wake; wake = null; w(); }
 				};
@@ -668,6 +858,8 @@ export async function activate(ctx: PluginBackendContextV2): Promise<() => void>
 				callCtx.signal.addEventListener("abort", onAbort, { once: true });
 				ctx.signal.addEventListener("abort", onAbort, { once: true });
 				try {
+					// Immediately flush HTTP 200 text/event-stream headers so the client never stalls on connect.
+					yield { event: "ready", data: { ts: new Date().toISOString() } };
 					while (!callCtx.signal.aborted && !ctx.signal.aborted) {
 						if (queue.length === 0) {
 							await new Promise<void>((resolve) => { wake = resolve; });

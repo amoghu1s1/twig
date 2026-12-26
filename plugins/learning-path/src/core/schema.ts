@@ -152,7 +152,7 @@ export type ErrorEntry = Static<typeof ErrorEntrySchema>;
 
 export const PivotSuggestionSchema = Type.Object({
 	id: S(128), status: PivotStatusSchema, proposalType: PivotProposalTypeSchema, title: S(300),
-	rationale: S(2000), createdAt: S(32, 20), resolvedAt: Opt(S(32, 20)), insertedNodeId: Opt(S(128)),
+	goal: Opt(S(4000)), rationale: S(2000), createdAt: S(32, 20), resolvedAt: Opt(S(32, 20)), insertedNodeId: Opt(S(128)),
 });
 export type PivotSuggestion = Static<typeof PivotSuggestionSchema>;
 
@@ -212,7 +212,6 @@ export const PluginConfigSchema = Type.Object({
 	graphContextEnabled: Opt(Type.Boolean()), mapRevisitEnabled: Opt(Type.Boolean()),
 });
 export type PluginConfig = Static<typeof PluginConfigSchema>;
-export type PluginSettings = PluginConfig;
 export const defaultPluginConfig = (): PluginConfig => ({ artifactDefaults: {} });
 
 // ─── Runtime Validation & Invariants ────────────────────────────────────────
@@ -317,10 +316,10 @@ export function parseLearningPath(value: unknown): LearningPath {
 		sp.references.forEach((r, i) => checkStrings(r, `path.sourceSpine.references[${i}]`));
 		checkUnique(sp.references, "path.sourceSpine.references", (r) => r.title);
 		sp.supplements?.forEach((s, i) => checkUploadedSource(s, `path.sourceSpine.supplements[${i}]`));
-		if (sp.supplements) checkUnique(sp.supplements, "path.sourceSpine.supplements", (s) => s.sourceId);
+		if (sp.supplements) checkUnique(sp.supplements, "path.sourceSpine.supplements", (s) => s.sourceId.toLowerCase());
 	} else if (sp.mode === "uploaded") {
 		sp.sources.forEach((s, i) => checkUploadedSource(s, `path.sourceSpine.sources[${i}]`));
-		checkUnique(sp.sources, "path.sourceSpine.sources", (s) => s.sourceId);
+		checkUnique(sp.sources, "path.sourceSpine.sources", (s) => s.sourceId.toLowerCase());
 		sp.supplements?.forEach((r, i) => checkStrings(r, `path.sourceSpine.supplements[${i}]`));
 		if (sp.supplements) checkUnique(sp.supplements, "path.sourceSpine.supplements", (r) => r.title);
 	} else {

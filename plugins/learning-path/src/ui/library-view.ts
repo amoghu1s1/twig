@@ -104,19 +104,26 @@ export function createLibraryView(
 				const errEl = el(dDoc, "p", "lp-inline-error");
 				errEl.hidden = true;
 				const actions = el(dDoc, "div", "lp-dialog-actions");
+				let busy = false;
+				const delBtn = btn(dDoc, "Delete path", async () => {
+					if (dSig.aborted || busy) return;
+					busy = true;
+					delBtn.disabled = true;
+					try {
+						await rpcCall(ctx, "paths.delete", { pathId: p.id });
+						handle?.dispose();
+						cb.onPathsChanged();
+					} catch (e) {
+						errEl.textContent = describeError(e);
+						errEl.hidden = false;
+					} finally {
+						busy = false;
+						delBtn.disabled = false;
+					}
+				}, { variant: "danger", size: "sm" });
 				actions.append(
 					btn(dDoc, "Cancel", () => handle?.dispose(), { variant: "ghost", size: "sm" }),
-					btn(dDoc, "Delete path", async () => {
-						if (dSig.aborted) return;
-						try {
-							await rpcCall(ctx, "paths.delete", { pathId: p.id });
-							handle?.dispose();
-							cb.onPathsChanged();
-						} catch (e) {
-							errEl.textContent = describeError(e);
-							errEl.hidden = false;
-						}
-					}, { variant: "danger", size: "sm" }),
+					delBtn,
 				);
 				box.append(errEl, actions);
 				body.append(box);
@@ -131,47 +138,24 @@ export function createLibraryView(
 		return `Reading · ${p.sourceSpine.readings[0]?.title ?? "Twig Reading"}`;
 	};
 
-	const render = (paths: readonly LearningPath[]) => {
-		latestPaths = paths;
-		if (disposed || signal.aborted) return;
-		container.replaceChildren();
+	let chipRowEl: HTMLElement | null = null;
+	let gridHostEl: HTMLElement | null = null;
+	let sortWrapEl: HTMLElement | null = null;
+	let shellMounted = false;
 
-		const root = el(doc, "div", "lp-library");
+	const renderChipsAndGrid = () => {
+		if (!chipRowEl || !gridHostEl || !sortWrapEl || disposed || signal.aborted) return;
+		const paths = latestPaths;
 
-		// Top editorial header
-		const header = el(doc, "header", "lp-lib-header");
-		const titleCol = el(doc, "div", "lp-lib-title-col");
-		titleCol.append(
-			el(doc, "h1", "lp-editorial-title", "Learning Paths"),
-			el(doc, "p", "lp-muted", "Source-grounded curricula with ungated mastery, error watchpoints, and interactive generative artifacts."),
+		sortWrapEl.replaceChildren(
+			segmentedControl<SortKey>(
+				doc,
+				"Sort learning paths",
+				[{ value: "updated", label: "Recently updated" }, { value: "title", label: "Title A–Z" }],
+				sortKey,
+				(next) => { sortKey = next; renderChipsAndGrid(); },
+			),
 		);
-		const actions = el(doc, "div", "lp-lib-actions");
-		actions.append(
-			btn(doc, "New Path", () => cb.onNewPath(), { variant: "primary", size: "sm", icon: ICONS.plus }),
-		);
-		header.append(titleCol, actions);
-		root.append(header);
-
-		// Filter toolbar (search + sort + folder/tag chips)
-		const toolbar = el(doc, "div", "lp-lib-toolbar");
-		const search = el(doc, "input", "lp-input lp-search-input");
-		search.type = "search";
-		search.placeholder = "Filter paths by title, goal, source, or tag…";
-		search.value = searchQuery;
-		search.setAttribute("aria-label", "Filter learning paths");
-		search.addEventListener("input", () => {
-			searchQuery = search.value;
-			renderGrid();
-		});
-		const sortCtrl = segmentedControl<SortKey>(
-			doc,
-			"Sort learning paths",
-			[{ value: "updated", label: "Recently updated" }, { value: "title", label: "Title A–Z" }],
-			sortKey,
-			(next) => { sortKey = next; render(latestPaths); },
-		);
-		toolbar.append(search, sortCtrl);
-		root.append(toolbar);
 
 		// Folder & tag chips
 		const folders = new Map<string, number>();
@@ -187,27 +171,26 @@ export function createLibraryView(
 			}
 		}
 
-		if (folders.size > 0 || tags.size > 0) {
-			const chipRow = el(doc, "div", "lp-chip-row");
-			chipRow.append(chipButton(doc, "All paths", activeFolder === "" && activeTag === null, () => { activeFolder = ""; activeTag = null; render(latestPaths); }, paths.length));
+		chipRowEl.replaceChildren();
+		const hasActiveFilter = activeFolder !== "" || activeTag !== null;
+		if (folders.size > 0 || tags.size > 0 || hasActiveFilter) {
+			chipRowEl.hidden = false;
+			chipRowEl.append(chipButton(doc, "All paths", !hasActiveFilter, () => { activeFolder = ""; activeTag = null; renderChipsAndGrid(); }, paths.length));
 			for (const [f, count] of [...folders.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-				chipRow.append(chipButton(doc, f, activeFolder === f, () => { activeFolder = activeFolder === f ? "" : f; render(latestPaths); }, count));
+				chipRowEl.append(chipButton(doc, f, activeFolder === f, () => { activeFolder = activeFolder === f ? "" : f; renderChipsAndGrid(); }, count));
 			}
 			if (folders.size > 0 && unfiledCount > 0) {
-				chipRow.append(chipButton(doc, "Unfiled", activeFolder === UNFILED, () => { activeFolder = activeFolder === UNFILED ? "" : UNFILED; render(latestPaths); }, unfiledCount));
+				chipRowEl.append(chipButton(doc, "Unfiled", activeFolder === UNFILED, () => { activeFolder = activeFolder === UNFILED ? "" : UNFILED; renderChipsAndGrid(); }, unfiledCount));
 			}
 			for (const [key, info] of [...tags.entries()].sort((a, b) => a[1].label.localeCompare(b[1].label))) {
-				chipRow.append(chipButton(doc, `#${info.label}`, activeTag === key, () => { activeTag = activeTag === key ? null : key; render(latestPaths); }, info.count));
+				chipRowEl.append(chipButton(doc, `#${info.label}`, activeTag === key, () => { activeTag = activeTag === key ? null : key; renderChipsAndGrid(); }, info.count));
 			}
-			root.append(chipRow);
+		} else {
+			chipRowEl.hidden = true;
 		}
 
-		const gridHost = el(doc, "div", "lp-lib-grid-host");
-		root.append(gridHost);
-		container.append(root);
-
-		const renderGrid = () => {
-			gridHost.replaceChildren();
+		const gridHost = gridHostEl;
+		gridHost.replaceChildren();
 			const q = searchQuery.trim().toLowerCase();
 			const filtered = paths.filter((p) => {
 				if (activeFolder === UNFILED && p.folder) return false;
@@ -300,6 +283,12 @@ export function createLibraryView(
 				const foot = el(doc, "footer", "lp-card-foot");
 				foot.append(
 					btn(doc, "Organize", () => openFilingDialog(p), { variant: "ghost", size: "xs", icon: ICONS.folder }),
+					btn(doc, "Export JSON", async () => {
+						try {
+							const exp = await rpcCall(ctx, "paths.export", { pathId: p.id, format: "json" });
+							downloadText(doc, exp.filename, exp.content, exp.mimeType);
+						} catch (e) { cb.onError(describeError(e)); }
+					}, { variant: "ghost", size: "xs" }),
 					btn(doc, "Export MD", async () => {
 						try {
 							const exp = await rpcCall(ctx, "paths.export", { pathId: p.id, format: "markdown" });
@@ -313,9 +302,48 @@ export function createLibraryView(
 				grid.append(card);
 			}
 			gridHost.append(grid);
-		};
+	};
 
-		renderGrid();
+	const render = (paths: readonly LearningPath[]) => {
+		latestPaths = paths;
+		if (disposed || signal.aborted) return;
+		if (!shellMounted) {
+			shellMounted = true;
+			container.replaceChildren();
+			const root = el(doc, "div", "lp-library");
+			const header = el(doc, "header", "lp-lib-header");
+			const titleCol = el(doc, "div", "lp-lib-title-col");
+			titleCol.append(
+				el(doc, "h1", "lp-editorial-title", "Learning Paths"),
+				el(doc, "p", "lp-muted", "Source-grounded curricula with ungated mastery, error watchpoints, and interactive generative artifacts."),
+			);
+			const actions = el(doc, "div", "lp-lib-actions");
+			actions.append(btn(doc, "New Path", () => cb.onNewPath(), { variant: "primary", size: "sm", icon: ICONS.plus }));
+			header.append(titleCol, actions);
+			root.append(header);
+
+			const toolbar = el(doc, "div", "lp-lib-toolbar");
+			const search = el(doc, "input", "lp-input lp-search-input");
+			search.type = "search";
+			search.placeholder = "Filter paths by title, goal, source, or tag…";
+			search.value = searchQuery;
+			search.setAttribute("aria-label", "Filter learning paths");
+			search.addEventListener("input", () => {
+				searchQuery = search.value;
+				renderChipsAndGrid();
+			});
+			sortWrapEl = el(doc, "div", "lp-sort-wrap");
+			toolbar.append(search, sortWrapEl);
+			root.append(toolbar);
+
+			chipRowEl = el(doc, "div", "lp-chip-row");
+			root.append(chipRowEl);
+
+			gridHostEl = el(doc, "div", "lp-lib-grid-host");
+			root.append(gridHostEl);
+			container.append(root);
+		}
+		renderChipsAndGrid();
 	};
 
 	const dispose = () => {

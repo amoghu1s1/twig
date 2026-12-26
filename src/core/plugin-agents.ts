@@ -22,7 +22,9 @@ export type PluginAgentTool = {
 	}
 	| {
 		kind?: "server";
-		execute: AgentTool<any>["execute"];
+		execute: (
+			...args: [...Parameters<AgentTool<any>["execute"]>, context?: { readonly sessionId: string; readonly definitionId: string }]
+		) => ReturnType<AgentTool<any>["execute"]>;
 		/** A successful ordinary tool may return its result and pause the run. */
 		endRun?: boolean;
 	}

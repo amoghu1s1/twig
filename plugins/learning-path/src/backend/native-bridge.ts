@@ -32,7 +32,7 @@ import {
 } from "../core/framework.ts";
 import type { LearningPathStore } from "../core/store.ts";
 import { CHILD_PIVOT_TYPES, GRAPH_SEARCH_TOOL_NAME, type ChildPivotType } from "../core/tool-names.ts";
-import { ARTIFACT_PROBLEM_DEFINITIONS, ARTIFACT_QUESTION_DEFINITIONS } from "../ui/artifact-widgets.ts";
+import { ARTIFACT_PROBLEM_DEFINITIONS, ARTIFACT_QUESTION_DEFINITIONS } from "../core/artifact-definitions.ts";
 
 const NATIVE_AGENTS: readonly PluginAgentKind[] = ["prober", "teacher", "practice"];
 const DEFAULT_WS_CHUNK = 8_000;
@@ -74,20 +74,38 @@ function nativeChatExists(ctx: PluginBackendContextV2, chatId: string): boolean 
 	try { return ctx.learning.getSession(chatId) !== null; } catch { return false; }
 }
 
+const GRAPH_CACHE_TTL_MS = 2_000;
+let cachedGraph: { at: number; nodes: ReturnType<PluginBackendContextV2["learning"]["graph"]>["nodes"] } | null = null;
+
+export function invalidateNativeGraphCache(): void {
+	cachedGraph = null;
+}
+
 function safeGraphPropositions(ctx: PluginBackendContextV2) {
 	try {
-		const snap = ctx.learning.graph();
-		return (snap.nodes ?? []).filter((n) => (n as { kind?: string }).kind !== "implication" && typeof n.statement === "string" && n.statement.trim().length > 0);
+		const now = Date.now();
+		if (!cachedGraph || now - cachedGraph.at > GRAPH_CACHE_TTL_MS) {
+			const snap = ctx.learning.graph();
+			cachedGraph = {
+				at: now,
+				nodes: (snap.nodes ?? []).filter((n) => !n.id.startsWith("arg_") && typeof n.statement === "string" && n.statement.trim().length > 0),
+			};
+		}
+		return cachedGraph.nodes;
 	} catch { return []; }
+}
+
+function isSavedRelationalMapItem(item: { kind: string; title: string }): boolean {
+	return item.kind === "session_artifact" && item.title.toLowerCase().includes("relational map");
 }
 
 function savedRelationalMaps(store: LearningPathStore, pathId: string, excludeNodeId: string): SavedMapReference[] {
 	const ws = store.workspace(pathId);
 	if (!ws) return [];
 	return ws.items
-		.filter((i) => i.kind === "session_artifact" && i.title.toLowerCase().includes("relational map") && !i.links.some((l) => l.to === excludeNodeId))
+		.filter((i) => isSavedRelationalMapItem(i) && !i.links.some((l) => l.to === excludeNodeId))
 		.slice(-5)
-		.map((i) => ({ title: i.title, addedAt: i.addedAt }));
+		.map((i) => ({ id: i.id, title: i.title, addedAt: i.addedAt }));
 }
 
 function buildBriefFor(ctx: PluginBackendContextV2, opts: NativeBridgeOptions, located: LocatedChat, chatId: string, agent: PluginAgentKind): string {
@@ -260,8 +278,8 @@ export function createNativeTools(
 			const items = opts.store.workspace(cur.path.id)?.items ?? [];
 			const item = items.find((i) => i.id === p.itemId);
 			if (!item) return err(`Unknown workspace item "${p.itemId}".`);
-			if (!item.links.some((l) => l.to === cur.node.id)) {
-				return err(`Workspace item "${item.title}" is not linked to node "${cur.node.id}". Only node-linked items are readable.`);
+			if (!item.links.some((l) => l.to === cur.node.id) && !isSavedRelationalMapItem(item)) {
+				return err(`Workspace item "${item.title}" is not linked to node "${cur.node.id}". Only node-linked items or saved relational maps from this path are readable.`);
 			}
 			const markdown = item.kind === "source" && item.sourceId
 				? opts.store.readSource(item.sourceId)
@@ -338,7 +356,7 @@ export function registerNativeBridge(ctx: PluginBackendContextV2, opts: NativeBr
 					return; // Strictly no-op on unlinked chats
 				}
 				const brief = buildBriefFor(ctx, opts, located, pCtx.chatId, pCtx.agent);
-				return { append: `\n\n${brief}` };
+				return { append: brief };
 			}),
 		);
 	}

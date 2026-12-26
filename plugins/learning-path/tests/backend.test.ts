@@ -26,9 +26,10 @@ function makeMockBackendContext(dataDirectory: string) {
 	const emitted: Array<{ topic: string; data: unknown }> = [];
 	const appEventListeners: Array<(ev: { type: string }) => void> = [];
 	const graphListeners: Array<() => void> = [];
-	const chats = new Map<string, { id: string; title: string; kind?: "teach" | "practice"; updatedAt: string }>([
+	const chats = new Map<string, { id: string; title: string; kind?: "teach" | "practice" | "capstone"; updatedAt: string }>([
 		["chat-linked", { id: "chat-linked", title: "LDE Teach", kind: "teach", updatedAt: "2026-12-25T10:00:00.000Z" }],
 		["chat-unlinked", { id: "chat-unlinked", title: "Random Chat", kind: "teach", updatedAt: "2026-12-25T10:00:00.000Z" }],
+		["chat-capstone", { id: "chat-capstone", title: "Capstone", kind: "capstone", updatedAt: "2026-12-25T10:00:00.000Z" }],
 	]);
 	const readings = [
 		{ id: "read-1", kind: "overview", mode: "local", status: "ready", title: "OSTEP Ch. 6", body: "Trap tables explained.", updatedAt: "2026-12-25T09:00:00.000Z", createdAt: "2026-12-25T09:00:00.000Z", anchor: {}, snapshot: {} },
@@ -93,13 +94,18 @@ function makeMockBackendContext(dataDirectory: string) {
 			dispose: async () => {},
 		},
 		inference: {
-			catalog: async () => ({ slots: { strong: { provider: "anthropic", id: "claude-sonnet-4-5" } }, models: [] }),
+			catalog: async () => ({ slots: { strong: { model: { provider: "anthropic", id: "claude-sonnet-4-5" } } }, models: [] }),
 		},
 		learning: {
 			directory: dataDirectory,
 			listSessions: () => [...chats.values()],
 			getSession: (id: string) => chats.get(id) ?? null,
-			graph: () => ({ nodes: [{ id: "g-1", statement: "Trap table maps trap numbers to handlers.", source: "other-chat" }] }),
+			graph: () => ({
+				nodes: [
+					{ id: "g-1", statement: "Trap table maps trap numbers to handlers.", source: "other-chat" },
+					{ id: "arg_123", statement: "Internal implication node should never leak.", source: "other-chat" },
+				],
+			}),
 			readGraphFile: () => [],
 			listReadings: () => readings,
 			getReading: (id: string) => readings.find((r) => r.id === id) ?? null,
@@ -148,6 +154,27 @@ test("v2 backend wires typed RPCs, middleware.onPrompt isolation, link-scoped to
 		assert.equal(mock.pDefs.length, 5);
 		assert.equal(mock.promptHooks.length, 1);
 		assert.ok(mock.streams.has("events.stream"));
+
+		// CRIT-01: SSE events.stream immediately emits a "ready" event on connect
+		const streamDef = mock.streams.get("events.stream")!;
+		const streamAc = new AbortController();
+		const iter = streamDef.stream({}, { pluginId: "learning-path", signal: streamAc.signal })[Symbol.asyncIterator]();
+		const first = await iter.next();
+		assert.equal(first.done, false);
+		assert.equal((first.value as { event?: string }).event, "ready");
+		streamAc.abort();
+		await iter.return?.();
+
+		// HIGH-01: arg_* implication nodes are filtered from bridge.graphConcepts
+		const graphRes = await mock.callRpc<{ concepts: Array<{ id: string }> }>("bridge.graphConcepts", {});
+		assert.deepEqual(graphRes.concepts.map((c) => c.id), ["g-1"]);
+
+		// MED-01 & MED-02: sessions.available excludes capstone; sessions.link validates existence/capstone/kind
+		const avail = await mock.callRpc<{ sessions: Array<{ chatId: string }> }>("sessions.available", {});
+		assert.equal(avail.sessions.some((s) => s.chatId === "chat-capstone"), false);
+		await assert.rejects(() => mock.callRpc("sessions.link", { pathId: "path-os", nodeId: "n1", chatId: "chat-missing", kind: "teaching" }), /Unknown chat/);
+		await assert.rejects(() => mock.callRpc("sessions.link", { pathId: "path-os", nodeId: "n1", chatId: "chat-capstone", kind: "teaching" }), /Capstone/);
+		await assert.rejects(() => mock.callRpc("sessions.link", { pathId: "path-os", nodeId: "n1", chatId: "chat-unlinked", kind: "practice" }), /mismatch/);
 
 		// Link chat-linked to n1 and attach a workspace note
 		await mock.callRpc("sessions.link", { pathId: "path-os", nodeId: "n1", chatId: "chat-linked", kind: "teaching" });

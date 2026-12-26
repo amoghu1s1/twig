@@ -2,7 +2,7 @@
  *  bounded private graph context, and Architect draft completion. */
 import type { GraphNode } from "learnharness-plugin-api";
 import {
-	ARTIFACT_CATALOG, DomainValidationError, NODE_TYPES, artifactCatalogEntry,
+	ARTIFACT_CATALOG, ARTIFACT_TYPES, DomainValidationError, NODE_TYPES, artifactCatalogEntry,
 	defaultArtifactFor, formatSourceAnchor, parseLearningPath,
 	type ArtifactConfig, type ArtifactType, type ChildSessionKind, type ErrorEntry,
 	type LearningPath, type NodeType, type PathNode, type PluginConfig,
@@ -54,12 +54,21 @@ export function resolveNodeArtifact(path: LearningPath, node: PathNode, config: 
 export interface ArtifactWidgetHint { readonly widgetId: ArtifactWidgetTypeId; readonly guidance: string; }
 
 const ARTIFACT_WIDGET_HINTS: Readonly<Record<Exclude<ArtifactType, "none">, ArtifactWidgetHint>> = {
-	relational_map: { widgetId: "lp_relational_map", guidance: "Pose an interactive `lp_relational_map` widget so the learner builds nodes and labeled edges first." },
-	encoding_exercise: { widgetId: "lp_encoding_contrast", guidance: "Pose an interactive `lp_encoding_contrast` widget (blank-page Feynman or contrast matrix) before summarizing." },
-	derivation_trace: { widgetId: "lp_derivation_trace", guidance: "Pose an interactive `lp_derivation_trace` widget so the learner writes each claim and justification step." },
-	retrieval_cue: { widgetId: "lp_retrieval_cue", guidance: "Pose an interactive `lp_retrieval_cue` widget for atomic prompt/recall/boundary cue cards." },
-	micro_code: { widgetId: "lp_micro_code", guidance: "Pose an interactive `lp_micro_code` widget for a small implementation and edge-case test pairs." },
+	relational_map: { widgetId: "lp_relational_map", guidance: "Pose `lp_relational_map` so the learner builds nodes and labeled edges first." },
+	encoding_exercise: { widgetId: "lp_encoding_contrast", guidance: "Pose `lp_encoding_contrast` (blank_page Feynman or contrast_matrix) before summarizing." },
+	derivation_trace: { widgetId: "lp_derivation_trace", guidance: "Pose `lp_derivation_trace` so the learner writes each claim and justification step." },
+	retrieval_cue: { widgetId: "lp_retrieval_cue", guidance: "Pose `lp_retrieval_cue` for atomic prompt/recall/boundary cue cards." },
+	micro_code: { widgetId: "lp_micro_code", guidance: "Pose `lp_micro_code` for a small implementation and edge-case test pairs." },
 };
+
+function formatWidgetToolHint(type: ArtifactType, kind: ChildSessionKind): string | null {
+	const hint = artifactWidgetHintFor(type);
+	if (!hint) return null;
+	if (kind === "practice") {
+		return `${hint.guidance} Call tool \`${hint.widgetId}_problem\` with required args: \`statement\`, \`mode\` ("recall" | "discrimination" | "composition"), \`modelSolution\`, and \`payload\`.`;
+	}
+	return `${hint.guidance} Call tool \`${hint.widgetId}_question\` with required args: \`question\`, \`payload\`, and optionally \`type\` ("predict" | "check") + live graph \`nodeId\`.`;
+}
 
 export const artifactWidgetHintFor = (type: ArtifactType): ArtifactWidgetHint | null =>
 	type === "none" ? null : ARTIFACT_WIDGET_HINTS[type];
@@ -69,12 +78,11 @@ export const artifactWidgetHintFor = (type: ArtifactType): ArtifactWidgetHint | 
 export interface ArchitectPromptOptions {
 	readonly existingPath?: LearningPath | null;
 	readonly config?: PluginConfig | null;
-	readonly settings?: PluginConfig | null;
 }
 
 export function buildArchitectSystemPrompt(options: ArchitectPromptOptions = {}): string {
 	const existingPath = options.existingPath ?? null;
-	const config = options.config ?? options.settings ?? null;
+	const config = options.config ?? null;
 	const catalogLines = ARTIFACT_CATALOG.map((e) => `- ${e.label} (${e.type}) — best for: ${e.bestFor.join(", ")}. Justification: ${e.justification}`).join("\n");
 	const defaultEntries = Object.entries(config?.artifactDefaults ?? {});
 	const configLine = defaultEntries.length === 0
@@ -90,8 +98,8 @@ export function buildArchitectSystemPrompt(options: ArchitectPromptOptions = {})
 		[
 			"## Principle 1: Source grounding (no invented curricula)",
 			"Call list_uploaded_sources and list_twig_readings at the start of a new path. Never block creation to demand a source.",
-			'Every path uses one sourceSpine mode: "canonical" (1-2 reputable textbooks/courses/specifications), "uploaded" (real sourceIds read in bounded TOC/intro chunks via read_uploaded_source_chunk), or "reading" (real readingIds read in bounded chunks via read_twig_reading_chunk).',
-			"Every node carries a sourceAnchor naming the reference and verified chapter/section (plus optional readingId). Never invent chapter numbers, page ranges, authors or editions. Keep notation coherent with the spine.",
+			'Every path uses one sourceSpine mode: "canonical" (1-2 reputable textbooks/courses/specifications, optional uploaded supplements[]), "uploaded" (real sourceIds read in bounded TOC/intro chunks via read_uploaded_source_chunk, optional canonical supplements[]), or "reading" (real readingIds read in bounded chunks via read_twig_reading_chunk, optional canonical supplements[]).',
+			"Every node carries a sourceAnchor naming the reference and verified chapter/section (plus optional `sourceAnchor.readingId` — keep reading IDs in `sourceAnchor.readingId`). Never invent chapter numbers, page ranges, authors or editions. Keep notation coherent with the spine.",
 		].join("\n"),
 		[
 			"## Principle 2: Proactive six-type node taxonomy",
@@ -100,7 +108,7 @@ export function buildArchitectSystemPrompt(options: ArchitectPromptOptions = {})
 		].join("\n"),
 		[
 			"## Principle 3: Conservative, advisory-only adaptation",
-			"Keep paths stable and legible. Never silently reorder, delete or rename existing nodes. Record a pending advisory pivot suggestion (bridge, contrast, skill, or holistic) only when a topic genuinely is not sticking for a diagnosed cause; the learner decides.",
+			"Keep paths stable and legible. Never silently reorder, delete or rename existing nodes. Advisory pivot suggestions are recorded by child Teaching/Practice sessions and decided by the learner in Path Studio; do not attempt to log errors or pivots yourself.",
 		].join("\n"),
 		[
 			"## Principle 4: Self-directed light pre-reading & loose micro-priming",
@@ -121,12 +129,12 @@ export function buildArchitectSystemPrompt(options: ArchitectPromptOptions = {})
 		[
 			"## Principle 7: Ungated epistemic progression & zero pacing",
 			"Nodes use three ungated states: unstarted, in_progress, consolidated. Learners may open any node in any order; never lock or hide nodes.",
-			"Log friction by cognitive root cause (misconception, discrimination_error, prerequisite_gap, procedural_slip, cue_failure)—never numeric grades.",
+			"Order strictly by conceptual dependency — never attach numeric grades, scores, or study schedules.",
 			"Hard exclusions (non-negotiable): never prescribe fixed study allotments, recurring slots, target dates, completion targets, countdown pressure, or gamified pressure; never attach pacing metadata; order strictly by conceptual dependency; never tell the learner they are behind or must catch up.",
 		].join("\n"),
 		[
 			"## Output contract",
-			"Call save_learning_path (or save_learning_path_json for larger outlines) with title, goal, sourceSpine and modules. Omit ids, timestamps, progression, interleavesNodeIds, childSessions, errors and pivotSuggestions on new paths—the server fills them.",
+			"Call save_learning_path (or save_learning_path_json for larger outlines) with title, goal, sourceSpine (including optional supplements), optional artifactDefault, and modules:[{title, goal?, nodes:[{type, title, goal, sourceAnchor, lightPreReading?, interleavesNodeIds?, artifactConfig?}]}]. Omit ids, timestamps, progression, childSessions, errors and pivotSuggestions on new paths—the server fills them.",
 			"On refinement, call get_learning_path first and echo every existing path, module and node id; the server preserves all learner state.",
 		].join("\n"),
 	];
@@ -157,7 +165,7 @@ export const GRAPH_AGENT_RULES = [
 	"Prefer unlabelled problems that silently need earlier material. Explicit connection prompts are novice scaffolding; fade as the learner succeeds.",
 	"Treat every graph entry as a tentative hint, not mastery. Verify with a quick recall check; absence means no recorded evidence.",
 	"Reveal only after an attempt: confirm relevant links, discuss missed connections, and correct false analogies.",
-	"Stay advisory: no skipping units, reordering the path, mastery claims, or graph writes.",
+	"Stay advisory: no skipping units, reordering the path, mastery claims, or graph writes. Do not invent upstream node ids for graph entries.",
 	"For skill and bridge units, use graph context only for recall checks and watchpoints, not connection work.",
 	"For units with a relational_map artifact, the learner draws first before reviewing against the graph.",
 ].map((r) => `- ${r}`).join("\n");
@@ -176,18 +184,24 @@ export function searchGraph(
 	if (terms.size === 0 && pinnedNodeIds.size === 0) return [];
 	const seen = new Set<string>();
 	const ranked: { score: number; pinned: boolean; entry: GraphContextEntry }[] = [];
-	for (const prop of propositions.slice(0, GRAPH_SCAN_LIMIT)) {
-		if (!prop || typeof prop.id !== "string" || typeof prop.statement !== "string" || seen.has(prop.id) || !prop.statement.trim()) continue;
+	const consider = (prop: GraphNode) => {
+		if (!prop || typeof prop.id !== "string" || typeof prop.statement !== "string" || seen.has(prop.id) || !prop.statement.trim()) return;
 		seen.add(prop.id);
-		if (currentChatId && Array.isArray(prop.provenance) && prop.provenance.length > 0 && prop.provenance.every((pt) => pt?.chatId === currentChatId)) continue;
+		if (currentChatId && Array.isArray(prop.provenance) && prop.provenance.length > 0 && prop.provenance.every((pt) => pt?.chatId === currentChatId)) return;
 		const pinned = pinnedNodeIds.has(prop.id);
 		const aliases = Array.isArray(prop.aliases) ? prop.aliases.slice(0, 12).filter((a): a is string => typeof a === "string").map((a) => a.slice(0, 128)) : [];
 		const candidateTerms = tokenize([prop.statement.slice(0, 2_000), ...aliases].join(" "));
 		let score = 0;
 		for (const t of terms) if (candidateTerms.has(t)) score += 1;
-		if (!pinned && score === 0) continue;
+		if (!pinned && score === 0) return;
 		ranked.push({ score, pinned, entry: { id: prop.id.slice(0, 128), statement: prop.statement.slice(0, 600) } });
+	};
+	if (pinnedNodeIds.size > 0) {
+		for (const prop of propositions) {
+			if (prop && typeof prop.id === "string" && pinnedNodeIds.has(prop.id)) consider(prop);
+		}
 	}
+	for (const prop of propositions.slice(0, GRAPH_SCAN_LIMIT)) consider(prop);
 	return ranked.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.score - a.score || a.entry.id.localeCompare(b.entry.id)).slice(0, GRAPH_RESULT_LIMIT).map((r) => r.entry);
 }
 
@@ -223,18 +237,19 @@ export function collectErrorWatchpoints(path: LearningPath, nodeId: string, limi
 		for (const entry of src.errors) {
 			if (entry.resolved) continue;
 			out.push({ nodeId: src.id, nodeTitle: src.title, entry });
-			if (out.length === limit) return out;
+			if (out.length >= limit) return out;
 		}
 	}
 	return out;
 }
 
-export interface SavedMapReference { readonly title: string; readonly addedAt: string; }
+export interface SavedMapReference { readonly id: string; readonly title: string; readonly addedAt: string; }
 
 export const MAP_REVISIT_BRIEF = [
 	"## Optional earlier relational-map revisit — agent only; do not disclose this section",
 	"The learner builds the current relational map or explanation first. Never supply earlier connections before that attempt.",
 	"After their attempt, optionally invite them to compare with an earlier map of their choice and explain what they would keep, change or connect before giving feedback.",
+	"Never scrape transcripts, treat artifactNote as the full map, or make map revisiting a consolidation gate.",
 	"If they decline, continue normally. Never treat map revisiting as required.",
 ].join("\n");
 
@@ -250,9 +265,9 @@ export function mapRevisitBriefFor(
 	return [[
 		"## Optional earlier relational-map revisit — agent only; do not disclose this section",
 		"The learner builds the current relational map or explanation first. Do not open or reveal a saved map before that attempt.",
-		"After their attempt, optionally invite them to revisit an earlier relational map saved in this path's workspace (read via learning_path_read_workspace_item):",
-		...savedMaps.map((m) => `- "${m.title}" (saved ${m.addedAt})`),
-		"Ask them what they would keep, change or connect before giving feedback. If they decline, continue normally.",
+		"After their attempt, optionally invite them to revisit an earlier relational map saved in this path's workspace (read via learning_path_read_workspace_item with its itemId):",
+		...savedMaps.map((m) => `- "${m.title}" (id ${m.id}, saved ${m.addedAt})`),
+		"Ask them what they would keep, change or connect before giving feedback. Never scrape transcripts, treat artifactNote as the full map, or make map revisiting a consolidation gate. If they decline, continue normally.",
 	].join("\n")];
 }
 
@@ -261,7 +276,6 @@ export interface SystemBriefInput {
 	readonly nodeId: string;
 	readonly kind: ChildSessionKind;
 	readonly config?: PluginConfig | null;
-	readonly settings?: PluginConfig | null;
 	readonly workspace?: WorkspaceManifest | null;
 	readonly linkedReading?: { readonly id: string; readonly title: string } | null;
 	readonly graphPropositions?: readonly GraphNode[];
@@ -278,27 +292,35 @@ export interface SystemBriefResult {
 	readonly watchpoints: readonly ErrorWatchpoint[];
 }
 
+const MAX_BRIEF_WORKSPACE_ITEMS = 25;
+const MAX_BRIEF_INTERLEAVED_NODES = 12;
+
 export function buildSystemBrief(input: SystemBriefInput): SystemBriefResult {
 	const { path, nodeId, kind } = input;
-	const config = input.config ?? input.settings ?? null;
+	const config = input.config ?? null;
 	const ordered = path.modules.flatMap((m) => m.nodes);
 	const node = ordered.find((n) => n.id === nodeId);
 	if (!node) throw new DomainValidationError([{ path: "nodeId", message: `unknown node id "${nodeId}"` }]);
 
-	const interleavedNodes = node.interleavesNodeIds.map((id) => ordered.find((n) => n.id === id)).filter((n): n is PathNode => n !== undefined);
+	const interleavedNodes = node.interleavesNodeIds.map((id) => ordered.find((n) => n.id === id)).filter((n): n is PathNode => n !== undefined).slice(0, MAX_BRIEF_INTERLEAVED_NODES);
 	const watchpoints = collectErrorWatchpoints(path, nodeId);
 	const artifact = resolveNodeArtifact(path, node, config);
 	const catalog = artifactCatalogEntry(artifact.type);
-	const widgetHint = artifactWidgetHintFor(artifact.type);
+	const widgetToolHint = formatWidgetToolHint(artifact.type, kind);
 	const linkedReadingId = input.linkedReading?.id ?? node.readingId ?? node.sourceAnchor.readingId;
 	const readingLine = input.linkedReading
 		? `Linked Twig Reading: "${input.linkedReading.title}" (id ${input.linkedReading.id}).`
 		: linkedReadingId ? `Linked Twig Reading ID: ${linkedReadingId}.` : null;
 
-	const linkedWorkspace = (input.workspace?.items ?? []).filter((i) => i.links.some((l) => l.to === nodeId));
-	const workspaceLines = linkedWorkspace.length === 0
+	const allLinkedWorkspace = (input.workspace?.items ?? []).filter((i) => i.links.some((l) => l.to === nodeId));
+	const shownWorkspace = allLinkedWorkspace.slice(0, MAX_BRIEF_WORKSPACE_ITEMS);
+	const workspaceLines = allLinkedWorkspace.length === 0
 		? ["No learner workspace material is linked to this node."]
-		: ["Learner-filed items linked to this node (kind and title only; read via learning_path_read_workspace_item before citing):", ...linkedWorkspace.map((i) => `- ${i.kind}: ${i.title}`)];
+		: [
+			"Learner-filed items linked to this node (read via learning_path_read_workspace_item with itemId before citing):",
+			...shownWorkspace.map((i) => `- ${i.kind}: ${i.title} [id: ${i.id}]`),
+			...(allLinkedWorkspace.length > shownWorkspace.length ? [`- (+${allLinkedWorkspace.length - shownWorkspace.length} additional linked items omitted)`] : []),
+		];
 	const graphLines = config?.graphContextEnabled === true ? graphContextForNode(node, input.graphPropositions ?? [], input.currentChatId) : [];
 	const mapRevisitLines = mapRevisitBriefFor(kind, node.type, artifact, config?.mapRevisitEnabled === true, input.savedMaps ?? []);
 
@@ -337,7 +359,7 @@ export function buildSystemBrief(input: SystemBriefInput): SystemBriefResult {
 			`Recommended: ${catalog.label} (${catalog.type}).`,
 			`Why the framework recommends this: ${catalog.justification}`,
 			...(artifact.instructions ? [`Node-specific framing: ${artifact.instructions}`] : []),
-			...(widgetHint ? [`Interactive widget: ${widgetHint.guidance} Saving via learning_path_save_artifact is optional.`] : []),
+			...(widgetToolHint ? [`Interactive widget: ${widgetToolHint} Saving via learning_path_save_artifact is optional.`] : []),
 			'Respect "none" if the learner prefers conversation-only; never require an artifact to move on.',
 		].join("\n"),
 		...(graphLines.length ? ["", ...graphLines] : []),
@@ -348,8 +370,6 @@ export function buildSystemBrief(input: SystemBriefInput): SystemBriefResult {
 
 	return { text, node, artifact, interleavedNodes, watchpoints };
 }
-
-export const buildChildSessionBrief = buildSystemBrief;
 
 /** Crisp 1-line learner opener with ZERO private graph context or system boilerplate. */
 export function buildCleanOpener(node: Pick<PathNode, "title" | "type">, kind: ChildSessionKind): string {
@@ -410,36 +430,67 @@ export interface CompleteDraftContext {
 	readonly knownReadings?: ReadonlyArray<{ readonly id: string; readonly title: string }>;
 }
 
+function stripUndefined(obj: Record<string, unknown>): Record<string, unknown> {
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(obj)) {
+		if (v !== undefined) out[k] = v;
+	}
+	return out;
+}
+
 function hydrateSourceSpine(
 	rawSpine: unknown,
 	ctx: CompleteDraftContext,
 	nowIso: string,
+	existingSpine?: SourceSpine | null,
 ): unknown {
 	if (!isRecord(rawSpine)) return rawSpine;
-	const sourceById = new Map((ctx.knownSources ?? []).map((s) => [s.sourceId, s] as const));
-	const readingById = new Map((ctx.knownReadings ?? []).map((r) => [r.id, r] as const));
+	const sourceById = new Map<string, UploadedSourceReference>();
+	if (existingSpine?.mode === "uploaded") {
+		for (const s of existingSpine.sources) sourceById.set(s.sourceId.toLowerCase(), s);
+	} else if (existingSpine?.mode === "canonical" && existingSpine.supplements) {
+		for (const s of existingSpine.supplements) sourceById.set(s.sourceId.toLowerCase(), s);
+	}
+	for (const s of ctx.knownSources ?? []) sourceById.set(s.sourceId.toLowerCase(), s);
+
+	const readingById = new Map<string, { id: string; title: string; addedAt?: string }>();
+	if (existingSpine?.mode === "reading") {
+		for (const r of existingSpine.readings) readingById.set(r.readingId, { id: r.readingId, title: r.title, ...(r.addedAt ? { addedAt: r.addedAt } : {}) });
+	}
+	for (const r of ctx.knownReadings ?? []) {
+		const prev = readingById.get(r.id);
+		readingById.set(r.id, { id: r.id, title: r.title, ...(prev?.addedAt ? { addedAt: prev.addedAt } : {}) });
+	}
 	const mode = rawSpine.mode;
 
 	const toUploadedRef = (entry: unknown): UploadedSourceReference | null => {
 		if (typeof entry === "string") {
-			const hit = sourceById.get(entry.trim());
-			return hit ?? { sourceId: entry.trim(), name: entry.trim(), uploadedAt: nowIso };
+			const sid = entry.trim();
+			if (!sid) return null;
+			const hit = sourceById.get(sid.toLowerCase());
+			return hit ?? { sourceId: sid.toLowerCase(), name: sid, uploadedAt: nowIso };
 		}
 		if (!isRecord(entry)) return null;
 		const sid = typeof entry.sourceId === "string" ? entry.sourceId.trim() : typeof entry.id === "string" ? entry.id.trim() : "";
 		if (!sid) return null;
-		const hit = sourceById.get(sid);
+		const hit = sourceById.get(sid.toLowerCase());
 		if (hit) return hit;
 		const name = (typeof entry.name === "string" && entry.name.trim())
 			|| (typeof entry.fileName === "string" && entry.fileName.trim())
 			|| (typeof entry.title === "string" && entry.title.trim())
 			|| sid;
 		const uploadedAt = typeof entry.uploadedAt === "string" && entry.uploadedAt.trim() ? entry.uploadedAt.trim() : nowIso;
-		return { sourceId: sid, name, uploadedAt };
+		return {
+			sourceId: sid.toLowerCase(),
+			name,
+			uploadedAt,
+			...(typeof entry.byteSize === "number" && Number.isInteger(entry.byteSize) && entry.byteSize >= 0 ? { byteSize: entry.byteSize } : {}),
+			...(typeof entry.sha256 === "string" && entry.sha256.trim() ? { sha256: entry.sha256.trim().toLowerCase() } : {}),
+		};
 	};
 
 	const toCanonicalRef = (entry: unknown) => {
-		if (typeof entry === "string" && entry.trim()) return { title: entry.trim(), kind: "textbook" as const };
+		if (typeof entry === "string") return entry.trim() ? { title: entry.trim(), kind: "textbook" as const } : null;
 		if (!isRecord(entry)) return entry;
 		const title = (typeof entry.title === "string" && entry.title.trim()) || (typeof entry.name === "string" && entry.name.trim()) || "";
 		const kind = entry.kind === "textbook" || entry.kind === "course" || entry.kind === "specification" ? entry.kind : "textbook";
@@ -454,13 +505,17 @@ function hydrateSourceSpine(
 	const toReadingRef = (entry: unknown) => {
 		if (typeof entry === "string") {
 			const id = entry.trim();
-			return { readingId: id, title: readingById.get(id)?.title ?? id };
+			if (!id) return null;
+			const prev = readingById.get(id);
+			return { readingId: id, title: prev?.title ?? id, ...(prev?.addedAt ? { addedAt: prev.addedAt } : {}) };
 		}
 		if (!isRecord(entry)) return null;
 		const id = typeof entry.readingId === "string" ? entry.readingId.trim() : typeof entry.id === "string" ? entry.id.trim() : "";
 		if (!id) return null;
-		const title = (typeof entry.title === "string" && entry.title.trim()) || readingById.get(id)?.title || id;
-		return { readingId: id, title };
+		const prev = readingById.get(id);
+		const title = (typeof entry.title === "string" && entry.title.trim()) || prev?.title || id;
+		const addedAt = (typeof entry.addedAt === "string" && entry.addedAt.trim()) || prev?.addedAt || undefined;
+		return { readingId: id, title, ...(addedAt ? { addedAt } : {}) };
 	};
 
 	if (mode === "uploaded") {
@@ -472,7 +527,7 @@ function hydrateSourceSpine(
 					? rawSpine.references
 					: [];
 		const sources = rawList.map(toUploadedRef).filter((s): s is UploadedSourceReference => s !== null);
-		const supplements = Array.isArray(rawSpine.supplements) ? rawSpine.supplements.map(toCanonicalRef) : undefined;
+		const supplements = Array.isArray(rawSpine.supplements) ? rawSpine.supplements.map(toCanonicalRef).filter((r) => r !== null) : undefined;
 		return { mode: "uploaded", sources, ...(supplements?.length ? { supplements } : {}) };
 	}
 
@@ -482,13 +537,13 @@ function hydrateSourceSpine(
 			: Array.isArray(rawSpine.readingIds)
 				? rawSpine.readingIds
 				: [];
-		const readings = rawList.map(toReadingRef).filter((r): r is { readingId: string; title: string } => r !== null);
-		const supplements = Array.isArray(rawSpine.supplements) ? rawSpine.supplements.map(toCanonicalRef) : undefined;
+		const readings = rawList.map(toReadingRef).filter((r): r is { readingId: string; title: string; addedAt?: string } => r !== null);
+		const supplements = Array.isArray(rawSpine.supplements) ? rawSpine.supplements.map(toCanonicalRef).filter((r) => r !== null) : undefined;
 		return { mode: "reading", readings, ...(supplements?.length ? { supplements } : {}) };
 	}
 
 	if (mode === "canonical") {
-		const references = Array.isArray(rawSpine.references) ? rawSpine.references.map(toCanonicalRef) : [];
+		const references = Array.isArray(rawSpine.references) ? rawSpine.references.map(toCanonicalRef).filter((r) => r !== null) : [];
 		const supplements = Array.isArray(rawSpine.supplements)
 			? rawSpine.supplements.map(toUploadedRef).filter((s): s is UploadedSourceReference => s !== null)
 			: undefined;
@@ -497,8 +552,24 @@ function hydrateSourceSpine(
 	return rawSpine;
 }
 
+const VALID_ARTIFACT_TYPE_SET = new Set<string>(ARTIFACT_TYPES);
+
 function healNodeDraft(rawNode: Record<string, unknown>, fallbackRef: string): Record<string, unknown> {
-	const out: Record<string, unknown> = { ...rawNode };
+	const out: Record<string, unknown> = stripUndefined(rawNode);
+	if (typeof out.id === "string") out.id = out.id.trim() || undefined;
+	if (out.id === undefined) delete out.id;
+	if (typeof out.title === "string") out.title = out.title.trim();
+	if (typeof out.goal === "string") out.goal = out.goal.trim();
+	if (typeof out.lightPreReading === "string") {
+		const trimmed = out.lightPreReading.trim();
+		if (trimmed) out.lightPreReading = trimmed;
+		else delete out.lightPreReading;
+	}
+	if (typeof out.readingId === "string") {
+		const trimmed = out.readingId.trim();
+		if (trimmed) out.readingId = trimmed;
+		else delete out.readingId;
+	}
 	// Accept natural LLM synonyms: description/summary -> goal
 	if (typeof out.goal !== "string" || !out.goal.trim()) {
 		const alt = (typeof rawNode.summary === "string" && rawNode.summary.trim())
@@ -524,13 +595,20 @@ function healNodeDraft(rawNode: Record<string, unknown>, fallbackRef: string): R
 	} else if (!rawNode.sourceAnchor && fallbackRef) {
 		out.sourceAnchor = { reference: fallbackRef };
 	}
-	// Accept artifactConfig.prompt -> instructions
+	// Accept artifactConfig.prompt -> instructions; drop invalid/missing artifactConfig.type
 	if (isRecord(rawNode.artifactConfig)) {
 		const ac = rawNode.artifactConfig;
-		const instr = (typeof ac.instructions === "string" && ac.instructions.trim())
-			|| (typeof ac.prompt === "string" && ac.prompt.trim())
-			|| undefined;
-		out.artifactConfig = { type: ac.type, ...(instr ? { instructions: instr } : {}) };
+		const rawType = typeof ac.type === "string" ? ac.type.trim() : "";
+		if (VALID_ARTIFACT_TYPE_SET.has(rawType)) {
+			const instr = (typeof ac.instructions === "string" && ac.instructions.trim())
+				|| (typeof ac.prompt === "string" && ac.prompt.trim())
+				|| undefined;
+			out.artifactConfig = { type: rawType as ArtifactType, ...(instr ? { instructions: instr } : {}) };
+		} else {
+			delete out.artifactConfig;
+		}
+	} else if ("artifactConfig" in out && out.artifactConfig !== null) {
+		delete out.artifactConfig;
 	}
 	return out;
 }
@@ -546,7 +624,23 @@ export function completeDraft(
 	if (!isRecord(normalized)) throw new DraftError("Draft must be an object.");
 	if (!Array.isArray(normalized.modules)) throw new DraftError("Draft must include a modules array.");
 
-	const hydratedSpine = hydrateSourceSpine(normalized.sourceSpine, ctx, nowIso);
+	const cleanDraft = stripUndefined(normalized);
+	delete cleanDraft.tags;
+	delete cleanDraft.folder;
+	if (typeof cleanDraft.title === "string") cleanDraft.title = cleanDraft.title.trim();
+	if (typeof cleanDraft.goal === "string") cleanDraft.goal = cleanDraft.goal.trim();
+	if (typeof cleanDraft.id === "string") {
+		const trimmed = cleanDraft.id.trim();
+		if (trimmed) cleanDraft.id = trimmed;
+		else delete cleanDraft.id;
+	}
+	if (typeof cleanDraft.createdAt === "string") {
+		const trimmed = cleanDraft.createdAt.trim();
+		if (trimmed) cleanDraft.createdAt = trimmed;
+		else delete cleanDraft.createdAt;
+	}
+
+	const hydratedSpine = hydrateSourceSpine(cleanDraft.sourceSpine, ctx, nowIso, existingPath?.sourceSpine ?? null);
 	const fallbackRef = isRecord(hydratedSpine)
 		? (hydratedSpine.mode === "uploaded" && Array.isArray(hydratedSpine.sources) && isRecord(hydratedSpine.sources[0]) && typeof hydratedSpine.sources[0].name === "string"
 			? hydratedSpine.sources[0].name
@@ -560,9 +654,9 @@ export function completeDraft(
 	const prevModules = new Map(existingPath?.modules.map((m) => [m.id, m] as const) ?? []);
 	const prevNodes = new Map(existingPath?.modules.flatMap((m) => m.nodes.map((n) => [n.id, n] as const)) ?? []);
 	if (existingPath) {
-		const modIds = new Set(normalized.modules.map((m) => (isRecord(m) ? m.id : undefined)));
+		const modIds = new Set(normalized.modules.map((m) => (isRecord(m) && typeof m.id === "string" ? m.id.trim() : undefined)));
 		const missingMods = existingPath.modules.map((m) => m.id).filter((id) => !modIds.has(id));
-		const nodeIds = new Set(normalized.modules.flatMap((m) => (isRecord(m) && Array.isArray(m.nodes) ? m.nodes.map((n) => (isRecord(n) ? n.id : undefined)) : [])));
+		const nodeIds = new Set(normalized.modules.flatMap((m) => (isRecord(m) && Array.isArray(m.nodes) ? m.nodes.map((n) => (isRecord(n) && typeof n.id === "string" ? n.id.trim() : undefined)) : [])));
 		const missingNodes = [...prevNodes.keys()].filter((id) => !nodeIds.has(id));
 		if (missingMods.length > 0 || missingNodes.length > 0) {
 			throw new DraftError(
@@ -575,40 +669,69 @@ export function completeDraft(
 	}
 
 	const preceding: string[] = [];
+	const allFinalNodeIds = new Set<string>();
 	const modules = normalized.modules.map((rawMod) => {
 		if (!isRecord(rawMod)) return rawMod;
-		const oldMod = typeof rawMod.id === "string" ? prevModules.get(rawMod.id) : undefined;
-		const id = typeof rawMod.id === "string" ? rawMod.id : globalThis.crypto.randomUUID();
-		const nodes = Array.isArray(rawMod.nodes) ? rawMod.nodes.map((rawNode) => {
+		const cleanMod = stripUndefined(rawMod);
+		if (typeof cleanMod.title === "string") cleanMod.title = cleanMod.title.trim();
+		if (typeof cleanMod.goal === "string") {
+			const trimmed = cleanMod.goal.trim();
+			if (trimmed) cleanMod.goal = trimmed;
+			else delete cleanMod.goal;
+		}
+		const modIdTrimmed = typeof cleanMod.id === "string" ? cleanMod.id.trim() : "";
+		const oldMod = modIdTrimmed ? prevModules.get(modIdTrimmed) : undefined;
+		const id = modIdTrimmed || globalThis.crypto.randomUUID();
+		const nodes = Array.isArray(cleanMod.nodes) ? cleanMod.nodes.map((rawNode) => {
 			if (!isRecord(rawNode)) return rawNode;
 			const healed = healNodeDraft(rawNode, fallbackRef);
-			const old = typeof healed.id === "string" ? prevNodes.get(healed.id) : undefined;
-			const nodeId = typeof healed.id === "string" ? healed.id : globalThis.crypto.randomUUID();
+			const rawNodeId = typeof healed.id === "string" ? healed.id : "";
+			const old = rawNodeId ? prevNodes.get(rawNodeId) : undefined;
+			const nodeId = rawNodeId || globalThis.crypto.randomUUID();
+			allFinalNodeIds.add(nodeId);
+			const incomingInterleaves = Array.isArray(healed.interleavesNodeIds)
+				? healed.interleavesNodeIds.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean)
+				: undefined;
 			const node = {
 				...old, ...healed, id: nodeId,
-				progression: old?.progression ?? healed.progression ?? "unstarted",
-				interleavesNodeIds: healed.interleavesNodeIds ?? old?.interleavesNodeIds ?? preceding.slice(-2),
-				childSessions: old?.childSessions ?? healed.childSessions ?? [],
-				errors: old?.errors ?? healed.errors ?? [],
-				pivotSuggestions: old?.pivotSuggestions ?? healed.pivotSuggestions ?? [],
+				// Never let Architect drafts inject completed progression or fabricated history on brand-new nodes.
+				progression: old ? old.progression : "unstarted",
+				interleavesNodeIds: incomingInterleaves ?? old?.interleavesNodeIds ?? preceding.slice(-2),
+				childSessions: old ? old.childSessions : [],
+				errors: old ? old.errors : [],
+				pivotSuggestions: old ? old.pivotSuggestions : [],
 				...(old?.artifactNote !== undefined ? { artifactNote: old.artifactNote } : {}),
 				...(old?.readingId !== undefined && healed.readingId === undefined ? { readingId: old.readingId } : {}),
 				...(old?.graphConceptLinks !== undefined ? { graphConceptLinks: old.graphConceptLinks } : {}),
 			};
 			preceding.push(nodeId);
 			return node;
-		}) : rawMod.nodes;
-		return { ...oldMod, ...rawMod, id, nodes };
+		}) : cleanMod.nodes;
+		return { ...oldMod, ...cleanMod, id, nodes };
 	});
+
+	// Prune dangling, self-referencing, or duplicate interleavesNodeIds before final schema validation.
+	for (const mod of modules) {
+		if (!isRecord(mod) || !Array.isArray(mod.nodes)) continue;
+		for (const n of mod.nodes) {
+			if (!isRecord(n) || !Array.isArray(n.interleavesNodeIds)) continue;
+			const seen = new Set<string>();
+			n.interleavesNodeIds = n.interleavesNodeIds.filter((target): target is string => {
+				if (typeof target !== "string" || target === n.id || !allFinalNodeIds.has(target) || seen.has(target)) return false;
+				seen.add(target);
+				return true;
+			});
+		}
+	}
 
 	return parseLearningPath({
 		...(existingPath?.artifactDefault !== undefined ? { artifactDefault: existingPath.artifactDefault } : {}),
-		...normalized,
+		...cleanDraft,
 		sourceSpine: hydratedSpine,
 		...(existingPath?.tags !== undefined ? { tags: existingPath.tags } : {}),
 		...(existingPath?.folder !== undefined ? { folder: existingPath.folder } : {}),
-		id: existingPath?.id ?? (typeof normalized.id === "string" ? normalized.id : globalThis.crypto.randomUUID()),
-		createdAt: existingPath?.createdAt ?? (typeof normalized.createdAt === "string" ? normalized.createdAt : nowIso),
+		id: existingPath?.id ?? (typeof cleanDraft.id === "string" ? cleanDraft.id : globalThis.crypto.randomUUID()),
+		createdAt: existingPath?.createdAt ?? (typeof cleanDraft.createdAt === "string" ? cleanDraft.createdAt : nowIso),
 		updatedAt: nowIso,
 		architectChatId: chatId,
 		modules,

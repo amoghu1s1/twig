@@ -8,6 +8,7 @@ import type {
 } from "learnharness-plugin-api";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { LearningPath } from "../core/schema.ts";
+import type { ArchitectProgress } from "../core/topics.ts";
 import { ICONS, btn, describeError, el, pill, rpcCall } from "./dom.ts";
 
 export interface ArchitectPaneCallbacks {
@@ -19,7 +20,7 @@ export interface ArchitectPaneHandle {
 	loadForPath(path: LearningPath | null, chatIdOverride?: string | null): Promise<void>;
 	startNewDraft(seedText?: string): void;
 	prefillPrompt(text: string): void;
-	onProgress(chatId: string): void;
+	onProgress(progressOrChatId: ArchitectProgress | string): void;
 	activeChatId(): string | null;
 	dispose(): void;
 }
@@ -67,12 +68,24 @@ export function createArchitectPane(
 	let thinking: ThinkingLevel | undefined;
 	let userPickedModel = false;
 	let loadSeq = 0;
+	let progressSeq = 0;
+	let progressTimer: ReturnType<typeof setTimeout> | null = null;
 	let sending = false;
 	let disposed = false;
+	let committedMsgCount = -1;
+	let liveArticle: HTMLElement | null = null;
+	let liveMdHandle: PluginWidgetHandle<unknown> | null = null;
 	let mdHandles: PluginWidgetHandle<unknown>[] = [];
 	let composerHandle: PluginWidgetHandle<PluginStandardComposerProps> | null = null;
+	let fallbackTa: HTMLTextAreaElement | null = null;
+	let fallbackSendBtn: HTMLButtonElement | null = null;
 
 	const isBusy = () => sending || snapshot?.status === "running";
+
+	const isNearBottom = () => {
+		if (!logEl.scrollHeight || !logEl.clientHeight) return true;
+		return logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 80;
+	};
 
 	const buildComposerProps = (): PluginStandardComposerProps => ({
 		composer: {
@@ -86,25 +99,41 @@ export function createArchitectPane(
 		},
 		model: {
 			value: model,
-			disabled: isBusy() || snapshot !== null,
+			disabled: isBusy(),
 			onChange: (m) => {
+				const prevModel = model;
+				const prevThinking = thinking;
+				const prevPicked = userPickedModel;
 				userPickedModel = true;
 				model = m;
 				thinking = undefined;
 				updateComposer();
-				void rpcCall(ctx, "architect.setModel", { followHostSlot: false, model: m }).catch((e) => cb.onError(describeError(e)));
+				void rpcCall(ctx, "architect.setModel", { followHostSlot: false, model: m }).catch((e) => {
+					model = prevModel;
+					thinking = prevThinking;
+					userPickedModel = prevPicked;
+					updateComposer();
+					cb.onError(describeError(e));
+				});
 			},
 		},
 		thinking: {
 			model,
 			value: thinking,
-			disabled: isBusy() || snapshot !== null || !model,
+			disabled: isBusy() || !model,
 			onChange: (t) => {
+				const prevThinking = thinking;
+				const prevPicked = userPickedModel;
 				userPickedModel = true;
 				thinking = t;
 				updateComposer();
 				if (model) {
-					void rpcCall(ctx, "architect.setModel", { followHostSlot: false, model, thinkingLevel: t as never }).catch((e) => cb.onError(describeError(e)));
+					void rpcCall(ctx, "architect.setModel", { followHostSlot: false, model, thinkingLevel: t as never }).catch((e) => {
+						thinking = prevThinking;
+						userPickedModel = prevPicked;
+						updateComposer();
+						cb.onError(describeError(e));
+					});
 				}
 			},
 		},
@@ -115,16 +144,68 @@ export function createArchitectPane(
 	});
 
 	const updateComposer = () => {
-		if (!composerHandle || disposed || signal.aborted) return;
-		composerHandle.update(buildComposerProps());
+		if (disposed || signal.aborted) return;
+		if (composerHandle) {
+			composerHandle.update(buildComposerProps());
+			return;
+		}
+		if (fallbackTa) {
+			if (fallbackTa.value !== draft) fallbackTa.value = draft;
+			fallbackTa.disabled = isBusy();
+		}
+		if (fallbackSendBtn) {
+			fallbackSendBtn.disabled = isBusy() || draft.trim().length === 0;
+		}
 	};
 
-	const renderLog = () => {
+	const renderLiveBlock = (stickToBottom: boolean) => {
+		liveMdHandle?.dispose();
+		liveMdHandle = null;
+		liveArticle?.remove();
+		liveArticle = null;
+		if (disposed || signal.aborted || !snapshot) return;
+		statusEl.textContent = `${snapshot.status} · ${snapshot.messages.length} msg`;
+		if (snapshot.partial) {
+			const pText = extractMessageText(snapshot.partial as { content?: unknown });
+			const pTools = extractToolNames(snapshot.partial as { content?: unknown });
+			const live = el(doc, "article", "lp-arch-msg is-assistant is-streaming");
+			live.append(el(doc, "div", "lp-arch-role lp-mono", "Path Architect · streaming…"));
+			if (pTools.length > 0) {
+				const tRow = el(doc, "div", "lp-badge-row");
+				for (const name of pTools) tRow.append(pill(doc, name.replaceAll("_", " "), "lp-pill-warning"));
+				live.append(tRow);
+			}
+			if (pText.trim()) {
+				const body = el(doc, "div", "lp-arch-body");
+				try { liveMdHandle = ctx.ui.mountMarkdown(body, { text: pText }, { signal }); } catch { body.textContent = pText; }
+				live.append(body);
+			}
+			liveArticle = live;
+			logEl.append(live);
+		} else if (snapshot.status === "running") {
+			const working = el(doc, "article", "lp-arch-msg is-assistant is-streaming");
+			working.append(el(doc, "div", "lp-arch-role lp-mono", "Path Architect · working…"));
+			liveArticle = working;
+			logEl.append(working);
+		}
+		if (stickToBottom) logEl.scrollTop = logEl.scrollHeight;
+	};
+
+	const renderLog = (forceFull = false) => {
+		const stickToBottom = isNearBottom();
+		if (!forceFull && snapshot && snapshot.messages.length === committedMsgCount && !snapshot.error) {
+			renderLiveBlock(stickToBottom);
+			return;
+		}
+		liveMdHandle?.dispose();
+		liveMdHandle = null;
+		liveArticle = null;
 		for (const h of mdHandles.reverse()) h.dispose();
 		mdHandles = [];
 		logEl.replaceChildren();
 		if (disposed || signal.aborted) return;
 
+		committedMsgCount = snapshot ? snapshot.messages.length : -1;
 		statusEl.textContent = snapshot ? `${snapshot.status} · ${snapshot.messages.length} msg` : "Ready";
 
 		if (!snapshot || (snapshot.messages.length === 0 && !snapshot.partial)) {
@@ -160,32 +241,12 @@ export function createArchitectPane(
 			logEl.append(bubble);
 		}
 
-		if (snapshot.partial) {
-			const pText = extractMessageText(snapshot.partial as { content?: unknown });
-			const pTools = extractToolNames(snapshot.partial as { content?: unknown });
-			const live = el(doc, "article", "lp-arch-msg is-assistant is-streaming");
-			live.append(el(doc, "div", "lp-arch-role lp-mono", "Path Architect · streaming…"));
-			if (pTools.length > 0) {
-				const tRow = el(doc, "div", "lp-badge-row");
-				for (const name of pTools) tRow.append(pill(doc, name.replaceAll("_", " "), "lp-pill-warning"));
-				live.append(tRow);
-			}
-			if (pText.trim()) {
-				const body = el(doc, "div", "lp-arch-body");
-				try { mdHandles.push(ctx.ui.mountMarkdown(body, { text: pText }, { signal })); } catch { body.textContent = pText; }
-				live.append(body);
-			}
-			logEl.append(live);
-		} else if (snapshot.status === "running") {
-			const working = el(doc, "article", "lp-arch-msg is-assistant is-streaming");
-			working.append(el(doc, "div", "lp-arch-role lp-mono", "Path Architect · working…"));
-			logEl.append(working);
-		}
+		renderLiveBlock(false);
 
 		if (snapshot.error) {
 			logEl.append(el(doc, "p", "lp-inline-error", snapshot.error));
 		}
-		logEl.scrollTop = logEl.scrollHeight;
+		if (stickToBottom) logEl.scrollTop = logEl.scrollHeight;
 	};
 
 	const send = async () => {
@@ -200,15 +261,15 @@ export function createArchitectPane(
 				snapshot = created.snapshot;
 			}
 			const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-			draft = "";
 			const res = await rpcCall(ctx, "architect.send", {
 				chatId: snapshot.id,
 				text,
 				requestId,
 				...(currentPathId ? { pathId: currentPathId } : {}),
 			});
+			draft = "";
 			snapshot = res.snapshot;
-			renderLog();
+			renderLog(true);
 		} catch (e) {
 			cb.onError(`Architect error: ${describeError(e)}`);
 		} finally {
@@ -261,13 +322,30 @@ export function createArchitectPane(
 		const ta = el(doc, "textarea", "lp-textarea");
 		ta.rows = 3;
 		ta.placeholder = "Describe your learning goal…";
-		ta.addEventListener("input", () => { draft = ta.value; });
+		ta.value = draft;
+		ta.addEventListener("input", () => { draft = ta.value; updateComposer(); });
 		const sBtn = btn(doc, "Send", () => { void send(); }, { variant: "primary", size: "sm" });
+		fallbackTa = ta;
+		fallbackSendBtn = sBtn;
 		composerHost.append(ta, sBtn);
+		updateComposer();
 	}
+
+	const fetchLatestSnapshot = (chatId: string) => {
+		const pSeq = ++progressSeq;
+		const lSeq = loadSeq;
+		void rpcCall(ctx, "architect.get", { chatId }).then((res) => {
+			if (disposed || signal.aborted || lSeq !== loadSeq || pSeq !== progressSeq || !res.snapshot || snapshot?.id !== chatId) return;
+			snapshot = res.snapshot;
+			renderLog(false);
+			updateComposer();
+		}).catch(() => {});
+	};
 
 	const loadForPath = async (p: LearningPath | null, chatIdOverride?: string | null) => {
 		const seq = ++loadSeq;
+		progressSeq++;
+		if (progressTimer) { clearTimeout(progressTimer); progressTimer = null; }
 		currentPathId = p?.id ?? null;
 		try {
 			const query = chatIdOverride ? { chatId: chatIdOverride } : p ? { pathId: p.id } : {};
@@ -278,7 +356,7 @@ export function createArchitectPane(
 				model = { provider: res.model.provider, id: res.model.id };
 				thinking = res.model.thinkingLevel as ThinkingLevel | undefined;
 			}
-			renderLog();
+			renderLog(true);
 			updateComposer();
 		} catch (e) {
 			if (seq === loadSeq) cb.onError(describeError(e));
@@ -287,10 +365,13 @@ export function createArchitectPane(
 
 	const startNewDraft = (seedText?: string) => {
 		loadSeq++;
+		progressSeq++;
+		if (progressTimer) { clearTimeout(progressTimer); progressTimer = null; }
 		snapshot = null;
+		committedMsgCount = -1;
 		currentPathId = null;
 		if (seedText !== undefined) draft = seedText;
-		renderLog();
+		renderLog(true);
 		updateComposer();
 	};
 
@@ -299,14 +380,30 @@ export function createArchitectPane(
 		updateComposer();
 	};
 
-	const onProgress = (chatId: string) => {
+	const onProgress = (progressOrChatId: ArchitectProgress | string) => {
+		const chatId = typeof progressOrChatId === "string" ? progressOrChatId : progressOrChatId.id;
 		if (!snapshot || snapshot.id !== chatId || disposed || signal.aborted) return;
-		void rpcCall(ctx, "architect.get", { chatId }).then((res) => {
-			if (disposed || signal.aborted || !res.snapshot) return;
-			snapshot = res.snapshot;
-			renderLog();
-			updateComposer();
-		}).catch(() => {});
+		if (typeof progressOrChatId === "string") {
+			if (progressTimer) return;
+			progressTimer = setTimeout(() => { progressTimer = null; fetchLatestSnapshot(chatId); }, 120);
+			return;
+		}
+		const prevCount = snapshot.messages.length;
+		const prevStatus = snapshot.status;
+		snapshot = {
+			...snapshot,
+			status: progressOrChatId.status,
+			error: progressOrChatId.error,
+			pending: progressOrChatId.pending,
+			updatedAt: progressOrChatId.updatedAt,
+			partial: progressOrChatId.partial,
+		};
+		renderLog(Boolean(progressOrChatId.error));
+		updateComposer();
+		const needsFullFetch = progressOrChatId.messageCount !== prevCount || (prevStatus === "running" && progressOrChatId.status !== "running");
+		if (needsFullFetch && !progressTimer) {
+			progressTimer = setTimeout(() => { progressTimer = null; fetchLatestSnapshot(chatId); }, 80);
+		}
 	};
 
 	const activeChatId = () => snapshot?.id ?? null;
@@ -314,6 +411,11 @@ export function createArchitectPane(
 	const dispose = () => {
 		if (disposed) return;
 		disposed = true;
+		loadSeq++;
+		progressSeq++;
+		if (progressTimer) { clearTimeout(progressTimer); progressTimer = null; }
+		liveMdHandle?.dispose();
+		liveMdHandle = null;
 		for (const h of mdHandles.reverse()) h.dispose();
 		mdHandles = [];
 		composerHandle?.dispose();

@@ -167,9 +167,14 @@ describe("ctx.app v2 host extensions (createSession, openReading, openMistakes)"
 				() => ctx.app.createSession({ title: "Bad", kind: "capstone" as never }),
 				/kind must be "teaching" or "practice"/i,
 			);
+			await assert.rejects(
+				() => ctx.app.createSession({ title: "Blank prompt", kind: "teaching", openingPrompt: "   " }),
+				/empty or whitespace/i,
+			);
 
 			ctx.app.openReading("reading_42");
 			ctx.app.openReading("a/b");
+			ctx.app.openReading("   ");
 			ctx.app.openMistakes();
 			assert.deepEqual(navigations, ["/readings/reading_42", "/readings/a%2Fb", "/mistakes"]);
 
@@ -186,6 +191,61 @@ describe("ctx.app v2 host extensions (createSession, openReading, openMistakes)"
 			);
 		} finally {
 			storage.restore();
+		}
+	});
+
+	it("does not expose v2 ctx.app methods to apiVersion 1 plugins", async () => {
+		let v1Ctx!: PluginFrontendContext;
+		const manager = new PluginFrontendManager({
+			pathname: () => "/",
+			navigate: () => {},
+			fetch: (async () => new Response(null, { status: 404 })) as typeof fetch,
+			importModule: async () => ({ activate(context) { v1Ctx = context; } }),
+		});
+		manager.reconcile([{
+			id: "legacy-v1",
+			origin: "community",
+			enabled: true,
+			status: "active",
+			revision: "rev-1",
+			manifest: { apiVersion: 1, id: "legacy-v1", name: "Legacy", version: "1.0.0", minAppVersion: "0.9.0", main: "main.js" },
+		}]);
+		await tick();
+		assert.equal("createSession" in v1Ctx.app, false);
+		assert.equal("openReading" in v1Ctx.app, false);
+		assert.equal("openMistakes" in v1Ctx.app, false);
+		await manager.dispose();
+	});
+
+	it("fails cleanly if sessionStorage rejects while staging openingPrompt", async () => {
+		const descriptor = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+		Object.defineProperty(globalThis, "sessionStorage", {
+			configurable: true,
+			value: {
+				getItem: () => null,
+				setItem: () => { throw new Error("QuotaExceededError"); },
+				removeItem: () => {},
+				clear: () => {},
+			},
+		});
+		let ctx!: PluginFrontendContext;
+		const manager = new PluginFrontendManager({
+			pathname: () => "/",
+			navigate: () => {},
+			importModule: async () => ({ activate(context) { ctx = context; } }),
+			fetch: (async () => new Response(JSON.stringify({ id: "chat_quota" }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch,
+		});
+		try {
+			manager.reconcile([frontendInfo()]);
+			await tick();
+			await assert.rejects(
+				() => ctx.app.createSession({ title: "Overflow", kind: "teaching", openingPrompt: "Hello" }),
+				/session|storage|prompt/i,
+			);
+			await manager.dispose();
+		} finally {
+			if (descriptor) Object.defineProperty(globalThis, "sessionStorage", descriptor);
+			else delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
 		}
 	});
 });
@@ -347,6 +407,56 @@ describe("ctx.learning v2 read-only extensions (listReadings, getReading, listMi
 			await assert.rejects(() => host.call("denied-v2", "getReading"), /learning:read/i);
 			await assert.rejects(() => host.call("denied-v2", "listMistakes"), /learning:read/i);
 
+			await host.dispose();
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("hides v2 learning methods (listReadings, getReading, listMistakes) from apiVersion 1 plugins", async () => {
+		const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lh-host-ext-v1-")));
+		try {
+			const coreDir = path.join(root, "core-plugins");
+			const communityDir = path.join(root, "plugins");
+			const coreDataDir = path.join(root, "core-data");
+			fs.mkdirSync(path.join(coreDir, "legacy-v1"), { recursive: true });
+			fs.mkdirSync(communityDir, { recursive: true });
+			fs.writeFileSync(
+				path.join(coreDir, "legacy-v1", "manifest.json"),
+				JSON.stringify({ apiVersion: 1, id: "legacy-v1", name: "Legacy", version: "1.0.0", minAppVersion: "0.9.0", backend: "backend.cjs" }),
+			);
+			fs.writeFileSync(
+				path.join(coreDir, "legacy-v1", "backend.cjs"),
+				`module.exports = { activate(ctx) {
+					ctx.handle("keys", () => Object.keys(ctx.learning).sort());
+				} };`,
+			);
+			const learning = createPluginLearningData({
+				directory: root,
+				...baseStores,
+				readingStore: { listReadings: () => [sampleReading("read_1")], getReading: () => null },
+				readMistakes: () => [sampleMistake("m_1", "chat_1")],
+				isBusy: () => false,
+				isCompacting: () => false,
+				readMetadata: () => null,
+			});
+			const host = createPluginHost({
+				directory: communityDir,
+				dataRoot: root,
+				core: { directory: coreDir, dataDirectory: coreDataDir, ids: ["legacy-v1"] },
+				appVersion: "0.9.0",
+				createServices: () => ({
+					learning,
+					inference: {} as PluginInference,
+					agents: {} as PluginAgentService,
+					workers: {} as PluginWorkerService,
+					createBackgroundTool: () => { throw new Error("unused"); },
+				}),
+			});
+			await host.initialize();
+			await host.setEnabled("legacy-v1", true);
+			const keys = await host.call("legacy-v1", "keys");
+			assert.deepEqual(keys, ["directory", "getSession", "graph", "listSessions", "readGraphFile"]);
 			await host.dispose();
 		} finally {
 			fs.rmSync(root, { recursive: true, force: true });

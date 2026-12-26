@@ -77,7 +77,7 @@ export const RpcInputSchemas = {
 
 	"bridge.listReadings": Empty,
 	"bridge.nodeMistakes": Type.Object({ pathId: Id, nodeId: Id }),
-	"bridge.graphConcepts": Type.Object({ pathId: Opt(Id), nodeId: Opt(Id), query: Opt(Type.String({ maxLength: 400 })) }),
+	"bridge.graphConcepts": Type.Object({ pathId: Opt(Id), nodeId: Opt(Id), query: Opt(Type.String({ maxLength: 400 })), ids: Opt(Type.Array(Id, { maxItems: 200 })) }),
 
 	"architect.get": Type.Object({ chatId: Opt(Id), pathId: Opt(Id) }),
 	"architect.create": Type.Object({ pathId: Opt(Id) }),
@@ -105,7 +105,7 @@ export interface AvailableSessionSummary {
 	readonly linkedTo?: { readonly pathId: string; readonly nodeId: string; readonly nodeTitle: string };
 }
 export interface BridgeReadingSummary { readonly id: string; readonly title: string; readonly updatedAt?: string; readonly sourceLabel?: string; }
-export interface BridgeMistakeSummary { readonly id: string; readonly chatId?: string; readonly topic?: string; readonly summary: string; readonly resolved?: boolean; readonly createdAt?: string; }
+export interface BridgeMistakeSummary { readonly id: string; readonly chatId?: string; readonly topic?: string; readonly summary: string; readonly status?: "pending" | "ready" | "failed"; readonly createdAt?: string; }
 export interface BridgeGraphConcept { readonly id: string; readonly statement: string; readonly aliases?: readonly string[]; }
 
 export interface RpcOutputs {
@@ -123,7 +123,7 @@ export interface RpcOutputs {
 	"workspace.setLinks": { item: WorkspaceItem; manifest: WorkspaceManifest };
 	"workspace.readItem": { item: WorkspaceItem; content: string | null };
 	"workspace.deleteItem": { deleted: boolean; manifest: WorkspaceManifest | null };
-	"workspace.openExternal": { opened: boolean; targetPath: string };
+	"workspace.openExternal": { opened: boolean; error?: string; label?: string };
 	"sessions.prepare": { title: string; kind: ChildSessionKind; openingPrompt: string };
 	"sessions.link": { path: LearningPath; node: PathNode; link: ChildSessionLink };
 	"sessions.unlink": { path: LearningPath; node: PathNode };
@@ -151,6 +151,7 @@ export const StreamEventsInputSchema = Type.Object({ architectChatId: Opt(Id), p
 export type StreamEventsInput = Static<typeof StreamEventsInputSchema>;
 
 export type LearningPathStreamEvent =
+	| { event: "ready"; data: { ts: string } }
 	| { event: "architect.progress"; data: ArchitectProgress }
 	| { event: "paths.changed"; data: { pathId?: string; reason?: string } }
 	| { event: "workspace.changed"; data: { pathId: string; itemId?: string } }

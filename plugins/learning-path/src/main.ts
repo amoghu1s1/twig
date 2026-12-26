@@ -44,13 +44,16 @@ export function activate(ctx: PluginFrontendContextV2): () => void {
 	disposers.push(registerSessionChrome(ctx));
 
 	// 4. Interactive In-Session Generative Artifact Widgets (Teaching & Practice Docks)
+	const linkedSessionCache = new Map<string, boolean>();
 	disposers.push(
-		registerArtifactWidgets(ctx as never, {
+		registerArtifactWidgets(ctx, {
 			autoSaveOnSubmit: false,
+			isLinkedSession: (chatId) => linkedSessionCache.get(chatId) ?? true,
 			onSaveArtifact: async (payload) => {
-				if (!payload.chatId) return;
+				if (!payload.chatId) return false;
 				const { match } = await rpcCall(ctx, "sessions.forChat", { chatId: payload.chatId });
-				if (!match) return;
+				linkedSessionCache.set(payload.chatId, Boolean(match));
+				if (!match) return false;
 				await rpcCall(ctx, "workspace.saveNote", {
 					pathId: match.pathId,
 					kind: "session_artifact",
@@ -59,6 +62,7 @@ export function activate(ctx: PluginFrontendContextV2): () => void {
 					addedBy: `session:${payload.chatId}`,
 					links: [{ to: match.nodeId, rel: "produced_by" }],
 				});
+				return true;
 			},
 		}),
 	);

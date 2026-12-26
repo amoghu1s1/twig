@@ -82,30 +82,40 @@ export function registerSessionChrome(ctx: PluginFrontendContextV2): () => void 
 							pathSel.addEventListener("change", () => fillNodes(pathSel.value));
 							const errEl = el(dDoc, "p", "lp-inline-error");
 							errEl.hidden = true;
+							const attachBtn = btn(dDoc, "Attach", async () => {
+								if (!nodeSel.value) {
+									errEl.textContent = "Select a target node first.";
+									errEl.hidden = false;
+									return;
+								}
+								try {
+									await rpcCall(ctx, "sessions.link", {
+										pathId: pathSel.value,
+										nodeId: nodeSel.value,
+										chatId: actCtx.sessionId,
+										kind: actCtx.kind,
+									});
+									dlg?.dispose();
+								} catch (e) {
+									errEl.textContent = describeError(e);
+									errEl.hidden = false;
+								}
+							}, { variant: "primary", size: "sm" });
+							const syncAttachDisabled = () => { attachBtn.disabled = !nodeSel.value; };
+							syncAttachDisabled();
+							pathSel.addEventListener("change", syncAttachDisabled);
+							nodeSel.addEventListener("change", syncAttachDisabled);
 							const acts = el(dDoc, "div", "lp-dialog-actions");
 							acts.append(
 								btn(dDoc, "Cancel", () => dlg?.dispose(), { variant: "ghost", size: "sm" }),
-								btn(dDoc, "Attach", async () => {
-									try {
-										await rpcCall(ctx, "sessions.link", {
-											pathId: pathSel.value,
-											nodeId: nodeSel.value,
-											chatId: actCtx.sessionId,
-											kind: actCtx.kind,
-										});
-										dlg?.dispose();
-									} catch (e) {
-										errEl.textContent = describeError(e);
-										errEl.hidden = false;
-									}
-								}, { variant: "primary", size: "sm" }),
+								attachBtn,
 							);
 							stack.append(
 								el(dDoc, "span", "lp-field-label", "Learning Path"), pathSel,
 								el(dDoc, "span", "lp-field-label", "Node"), nodeSel,
 								errEl, acts,
 							);
-						}).catch((e) => { status.textContent = describeError(e); });
+						}).catch((e) => { if (!dSig.aborted) status.textContent = describeError(e); });
 					},
 				}, { signal: ctx.signal });
 			},
@@ -122,14 +132,24 @@ export function registerSessionChrome(ctx: PluginFrontendContextV2): () => void 
 
 	// Compact tool result cards (strictly never displays retrieved private graph text)
 	const summarizeTool = (name: string, props: PluginToolRenderProps): string => {
-		const d = (props.result && typeof props.result === "object" ? props.result : {}) as Record<string, unknown>;
-		if (typeof d.error === "string") return d.error;
-		if (name === "learning_path_get_brief") return `Loaded node brief${typeof d.title === "string" ? `: ${d.title}` : ""}`;
-		if (name === "learning_path_update_progress") return `Node progression updated to ${String(d.progression ?? "updated")}`;
-		if (name === "learning_path_log_error") return `Logged [${String(d.category ?? "error")}] watchpoint`;
-		if (name === "learning_path_suggest_pivot") return `Suggested advisory ${String(d.proposalType ?? "pivot")} (pending your approval)`;
-		if (name === "learning_path_read_workspace_item") return `Read workspace item "${String(d.title ?? "item")}"`;
-		if (name === "learning_path_save_artifact") return `Saved artifact "${String(d.title ?? "artifact")}" to workspace`;
+		if (props.state === "output-error") {
+			return props.errorText?.trim() || "Tool call failed";
+		}
+		const res = props.result as { details?: unknown; isError?: boolean; content?: Array<{ type?: string; text?: string }> } | undefined;
+		const details = res && typeof res === "object" && "details" in res && res.details && typeof res.details === "object"
+			? (res.details as Record<string, unknown>)
+			: (res && typeof res === "object" ? (res as unknown as Record<string, unknown>) : {});
+		if (typeof details.error === "string") return details.error;
+		if (res?.isError) {
+			const text = res.content?.find((b) => b.type === "text" && typeof b.text === "string")?.text;
+			return text?.trim() || props.errorText?.trim() || "Tool call failed";
+		}
+		if (name === "learning_path_get_brief") return `Loaded node brief${typeof details.title === "string" ? `: ${details.title}` : ""}`;
+		if (name === "learning_path_update_progress") return `Node progression updated to ${String(details.progression ?? "updated")}`;
+		if (name === "learning_path_log_error") return `Logged [${String(details.category ?? "error")}] watchpoint`;
+		if (name === "learning_path_suggest_pivot") return `Suggested advisory ${String(details.proposalType ?? "pivot")} (pending your approval)`;
+		if (name === "learning_path_read_workspace_item") return `Read workspace item "${String(details.title ?? "item")}"`;
+		if (name === "learning_path_save_artifact") return `Saved artifact "${String(details.title ?? "artifact")}" to workspace`;
 		if (name === GRAPH_SEARCH_TOOL_NAME) return "Checked private prior-knowledge graph context";
 		return name.replaceAll("_", " ");
 	};
