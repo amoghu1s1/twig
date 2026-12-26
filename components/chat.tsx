@@ -99,7 +99,7 @@ import { SideSelectionAsk } from "@/components/side-chat";
 import { NotesController, NotesProvider } from "@/components/notes-state";
 import { NotesPanel } from "@/components/notes-panel";
 import { MistakesContext, useChatMistakes } from "@/components/mistakes-context";
-import type { AnswerData, ArtifactPartProps, AttachmentRecord, CodeExerciseAnswerData, DraftImage, JobRecord, Phase3, PluginProblemSnapshot, QuestionAnswerData, QuestionFormDraft, TurnUsage, SessionPricing } from "@/src/core";
+import type { AnswerData, ArtifactPartProps, AttachmentRecord, DraftImage, JobRecord, Phase3, PluginProblemSnapshot, QuestionAnswerData, QuestionFormDraft, TurnUsage, SessionPricing } from "@/src/core";
 import type { LhViewMessage } from "@/src/core";
 import { ContextAttachControl, mergeAttachments } from "@/components/attachments";
 import { ComposerActions } from "@/components/composer-actions";
@@ -113,9 +113,7 @@ import {
 	pendingQuestionOf,
 	malformedQuestionsOf,
 	dismissedAnswer,
-	dismissedCodeAnswer,
 	endsInFailedTurn,
-	parseCodeExerciseInput,
 	PRACTICE_WRAP_UP_TEXT,
 	findPendingToolCall,
 	phaseAt3,
@@ -551,19 +549,8 @@ export function Chat({
 				const reading = readingThinkingRef.current.trim() || undefined;
 				clearReadingThinking();
 				const kind = toolQuestionKind(p.tool);
-				if (kind === "code-exercise") {
-					// Code exercises have no reading-thinking channel: the draft is
-					// cleared above and never rides this answer.
-					const exercise = parseCodeExerciseInput(p.input);
-					void dismissQuestion(
-						p.toolCallId,
-						dismissedCodeAnswer({ language: exercise?.language ?? "python", question: exercise?.question ?? question }),
-						p.key,
-					);
-				} else {
-					const answer = dismissedAnswer(kind, question);
-					void dismissQuestion(p.toolCallId, reading ? { ...answer, readingThinking: reading } : answer, p.key);
-				}
+				const answer = dismissedAnswer(kind, question);
+				void dismissQuestion(p.toolCallId, reading ? { ...answer, readingThinking: reading } : answer, p.key);
 				if (busyRef.current) abortInFlightTurn();
 				return;
 			}
@@ -682,7 +669,7 @@ export function Chat({
 	);
 	const submitStructured = useCallback(
 		(submission: {
-			format: "check" | "match" | "code";
+			format: "check" | "match";
 			payload: Record<string, unknown>;
 			passed: boolean;
 			thinking?: string;
@@ -1551,8 +1538,7 @@ export function Chat({
 					part.type === "tool-probe" ||
 					part.type === "tool-ask_user_question" ||
 					part.type === "tool-explain" ||
-					part.type === "tool-recall" ||
-					part.type === "tool-code-exercises"
+					part.type === "tool-recall"
 				) {
 					return part.toolCallId;
 				}
@@ -1644,15 +1630,7 @@ export function Chat({
 				if (part.state !== "output-available" || !part.toolCallId) continue;
 				if (cardCollapseStore.isOpen(part.toolCallId)) continue;
 				const texts: string[] = [];
-				if (part.type === "tool-code-exercises") {
-					const a = part.output as CodeExerciseAnswerData | undefined;
-					if (!a) continue;
-					if (a.code) texts.push(a.code);
-					if (a.lastRun?.stdout) texts.push(a.lastRun.stdout);
-					if (a.lastRun?.error) texts.push(a.lastRun.error);
-					if (a.thinking) texts.push(a.thinking);
-					if (a.explanation) texts.push(a.explanation);
-				} else if (
+				if (
 					part.type === "tool-quiz" ||
 					part.type === "tool-probe" ||
 					part.type === "tool-ask_user_question" ||
@@ -2277,7 +2255,7 @@ export function Chat({
 			submitAnswer(
 				pending.tool,
 				pending.toolCallId,
-				reading && output.kind !== "code-exercise" ? { ...output, readingThinking: reading } : output,
+				reading ? { ...output, readingThinking: reading } : output,
 				pending.key,
 			);
 		},

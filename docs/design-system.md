@@ -27,7 +27,7 @@ Compact contract for UI work under `app/` and `components/`. Enforce mechanicall
 - Icons live exclusively in `components/icons.tsx` (`SvgIcon` type; never `LucideIcon` or `lucide-react`).
 
 ## Explicit Allowlist (exempt from `ui-check.mjs`)
-- `dark:`: `components/code-highlight.ts`, `components/graph-canvas.ts`
+- `dark:`: `components/graph-canvas.ts`
 - Raw Tailwind palette: `components/artifacts/inline-svg-figure.tsx` (`bg-neutral-950` figure matte)
 - Tiny micro-radii: `components/review-view.tsx` (`rounded-[2px]` FSRS squares), `components/scratchpad/scratchpad-panel.tsx`, `components/calculator/calculator-panel.tsx`
 - CSS `!important`: `app/globals.css:422-423, 524-526` (Mermaid inline SVG width overrides)

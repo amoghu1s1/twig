@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { InlineSvgFigure } from "@/components/artifacts/inline-svg-figure";
-import { HighlightedCode } from "@/components/highlighted-code";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ThinkingBlock } from "@/components/thinking-block";
 import { PracticeSideAnchor } from "@/components/side-chat";
@@ -13,9 +12,7 @@ import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import { getSwrJson } from "@/components/swr-cache";
 import {
-	CODE_LANGUAGE_LABELS,
 	parsePracticeCheckPrompt,
-	parsePracticeCodePrompt,
 	parsePracticeMatchPrompt,
 	type ArtifactPartProps,
 	type PracticeStructuredSubmitDetails,
@@ -24,7 +21,7 @@ import {
 
 /**
  * Practice v2 transcript cards:
- * - ProblemCard / PracticeCheckCard / PracticeMatchCard / PracticeCodeCard — posed
+ * - ProblemCard / PracticeCheckCard / PracticeMatchCard — posed
  *   statements & visible prompts ONLY (commitments like modelSolution, correctAnswer,
  *   and correctMapping NEVER render here).
  * - ConcludeCard — outcome badge + verdict + verbatim committed modelSolution reveal
@@ -149,31 +146,6 @@ export function PracticeMatchCard({ part }: ArtifactPartProps) {
 					</li>
 				))}
 			</ul>
-		</div>
-		</PracticeSideAnchor>
-	);
-}
-
-export function PracticeCodeCard({ part }: ArtifactPartProps) {
-	const parsed = parsePracticeCodePrompt(part.input);
-	const raw = (part.input ?? {}) as { statement?: string; language?: string; starterCode?: string };
-	const statement = parsed?.statement ?? (typeof raw.statement === "string" ? raw.statement : "");
-	const language = parsed?.language ?? "python";
-	const starterCode = parsed?.starterCode ?? (typeof raw.starterCode === "string" ? raw.starterCode : "");
-	return (
-		<PracticeSideAnchor messageId={part.sourceMessageId} toolCallId={part.toolCallId} blockText={statement}>
-		<div data-testid="practice-code-card" className="lh-card-enter my-1 rounded-xl border bg-card p-4">
-			<div className="mb-1 text-xs font-medium text-muted-foreground">
-				Code · {CODE_LANGUAGE_LABELS[language]}
-			</div>
-			<div className="lh-prose text-base">
-				<ToolContentResponse>{statement}</ToolContentResponse>
-			</div>
-			{starterCode.trim().length > 0 && (
-				<pre className="mt-2.5 overflow-x-auto rounded-lg border border-border/60 bg-background/60 p-2.5 font-mono text-xs">
-					<HighlightedCode code={starterCode} language={language} />
-				</pre>
-			)}
 		</div>
 		</PracticeSideAnchor>
 	);
@@ -398,26 +370,9 @@ export function ThinkingCard({ data }: { data: PracticeThinkingData }) {
 }
 
 export function PracticeStructuredSubmitCard({ data }: { data: PracticeStructuredSubmitDetails }) {
-	const codeLastRun =
-		data.format === "code"
-			? (data.payload as { lastRun?: { passed?: boolean; error?: string; timedOut?: boolean } } | undefined)?.lastRun
-			: undefined;
-	const isRunOnlyCode = data.format === "code" && codeLastRun?.passed === undefined;
-	const badgeText = isRunOnlyCode
-		? codeLastRun?.timedOut
-			? "Timed out"
-			: codeLastRun?.error
-				? "Error"
-				: "Submitted"
-		: data.passed
-			? "Passed"
-			: "Missed";
-	const badgeColor = isRunOnlyCode
-		? codeLastRun?.timedOut || codeLastRun?.error
-			? "var(--lh-error)"
-			: "var(--muted-foreground)"
-		: data.passed
-			? "var(--lh-success)"
+	const badgeText = data.passed ? "Passed" : "Missed";
+	const badgeColor = data.passed
+		? "var(--lh-success)"
 			: "var(--lh-error)";
 	return (
 		<div

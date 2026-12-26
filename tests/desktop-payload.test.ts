@@ -186,15 +186,6 @@ describe("desktop standalone payload", () => {
 		});
 	});
 
-	it("refuses a build without the bundled Pyodide runtime", () => {
-		withPayload(({ root, run }) => {
-			fs.rmSync(path.join(root, "public", "pyodide"), { recursive: true });
-			const result = run();
-			assert.notEqual(result.status, 0);
-			assert.match(String(result.stderr), /public\/pyodide\/ is missing/);
-		});
-	});
-
 	it("removes traced developer data and still refuses leaked secrets", () => {
 		withPayload(({ root, write, run }) => {
 			write(path.join(STANDALONE, "data", "chat.json"));

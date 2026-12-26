@@ -6,7 +6,7 @@ import { VisualCard } from "@/components/artifacts/visual-card";
 import { ImageCard } from "@/components/artifacts/image-card";
 import { ProbeDoneCard } from "@/components/artifacts/probe-done-card";
 import { ToolCallCard } from "@/components/artifacts/tool-call-card";
-import { ProblemCard, PracticeCheckCard, PracticeMatchCard, PracticeCodeCard, ConcludeCard } from "@/components/practice-cards";
+import { ProblemCard, PracticeCheckCard, PracticeMatchCard, ConcludeCard } from "@/components/practice-cards";
 import { PracticeSummaryCard } from "@/components/practice-summary-card";
 import { ReadingOfferCard } from "@/components/readings/offer-card";
 
@@ -50,7 +50,6 @@ export const artifactRenderers: Record<string, ComponentType<ArtifactPartProps>>
 	problem: ProblemCard,
 	practice_check: PracticeCheckCard,
 	practice_match: PracticeMatchCard,
-	practice_code: PracticeCodeCard,
 	practice_summary: PracticeSummaryCard,
 	conclude: ConcludeCard,
 	// The prober's graph tools (wave 7): same quiet expandable card —

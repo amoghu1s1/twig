@@ -3,12 +3,39 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { PluginBackendContext, PluginQuestionGradingContext, PluginQuestionTypeDefinition, JsonValue } from "learnharness-plugin-api";
+import type { PluginBackendContextV2, PluginQuestionGradingContext, PluginQuestionTypeDefinition, JsonValue } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
 import type { CodingQuestionPayload } from "../src/contract.ts";
 import { readTestResult } from "../src/test-result.ts";
 
 type SavedPayload = Omit<CodingQuestionPayload, "modelSolution"> & { modelSolution?: string };
+
+function makeMockCtxV2(dataDirectory: string, overrides: Partial<PluginBackendContextV2> = {}) {
+  let configData: Record<string, unknown> = {};
+  let disposed = 0;
+  const dispose = () => { disposed++; };
+  const ctx = {
+    apiVersion: 2 as const,
+    dataDirectory,
+    config: {
+      get: () => configData,
+      set: (next: Record<string, unknown>) => { configData = { ...next }; },
+      patch: (partial: Record<string, unknown>) => { configData = { ...configData, ...partial }; return configData; },
+    },
+    rpc: {
+      register: () => dispose,
+      registerStream: () => dispose,
+    },
+    warrant: {
+      registerHook: () => dispose,
+    },
+    registerQuestionType: () => dispose,
+    registerProblemType: () => dispose,
+    registerInstructions: () => dispose,
+    ...overrides,
+  } as unknown as PluginBackendContextV2;
+  return { ctx, getDisposed: () => disposed };
+}
 
 function freeze<T>(value: T): T {
   if (value && typeof value === "object") {
@@ -32,14 +59,19 @@ test("public registered grader executes the supplied recipe after submission, re
   t.after(() => rm(dataDirectory, { recursive: true, force: true }));
   let grade!: (context: PluginQuestionGradingContext<SavedPayload, string>) => JsonValue | Promise<JsonValue>;
   let disposed = 0;
-  const cleanup = activate({
-    dataDirectory,
-    registerQuestionType(value: PluginQuestionTypeDefinition) { assert.equal(typeof value.gradeAnswer, "function"); grade = value.gradeAnswer!; return () => { disposed++; }; },
+  const mock = makeMockCtxV2(dataDirectory, {
+    registerQuestionType(value: PluginQuestionTypeDefinition) {
+      assert.equal(typeof value.gradeAnswer, "function");
+      grade = value.gradeAnswer!;
+      return () => { disposed++; };
+    },
     registerProblemType() { return () => { disposed++; }; },
     registerInstructions() { return () => { disposed++; }; },
-  } as unknown as PluginBackendContext);
+    warrant: { registerHook: () => () => { disposed++; } },
+    rpc: { register: () => () => { disposed++; }, registerStream: () => () => { disposed++; } },
+  });
+  const cleanup = activate(mock.ctx);
   const controller = new AbortController();
-  // Existing pending snapshots without a model solution must still grade.
   const payload: SavedPayload = { language: "JavaScript", tests: { program: process.execPath, args: ["-"], code: testCode } };
   const context: PluginQuestionGradingContext<SavedPayload, string> = {
     chatId: "fixture", questionId: "question-backend", variant: "teach", contractVersion: 1,
@@ -70,5 +102,5 @@ test("public registered grader executes the supplied recipe after submission, re
   controller.abort();
   await assert.rejects(Promise.resolve().then(() => grade(context)), { name: "AbortError" });
   cleanup();
-  assert.equal(disposed, 4);
+  assert.equal(disposed, 11);
 });

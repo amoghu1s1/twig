@@ -213,7 +213,7 @@ describe("the practice agent", () => {
 		const tools = practiceTools(ctxOf([]));
 		assert.deepEqual(
 			Object.keys(tools).sort(),
-			["conclude", "find", "grep", "ls", "practice_check", "practice_code", "practice_match", "practice_summary", "problem", "read"],
+			["conclude", "find", "grep", "ls", "practice_check", "practice_match", "practice_summary", "problem", "read"],
 		);
 	});
 
@@ -235,7 +235,6 @@ describe("the practice agent", () => {
 				"ls",
 				"pdf",
 				"practice_check",
-				"practice_code",
 				"practice_match",
 				"practice_summary",
 				"problem",

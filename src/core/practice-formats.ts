@@ -2,13 +2,11 @@
  * Practice v2 multi-format problem contracts + pure deterministic graders:
  *   - practice_check: Single-select & Multi-select quick checks
  *   - practice_match: Classify / Match scenario pairs onto competing concepts
- *   - practice_code:  Runnable code practice (Python, JS, TS, C++)
  *
  * Pure & browser-safe (zero node:* imports).
  */
 
 import { Type, type Static } from "typebox";
-import { CODE_LANGUAGES, type CodeLanguage } from "./code-exercise.ts";
 import {
 	coerceCorrectAnswer,
 	FIGURE_MAX_CHARS,
@@ -228,59 +226,5 @@ export function gradePracticeMatch(
 		correct: input.items.length > 0 && right === input.items.length,
 		perItem,
 		score: { right, total: input.items.length },
-	};
-}
-
-// ─── 3. practice_code (Runnable Code Practice) ──────────────────────────────
-
-const practiceCodeLanguage = Type.Union(
-	[Type.Literal("python"), Type.Literal("javascript"), Type.Literal("typescript"), Type.Literal("cpp")],
-	{
-		description: `REQUIRED — language as a bare word (no quotes): ${CODE_LANGUAGES.join(", ")}.`,
-	},
-);
-
-export const practiceCodeInputSchema = Type.Object({
-	statement: Type.String({
-		description: "REQUIRED — the coding problem statement (markdown + LaTeX).",
-	}),
-	mode: practiceModeField,
-	target: practiceTargetField,
-	topic: practiceTopicField,
-	language: practiceCodeLanguage,
-	starterCode: Type.String({
-		description: "Starter code in the editor (may be empty for write-from-scratch).",
-	}),
-	modelSolution: Type.String({
-		description: "REQUIRED — reference solution + explanation committed before posing, revealed on conclude.",
-	}),
-	tests: Type.Optional(
-		Type.String({
-			description: "Optional assertion/test suite run after learner's code in the same namespace.",
-		}),
-	),
-});
-
-export type PracticeCodeInput = Static<typeof practiceCodeInputSchema> & { language: CodeLanguage };
-
-export function practiceCodeInputProblems(input: {
-	statement: string;
-	modelSolution: string;
-	tests?: string;
-}): string[] {
-	const problems: string[] = [];
-	if (input.statement.trim().length === 0) problems.push("statement is empty.");
-	if (input.modelSolution.trim().length === 0) problems.push("modelSolution is empty.");
-	if (input.tests !== undefined && input.tests.trim().length === 0) {
-		problems.push("tests is blank — omit the field for run-only code practice, or provide checks.");
-	}
-	return problems;
-}
-
-export function repairPracticeCodeDisplay(input: PracticeCodeInput): PracticeCodeInput {
-	return {
-		...input,
-		statement: repairMathForDisplay(input.statement),
-		modelSolution: repairMathForDisplay(input.modelSolution),
 	};
 }

@@ -7,8 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { CardCollapseProvider, CardCollapseStore } from "../components/card-collapse-state.tsx";
 import { AnsweredCard } from "../components/answered-card.tsx";
-import { CodeExerciseAnsweredCard } from "../components/code-exercise-answered-card.tsx";
-import type { CodeExerciseAnswerData, QuestionAnswerData } from "../src/core/index.ts";
+import type { QuestionAnswerData } from "../src/core/index.ts";
 
 function installMockStorage() {
 	const store = new Map<string, string>();
@@ -40,17 +39,6 @@ const quizAnswer: QuestionAnswerData = {
 	answeredAt: new Date().toISOString(),
 };
 
-const codeAnswer: CodeExerciseAnswerData = {
-	kind: "code-exercise",
-	questionText: "Write a function returning x * x.",
-	language: "python",
-	code: "def sq(x):\n    return x * x",
-	graded: true,
-	runs: 1,
-	lastRun: { passed: true, timedOut: false, stdout: "ok" },
-	answeredAt: new Date().toISOString(),
-};
-
 describe("CardCollapseStore", () => {
 	it("collapses older cards by default, keeps latest expanded, and persists overrides", () => {
 		const backing = installMockStorage();
@@ -73,7 +61,7 @@ describe("CardCollapseStore", () => {
 	});
 });
 
-describe("Collapsible AnsweredCard and CodeExerciseAnsweredCard", () => {
+describe("Collapsible AnsweredCard", () => {
 	it("renders older cards as one-line collapsed bars and latest card expanded", () => {
 		installMockStorage();
 		const s = new CardCollapseStore("chat_test_2");
@@ -83,7 +71,6 @@ describe("Collapsible AnsweredCard and CodeExerciseAnsweredCard", () => {
 			<CardCollapseProvider store={s}>
 				<AnsweredCard answer={quizAnswer} cardId="c1" />
 				<AnsweredCard answer={quizAnswer} cardId="c2" />
-				<CodeExerciseAnsweredCard answer={codeAnswer} cardId="c3" />
 			</CardCollapseProvider>,
 		);
 		const doc = parseHTML(`<html><body>${html}</body></html>`).document;
@@ -99,10 +86,5 @@ describe("Collapsible AnsweredCard and CodeExerciseAnsweredCard", () => {
 		assert.equal(c2.getAttribute("data-testid"), "answered-card");
 		assert.ok(c2.querySelector('[data-testid="answered-card-toggle"]'));
 		assert.ok(c2.querySelector('[data-testid="answered-card-collapse-bottom"]'));
-
-		const c3 = doc.querySelector('[data-answered-card="c3"]')!;
-		assert.equal(c3.getAttribute("data-testid"), "answered-card-bar");
-		assert.equal(c3.getAttribute("aria-expanded"), "false");
-		assert.match(c3.textContent!, /Code/);
 	});
 });

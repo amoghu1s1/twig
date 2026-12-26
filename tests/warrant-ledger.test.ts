@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { codeExerciseInputObject } from "../src/core/code-exercise.ts";
 import { planTreeToText } from "../src/core/compaction.ts";
 import type { PlanTree } from "../src/core/contracts.ts";
 import { findMistakes } from "../src/core/mistakes.ts";
@@ -231,19 +230,8 @@ describe("foldWarrantLedger & formatWarrantLedgerForPrompt", () => {
 		assert.equal(ledger.warrantedMessageIds, null);
 	});
 
-	it("accepts priorVerdict on askInputSchema and codeExerciseInputObject", () => {
+	it("accepts priorVerdict on askInputSchema", () => {
 		assert.equal(Value.Check(askInputSchema, { question: "What next?", priorVerdict: "solid" }), true);
-		assert.equal(
-			Value.Check(codeExerciseInputObject, {
-				nodeId: "f1",
-				language: "python",
-				question: "Write f()",
-				starterCode: "",
-				explanation: "Return 1.",
-				priorVerdict: "fragile",
-			}),
-			true,
-		);
 	});
 
 	it("ignores errored/blocked toolCalls and aborted assistant turns when folding warrant ledger and mistakes", () => {

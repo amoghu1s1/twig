@@ -978,7 +978,12 @@ export async function handleChatInput(
 		return agentMessages.slice(0, boundary).filter(message => (message as { role: string }).role !== "system").length;
 	};
 	const requiredBatch = nativeAcp ? nativeAnswerBatch(record.messages, input, appends) : undefined;
+	const warrantMiddleware = getPluginMiddlewareSync();
+	const warrantCheck = warrantMiddleware?.hasWarrantHooks()
+		? (wc: { chatId: string; toolName: string; payload: unknown }) => warrantMiddleware.runWarrantCheck(wc)
+		: undefined;
 	const agentOpts: AgentBuildOptions = {
+		...(warrantCheck ? { warrantCheck } : {}),
 		pluginContributions,
 		engine,
 		callPurpose,

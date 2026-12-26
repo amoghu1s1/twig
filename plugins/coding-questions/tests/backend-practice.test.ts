@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { PluginBackendContext, PluginProblemProcessingContext, PluginProblemTypeDefinition, JsonValue } from "learnharness-plugin-api";
+import type { PluginBackendContextV2, PluginProblemProcessingContext, PluginProblemTypeDefinition, JsonValue } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
 import type { CodingPayload } from "../src/contract.ts";
 import { readTestResult } from "../src/test-result.ts";
@@ -13,12 +13,26 @@ test("practice processor observes repeated submissions, keeps thinking/solution 
   t.after(() => rm(dataDirectory, { recursive: true, force: true }));
   let processSubmission!: (context: PluginProblemProcessingContext<CodingPayload, string>) => JsonValue | Promise<JsonValue>;
   let disposed = 0;
+  let configData: Record<string, unknown> = {};
   const cleanup = activate({
+    apiVersion: 2,
     dataDirectory,
+    config: {
+      get: () => configData,
+      set: (next: Record<string, unknown>) => { configData = { ...next }; },
+      patch: (partial: Record<string, unknown>) => { configData = { ...configData, ...partial }; return configData; },
+    },
+    rpc: {
+      register: () => () => { disposed++; },
+      registerStream: () => () => { disposed++; },
+    },
+    warrant: {
+      registerHook: () => () => { disposed++; },
+    },
     registerQuestionType() { return () => { disposed++; }; },
     registerProblemType(value: PluginProblemTypeDefinition) { processSubmission = value.processSubmission!; return () => { disposed++; }; },
     registerInstructions() { return () => { disposed++; }; },
-  } as unknown as PluginBackendContext);
+  } as unknown as PluginBackendContextV2);
   t.after(() => { if (!disposed) cleanup(); });
   const payload: CodingPayload = {
     language: "JavaScript", starterCode: "function square(x) {}",
@@ -57,5 +71,5 @@ if(scope.square(3)!==9){console.error('Expected 9');process.exitCode=1;}else con
   assert.deepEqual(await readdir(path.join(dataDirectory, "test-runs", context.problemId)), []);
   await assert.rejects(Promise.resolve().then(() => processSubmission(context)), { name: "AbortError" });
   cleanup();
-  assert.equal(disposed, 4);
+  assert.equal(disposed, 11);
 });

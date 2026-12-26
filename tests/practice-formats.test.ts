@@ -28,7 +28,6 @@ import {
 	parsePracticeCheckPrompt,
 	parsePracticeMatchPrompt,
 	practiceCheckInputProblems,
-	practiceCodeInputProblems,
 	practiceMatchInputProblems,
 } from "../src/core/index.ts";
 
@@ -101,7 +100,6 @@ describe("Practice v2 multi-format grading, validation, auto-conclude, and verif
 		assert.deepEqual(partial.score, { right: 1, total: 2 });
 
 		assert.ok(practiceCheckInputProblems({ statement: "", modelSolution: "S", options: [], correctAnswer: "x" }).length > 0);
-		assert.ok(practiceCodeInputProblems({ statement: "Write f", modelSolution: "def f(): pass", tests: "  " }).length > 0);
 	});
 
 	it("clean first-try structured submit auto-concludes immediately with zero extra LLM turn; miss triggers coaching", async () => {

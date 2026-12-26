@@ -70,14 +70,7 @@ for (const secret of ["auth.json", ...subscriptionSecrets, ".env", ".env.local"]
 	}
 }
 
-// The code-exercise runtime must ship in the app (no CDN): public/pyodide/ is
-// copied from the pinned npm package at install time (scripts/copy-pyodide.mjs).
-// Checked after the data/secret guards so a leaked secret keeps its own error.
-if (!exists(path.join(STANDALONE, "public", "pyodide", "pyodide.asm.wasm"))) {
-	console.error("[build-server] REFUSING: public/pyodide/ is missing — code exercises could not run in the app.");
-	console.error("             Run `node scripts/copy-pyodide.mjs` (needs the pyodide devDependency installed).");
-	process.exit(1);
-}
+// Core plugins: checked after data/secret guards.
 
 // Plugin payload: staged Core packages and the native loader are build assets,
 // not traced modules. Copy them explicitly after the data/secret guards.

@@ -1,82 +1,80 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Compile } from "typebox/compile";
-import type { PluginBackendContext, PluginQuestionTypeDefinition } from "learnharness-plugin-api";
+import type { PluginBackendContextV2, PluginQuestionTypeDefinition } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
-import { definition, instructions, practiceInstructions, problemDefinition, isReady, normalizeLineEndings, readTests } from "../src/contract.ts";
+import { definition, instructions, practiceInstructions, probeInstructions, problemDefinition, isReady, normalizeLineEndings, readTests } from "../src/contract.ts";
 import { findLanguage } from "../src/editor.ts";
 
 const question = Compile(definition.questionSchema);
 const answer = Compile(definition.answerSchema);
 const tests = { program: "node", args: ["-"], code: "process.exit(0);" };
-const modelSolution = "```python\ndef example():\n    return 42\n```\n\nReturn the requested value.";
+const modelSolution = "```c\nint example(void) {\n    return 42;\n}\n```\n\nReturn the requested value.";
 
-test("teacher question and practice problem register separately with role-scoped instructions and cleanup", () => {
-  const calls: unknown[] = [];
+test("teacher/probe question and practice problem register via v2 with role-scoped instructions, warrant hook, RPCs, and cleanup", () => {
+  const calls: Array<{ kind: string; value: unknown }> = [];
+  const disposals: string[] = [];
   const cleanup = activate({
-    registerQuestionType(value) { calls.push(value); return () => { calls.push("question disposed"); }; },
-    registerProblemType(value) { calls.push(value); return () => { calls.push("problem disposed"); }; },
-    registerInstructions(value) { calls.push(value); return () => { calls.push("instructions disposed"); }; },
-  } as PluginBackendContext);
-  const registered = calls[0] as PluginQuestionTypeDefinition;
+    apiVersion: 2,
+    dataDirectory: "/tmp/coding-contract-fixture",
+    config: { get: () => ({}), set: () => {}, patch: (p: Record<string, unknown>) => p },
+    rpc: {
+      register(value: { name: string }) { calls.push({ kind: "rpc", value: value.name }); return () => { disposals.push(`rpc:${value.name}`); }; },
+      registerStream(value: { name: string }) { calls.push({ kind: "stream", value: value.name }); return () => { disposals.push(`stream:${value.name}`); }; },
+    },
+    warrant: {
+      registerHook(opts: { id: string }) { calls.push({ kind: "warrant", value: opts.id }); return () => { disposals.push(`warrant:${opts.id}`); }; },
+    },
+    registerQuestionType(value: PluginQuestionTypeDefinition) { calls.push({ kind: "question", value }); return () => { disposals.push("question"); }; },
+    registerProblemType(value: unknown) { calls.push({ kind: "problem", value }); return () => { disposals.push("problem"); }; },
+    registerInstructions(value: { agents: string[]; text: string }) { calls.push({ kind: "instructions", value }); return () => { disposals.push(`instructions:${value.agents.join(",")}`); }; },
+  } as unknown as PluginBackendContextV2);
+
+  const registered = calls.find((c) => c.kind === "question")!.value as PluginQuestionTypeDefinition;
   assert.equal(typeof registered.gradeAnswer, "function");
   const { gradeAnswer: _grader, ...rest } = registered;
   assert.deepEqual(rest, definition);
-  const problem = calls[1] as typeof problemDefinition & { processSubmission: unknown };
-  const { processSubmission, ...problemRest } = problem;
-  assert.equal(typeof processSubmission, "function");
-  assert.deepEqual(problemRest, problemDefinition);
-  assert.equal(problemDefinition.tool.toolName, "coding_problem");
-  assert.deepEqual(calls[2], { agents: ["practice"], text: practiceInstructions });
-  assert.deepEqual(calls[3], { agents: ["teacher"], text: instructions });
   assert.equal(definition.teach.toolName, "coding_question");
-  assert.equal("probe" in definition, false);
-  assert.equal("execute" in definition, false);
+  assert.equal(definition.probe.toolName, "coding_question");
   assert.equal(definition.showThinking, true);
-  assert.equal("validateAnswer" in definition, false);
+
+  const problem = calls.find((c) => c.kind === "problem")!.value as typeof problemDefinition & { processSubmission: unknown };
+  assert.equal(typeof problem.processSubmission, "function");
+  assert.equal(problemDefinition.tool.toolName, "coding_problem");
+
+  const inst = calls.filter((c) => c.kind === "instructions").map((c) => c.value);
+  assert.deepEqual(inst, [
+    { agents: ["teacher"], text: instructions },
+    { agents: ["prober"], text: probeInstructions },
+    { agents: ["practice"], text: practiceInstructions },
+  ]);
+  assert.ok(calls.some((c) => c.kind === "warrant" && c.value === "coding-questions-warrant"));
+  const rpcs = calls.filter((c) => c.kind === "rpc").map((c) => c.value);
+  assert.deepEqual(rpcs, ["get_config", "set_config", "list_languages", "run_code"]);
+  assert.ok(calls.some((c) => c.kind === "stream" && c.value === "run_code_stream"));
+
   cleanup();
-  assert.deepEqual(calls.slice(4), ["instructions disposed", "instructions disposed", "problem disposed", "question disposed"]);
+  assert.equal(disposals.length, 11);
+  assert.equal(disposals.at(-1), "question");
 });
 
 test("practice requires language and tests, shares the code schema and keeps the solution in host common fields", () => {
   const problem = Compile(problemDefinition.problemSchema);
   assert.equal(problem.Check({ language: "unknown-language", tests }), true);
-  assert.equal(problem.Check({ language: "Python", starterCode: "", tests }), true);
+  assert.equal(problem.Check({ language: "c23", starterCode: "", tests }), true);
   for (const value of [{ language: "Python" }, { language: " ", tests }, { language: "Python", tests, modelSolution }, { language: "Python", tests, statement: "not payload" }, { language: "Python", tests: { ...tests, args: [1] } }]) assert.equal(problem.Check(value), false);
   assert.deepEqual(problemDefinition.submissionSchema, definition.answerSchema);
-  assert.equal("conclude" in problemDefinition, false);
   assert.match(practiceInstructions, /repeated submissions/);
   assert.match(practiceInstructions, /Only the existing conclude tool/);
   assert.match(practiceInstructions, /Never execute the model solution/);
-  assert.match(practiceInstructions, /30-second/);
+  assert.match(practiceInstructions, /30s/);
+  assert.match(instructions, /TWIG_CC/);
+  assert.match(instructions, /-std=/);
 });
 
 test("optional/empty starter code and arbitrary language, not a restricted language enum", () => {
-  for (const value of [{ language: "Python", tests, modelSolution }, { language: "unknown-language", starterCode: "", tests, modelSolution }, { language: "C++", starterCode: "  int x;\r\n", tests, modelSolution }]) assert.equal(question.Check(value), true);
+  for (const value of [{ language: "c23", tests, modelSolution }, { language: "unknown-language", starterCode: "", tests, modelSolution }, { language: "C++", starterCode: "  int x;\r\n", tests, modelSolution }]) assert.equal(question.Check(value), true);
   for (const value of [{}, { language: " \n", tests, modelSolution }, { language: 4, tests, modelSolution }, { language: "js", starterCode: null, tests, modelSolution }, { language: "js", hiddenReference: "no", tests, modelSolution }]) assert.equal(question.Check(value), false);
-});
-
-test("new questions require a literal program/args/code test recipe, without adding a runtime catalog", () => {
-  for (const recipe of [tests, { program: "/path with spaces/custom-runtime", args: ["--stdin", "a b", "$(literal)"], code: "some test program" }]) {
-    assert.equal(question.Check({ language: "any-language", tests: recipe, modelSolution }), true);
-  }
-  for (const recipe of [undefined, null, {}, { args: [], code: "test" }, { program: " \n", args: [], code: "test" }, { program: "node", code: "test" }, { program: "node", args: [1], code: "test" }, { program: "node", args: [], code: " \n" }, { ...tests, install: "something" }]) {
-    assert.equal(question.Check({ language: "Python", tests: recipe, modelSolution }), false);
-  }
-  assert.match(instructions, /answer\.txt/);
-  assert.match(instructions, /standard input/);
-  assert.doesNotMatch(instructions, /version.check.*tool/i);
-});
-
-test("new questions require a nonblank Markdown model solution, without changing the saved answer schema", () => {
-  assert.equal(question.Check({ language: "Python", tests, modelSolution }), true);
-  for (const value of [undefined, null, "", " \t\n", false, 42, {}, []]) {
-    assert.equal(question.Check({ language: "Python", tests, modelSolution: value }), false);
-  }
-  assert.equal(answer.Check("  learner code  \n"), true);
-  assert.match(instructions, /modelSolution/);
-  assert.match(instructions, /fenced code block/);
-  assert.match(instructions, /not executed or automatically checked/);
 });
 
 test("grader recipe narrowing preserves literal strings/arguments and rejects unavailable input", () => {
@@ -99,14 +97,10 @@ test("readiness and saved answer schema agree; never trim code", () => {
   assert.equal(normalizeLineEndings("  a\r\nb\rc\n\n"), "  a\nb\nc\n\n");
 });
 
-test("full standard catalog resolves language names and aliases without fuzzy guessing", () => {
-  for (const name of ["python", " JAVASCRIPT ", "TypeScript", "C", "C++", "cpp", "sql", "Rust", "yaml", "shell", "LaTeX"]) assert.ok(findLanguage(name), name);
+test("full standard catalog resolves C23 aliases and language names without fuzzy guessing", () => {
+  for (const name of ["c", "c23", "c17", "c11", "modern c", "python", " JAVASCRIPT ", "TypeScript", "C++", "cpp", "sql", "Rust", "yaml", "shell", "LaTeX"]) {
+    assert.ok(findLanguage(name), name);
+  }
   assert.equal(findLanguage("not-a-known-language"), null);
   assert.equal(findLanguage("python-maybe"), null);
-});
-
-test("every standard language module can load locally", async () => {
-  const { languages } = await import("@codemirror/language-data");
-  assert.ok(languages.length > 100);
-  for (const language of languages) assert.ok(await language.load(), language.name);
 });

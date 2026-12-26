@@ -31,7 +31,6 @@
 		"start": "next start -H localhost",
 		"test": "node scripts/run-tests.mjs",
 		"test:agent": "node scripts/run-tests.mjs --test-reporter=dot",
-		"postinstall": "node scripts/copy-pyodide.mjs",
 		"lint": "eslint .",
 		"typecheck": "tsc --noEmit",
 		"style-check": "node scripts/style-check.mjs",
@@ -125,7 +124,6 @@
 		"eslint": "^9.39.5",
 		"eslint-import-resolver-typescript": "^4.4.5",
 		"eslint-plugin-import": "^2.32.0",
-		"pyodide": "314.0.7",
 		"tailwindcss": "^4.3.3",
 		"tsx": "^4.19.0",
 		"typescript": "^5.6.0"

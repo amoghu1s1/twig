@@ -8,7 +8,6 @@ import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-e
 import { AnsweredCard } from "@/components/answered-card";
 import { SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { AttachmentChips, attachmentContentUrl } from "@/components/attachments";
-import { CodeExerciseAnsweredCard } from "@/components/code-exercise-answered-card";
 import {
 	CompactionCutDivider,
 	CompactionMomentDivider,
@@ -38,7 +37,6 @@ import {
 	teachStepIndex,
 	textPartMessageId,
 	type AttachmentRecord,
-	type CodeExerciseAnswerData,
 	type LhViewMessage,
 	type PlanBlockData,
 	type PluginProblemSnapshot,
@@ -356,12 +354,6 @@ function TranscriptMessageRowImpl({
 												cardId={part.toolCallId}
 											/>
 										);
-									}
-									return null;
-								}
-								case "tool-code-exercises": {
-									if (part.state === "output-available") {
-										return <CodeExerciseAnsweredCard key={pi} answer={part.output as CodeExerciseAnswerData} cardId={part.toolCallId} />;
 									}
 									return null;
 								}

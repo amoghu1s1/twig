@@ -7,7 +7,6 @@ import {
 	derivePlanStatuses,
 	textPartMessageId,
 	type ChatHighlight,
-	type CodeExerciseAnswerData,
 	type LhViewMessage,
 	type PlanNodeStatus,
 	type PlanTree,
@@ -103,8 +102,7 @@ export function extractSessionQuestions(messages: readonly LhViewMessage[]): Ses
 			if (
 				(part.type === "tool-problem" ||
 					part.type === "tool-practice_check" ||
-					part.type === "tool-practice_match" ||
-					part.type === "tool-practice_code") &&
+					part.type === "tool-practice_match") &&
 				part.toolCallId &&
 				part.state !== "output-error"
 			) {
@@ -114,9 +112,7 @@ export function extractSessionQuestions(messages: readonly LhViewMessage[]): Ses
 						? "Check"
 						: part.type === "tool-practice_match"
 							? "Match"
-							: part.type === "tool-practice_code"
-								? "Code"
-								: "Problem";
+							: "Problem";
 				const rawText =
 					typeof input.topic === "string" && input.topic.trim()
 						? input.topic.trim()
@@ -163,18 +159,6 @@ export function extractSessionQuestions(messages: readonly LhViewMessage[]): Ses
 				items.push({
 					cardId: part.toolCallId,
 					kindLabel: answeredCardKindLabel(answer),
-					excerpt: answeredCardExcerpt(answer.questionText, 72),
-					...(badge ? { badge } : {}),
-				});
-			} else if (part.type === "tool-code-exercises") {
-				const answer = part.output as CodeExerciseAnswerData | undefined;
-				if (!answer) continue;
-				let badge: string | undefined;
-				if (answer.dismissed) badge = "skipped";
-				else if (answer.graded) badge = answer.lastRun?.passed ? "passed" : "failed";
-				items.push({
-					cardId: part.toolCallId,
-					kindLabel: "Code",
 					excerpt: answeredCardExcerpt(answer.questionText, 72),
 					...(badge ? { badge } : {}),
 				});

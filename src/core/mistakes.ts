@@ -6,7 +6,6 @@
  *  model call. */
 
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import { CODE_EXERCISE_TOOL, isCodeExerciseAnswer } from "./code-exercise.ts";
 import type { LhMessage } from "./native-messages.ts";
 import { PRACTICE_CONCLUDE_TOOL, problemInputForConclude } from "./native-messages.ts";
 import type { QuestionAnswerData } from "./question-core.ts";
@@ -182,7 +181,6 @@ export function findMistakes(chatId: string, messages: readonly LhMessage[]): Mi
 						typeof args?.priorVerdict === "string" &&
 						(QUIZ_TOOLS.has(part.name ?? "") ||
 							part.name === "ask_user_question" ||
-							part.name === CODE_EXERCISE_TOOL ||
 							part.name === "probe_done")
 					) {
 						priorVerdictByExplainCallId.set(pendingExplainCallId, args.priorVerdict);
@@ -242,24 +240,6 @@ export function findMistakes(chatId: string, messages: readonly LhMessage[]): Mi
 				const d = quizDraft(chatId, `${chatId}:${result.toolCallId}`, result.toolName, details);
 				if (d) out.push(d);
 			}
-		} else if (result.toolName === CODE_EXERCISE_TOOL) {
-			const details = result.details;
-			if (!isCodeExerciseAnswer(details) || details.dismissed || !details.graded || details.lastRun?.passed !== false) continue;
-			const runOut = details.lastRun.timedOut
-				? "Timed out"
-				: (details.lastRun.error ?? details.lastRun.stdout ?? "").trim() || "(failed checks)";
-			out.push({
-				id: `${chatId}:${result.toolCallId}`,
-				chatId,
-				kind: "missed",
-				origin: result.toolName,
-				question: details.questionText,
-				yourAnswer: runOut,
-				correctAnswer: details.explanation?.trim() || "(see explanation)",
-				...(details.explanation ? { explanation: details.explanation } : {}),
-				...(details.thinking ? { thinking: details.thinking } : {}),
-				answeredAt: details.answeredAt,
-			});
 		} else if (result.toolName === PRACTICE_CONCLUDE_TOOL) {
 			const args = calls.get(result.toolCallId)?.args;
 			const outcome = typeof args?.outcome === "string" ? args.outcome : "";

@@ -8,7 +8,6 @@
  */
 
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import { CODE_EXERCISE_TOOL, isCodeExerciseAnswer } from "./code-exercise.ts";
 import type { PlanTree } from "./contracts.ts";
 import {
 	failedOutputCallIds,
@@ -375,28 +374,6 @@ export function foldWarrantLedger(messages: readonly LhMessage[], tree: PlanTree
 
 			if (!details?.dismissed && runningPhase === "probe") {
 				probeAnsweredCount += 1;
-			}
-
-			if (res.toolName === CODE_EXERCISE_TOOL) {
-				if (isCodeExerciseAnswer(res.details) && !res.details.dismissed && res.details.graded && res.details.lastRun) {
-					if (node) {
-						node.stepStage = "idle";
-						if (res.details.lastRun.passed === true) {
-							node.passedChecks += 1;
-							node.unresolvedMisses = 0;
-							node.warrant = "warranted";
-							if (node.role === "synthesis" && allPrereqsWarranted(node, nodes)) {
-								node.synthesisVerified = true;
-							}
-						} else {
-							node.warrant = "repairing";
-							node.unresolvedMisses += 1;
-						}
-					}
-				} else if (node) {
-					node.stepStage = "idle";
-				}
-				continue;
 			}
 
 			if (res.toolName === "explain" || res.toolName === "recall") {

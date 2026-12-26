@@ -21,7 +21,6 @@
  */
 
 import { citationsToReadableText } from "./citations.ts";
-import { CODE_EXERCISE_TOOL } from "./code-exercise.ts";
 import type { LhMessage } from "./native-messages.ts";
 import {
 	failedOutputCallIds,
@@ -164,22 +163,6 @@ function toolResultBody(result: ToolResultMessage, ctx?: MarkdownContext): { hea
 	const pluginProblem = readPluginProblemSnapshot((result.details as { pluginProblem?: unknown } | undefined)?.pluginProblem);
 	if (pluginProblem && ctx && pluginProblemById(ctx.messages, pluginProblem.problemId)) {
 		return { heading: "Problem", body: [pluginProblem.input.statement] };
-	}
-
-	if (result.toolName === CODE_EXERCISE_TOOL) {
-		const code = result.details as
-			| Partial<{ questionText: string; thinking: string; graded: boolean; runs: number; dismissed: boolean; lastRun: { passed?: boolean; error?: string; timedOut?: boolean } }>
-			| undefined;
-		const question = typeof code?.questionText === "string" && code.questionText ? code.questionText : "(no question text)";
-		const body = [`**Q:** ${question}`];
-		if (code?.dismissed === true) body.push("The learner skipped this exercise.");
-		else if (code?.graded === true && code.lastRun?.passed === true) body.push("The learner's code passed the checks.");
-		else if (code?.graded === true) body.push("The learner's code did not pass the checks.");
-		else if (code?.lastRun?.timedOut === true) body.push("The learner's code timed out.");
-		else if (typeof code?.lastRun?.error === "string") body.push("The learner's code raised an error.");
-		else body.push("The learner ran their code.");
-		if (typeof code?.thinking === "string" && code.thinking) body.push(`*(his thinking: ${code.thinking})*`);
-		return { heading: "Code exercise", body };
 	}
 
 	if (ctx !== undefined && isPracticePoseTool(result.toolName)) {

@@ -1,7 +1,7 @@
 /**
  * THE PRACTICE TOOLS (Practice v2):
  *   - Pose tools: `problem` (open-ended), `practice_check` (single/multi-select),
- *     `practice_match` (classify/match pairs), and `practice_code` (runnable code).
+ *     and `practice_match` (classify/match pairs).
  *     Every pose ends the turn (`terminate: true`) and commits `modelSolution` up front.
  *   - `conclude`: ends the active problem, reveals the committed `modelSolution`,
  *     and opens the between-problems pause. The turn ends after `conclude` (enforced
@@ -18,8 +18,6 @@ import { practiceProblemInputSchema } from "../../core/practice-problems.ts";
 import {
 	practiceCheckInputProblems,
 	practiceCheckInputSchema,
-	practiceCodeInputProblems,
-	practiceCodeInputSchema,
 	practiceMatchInputProblems,
 	practiceMatchInputSchema,
 } from "../../core/practice-formats.ts";
@@ -289,46 +287,6 @@ export function practiceMatchTool(
 	};
 }
 
-// ─── practice_code: runnable code practice ──────────────────────────────────
-
-export function practiceCodeTool(
-	gate: PracticeGate,
-	graphNodes?: PracticeToolContext["graphNodes"],
-	verifyProblem?: PracticeToolContext["verifyProblem"],
-): AgentTool<typeof practiceCodeInputSchema> {
-	return {
-		name: "practice_code",
-		label: "practice_code",
-		description:
-			"Pose one runnable code practice problem in python, javascript, typescript, or cpp with optional local test checks. " +
-			"Ends the turn.",
-		parameters: practiceCodeInputSchema,
-		executionMode: "sequential",
-		prepareArguments: (args: unknown) =>
-			normalizePoseTargets(healEncodedArguments(args, practiceCodeInputSchema), graphNodes) as never,
-		execute: async (_toolCallId, input, signal) => {
-			const problems = practiceCodeInputProblems(input);
-			if (problems.length > 0) return invalidInputResult("practice_code", problems);
-			return maybeVerifyAndAdmit(
-				gate,
-				input,
-				graphNodes,
-				"practice_code",
-				verifyProblem,
-				{
-					toolName: "practice_code",
-					statement: input.statement,
-					modelSolution: input.modelSolution,
-					language: input.language,
-					starterCode: input.starterCode,
-					tests: input.tests,
-				},
-				signal,
-			);
-		},
-	};
-}
-
 // ─── conclude: the end of a problem ──────────────────────────────────────────
 
 export const concludeInputObject = Type.Object({
@@ -487,7 +445,6 @@ export function practiceTools(
 		problem: problemTool(gate, ctx.graphNodes, ctx.verifyProblem),
 		practice_check: practiceCheckTool(gate, ctx.graphNodes, ctx.verifyProblem),
 		practice_match: practiceMatchTool(gate, ctx.graphNodes, ctx.verifyProblem),
-		practice_code: practiceCodeTool(gate, ctx.graphNodes, ctx.verifyProblem),
 		conclude: concludeTool(gate),
 		practice_summary: practiceSummaryTool(gate, ctx.graphNodes),
 		read: readTool,

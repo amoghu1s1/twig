@@ -83,7 +83,6 @@ export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
 export * from "./readings.ts";
 export * from "./reading-discussions.ts";
-export * from "./code-exercises.ts";
 // The learner's mistakes (mistakes fork): the scan/analysis service + the
 // record store's read seam. Named like the barrel's other record re-exports.
 export { readMistakes } from "../store/mistakes.ts";

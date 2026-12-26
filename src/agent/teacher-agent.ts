@@ -72,7 +72,7 @@ export type AgentKind = "prober" | "teacher" | "practice";
  * New builtin names must join this catalog; actual turn tools are reserved too. */
 export const CONVERSATION_TOOL_NAMES = Object.freeze([
 	...QUESTION_TOOLS, ...TOGGLEABLE_TOOLS, "probe_done", "read", "ls", "find", "grep", "mistakes",
-	"plan_init", "list_sessions", "list_propositions", "problem", "practice_check", "practice_match", "practice_code", "practice_summary", "conclude", sendToUserTool.name,
+	"plan_init", "list_sessions", "list_propositions", "problem", "practice_check", "practice_match", "practice_summary", "conclude", sendToUserTool.name,
 	// Twig's additional builtins (files, web, and media) must stay
 	// reserved too: a plugin may never shadow a native tool.
 	"pdf", "pdf_extract", "pdf_info", "pdf_search", "pdf_view",
@@ -172,6 +172,8 @@ export interface AgentBuildOptions {
 		questionTypes?: readonly NativePluginQuestionContribution[];
 		problemTypes?: readonly NativePluginProblemContribution[];
 	};
+	/** Optional Plugin API v2 warrant-gate hook runner. */
+	warrantCheck?: (ctx: { chatId: string; toolName: string; payload: unknown }) => Promise<{ warranted: boolean; reasons: string[] }>;
 	/** The resolved per-user tool toggles (core/pending EnabledTools — the
 	 *  2026-09-19 P2 bridge: Platform's chat-handler passes
 	 *  effective.agent.tools; the factories drop any tool explicitly false.
@@ -466,7 +468,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 export function createProberAgent(ctx: ProberToolContext, opts: AgentBuildOptions = {}) {
 	const warrantHooks =
 		ctx && opts.tools === undefined && typeof ctx.chatStore?.getChat === "function"
-			? makeWarrantGate({ kind: "prober", chatId: ctx.chatId, chatStore: ctx.chatStore })
+			? makeWarrantGate({ kind: "prober", chatId: ctx.chatId, chatStore: ctx.chatStore, warrantCheck: opts.warrantCheck })
 			: undefined;
 	return baseAgentOptions(
 		"prober",
@@ -497,7 +499,7 @@ export function createTeacherAgent(
 	const record = warrantActive ? ctx.chatStore.getChat(ctx.chatId) : undefined;
 	const warrantSection = record ? formatWarrantLedgerForPrompt(foldWarrantLedger(record.messages, record.tree)) : "";
 	const warrantHooks = warrantActive
-		? makeWarrantGate({ kind: "teacher", chatId: ctx.chatId, chatStore: ctx.chatStore })
+		? makeWarrantGate({ kind: "teacher", chatId: ctx.chatId, chatStore: ctx.chatStore, warrantCheck: opts.warrantCheck })
 		: undefined;
 	return baseAgentOptions(
 		"teacher",

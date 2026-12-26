@@ -221,7 +221,7 @@ export function QuestionDockBar({
 	label,
 	toolLabel,
 }: {
-	toolName: "quiz" | "ask_user_question" | "explain" | "code-exercises";
+	toolName: "quiz" | "ask_user_question" | "explain";
 	question: string;
 	onExpand: () => void;
 	variant?: "collapsed" | "reveal";
@@ -268,9 +268,7 @@ export function QuestionDockBar({
 								? "Check"
 								: toolName === "explain"
 									? "Explain"
-									: toolName === "code-exercises"
-										? "Code"
-										: "Question")}
+									: "Question")}
 			</span>
 			<span className="min-w-0 flex-1 truncate text-muted-foreground">{teaserText(question)}</span>
 			<span className="flex shrink-0 items-center gap-1 text-xs font-medium">
@@ -299,10 +297,7 @@ function QuestionDockForm({
 	compactionRunning = false,
 	workingRef,
 }: Omit<QuestionDockProps, "expanded" | "onExpand" | "reveal">) {
-	// QuestionDock never receives code-exercises (DockOverlay routes them to
-	// CodeExerciseDockHost); the fold's "ask" default covers the unreachable case.
-	const toolKind = toolQuestionKind(toolName);
-	const kind: QuestionKind = toolKind === "code-exercise" ? "ask" : toolKind;
+	const kind: QuestionKind = toolQuestionKind(toolName);
 	// Plugin surfaces: the interaction-layer controller scopes key
 	// eligibility (a plugin overlay owns its own keys), rootRef scopes the
 	// row walk and the submission-capture liveness check to this dock.

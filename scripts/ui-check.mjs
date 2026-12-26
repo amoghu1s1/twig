@@ -28,7 +28,6 @@ const LIMITS = {
 
 const ALLOW = {
 	darkOverrides: new Set([
-		"components/code-highlight.ts",
 		"components/graph-canvas.ts",
 	]),
 	rawTailwindPalette: new Set([

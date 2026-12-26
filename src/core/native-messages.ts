@@ -292,7 +292,7 @@ export function newAnswerResult(
 	answer: unknown,
 ): LhMessage & ToolResultMessage {
 	const typed = answer as AnswerData;
-	const images = typed.kind === "code-exercise" ? undefined : typed.images;
+	const images = typed.images;
 	return {
 		id: newMessageId(),
 		role: "toolResult",
@@ -347,7 +347,6 @@ export function newPlanBlockMessage(
 export const PRACTICE_PROBLEM_TOOL = "problem";
 export const PRACTICE_CHECK_TOOL = "practice_check";
 export const PRACTICE_MATCH_TOOL = "practice_match";
-export const PRACTICE_CODE_TOOL = "practice_code";
 export const PRACTICE_CONCLUDE_TOOL = "conclude";
 export const PRACTICE_SUMMARY_TOOL = "practice_summary";
 
@@ -355,7 +354,6 @@ export const NATIVE_PRACTICE_POSE_TOOLS: ReadonlySet<string> = new Set([
 	PRACTICE_PROBLEM_TOOL,
 	PRACTICE_CHECK_TOOL,
 	PRACTICE_MATCH_TOOL,
-	PRACTICE_CODE_TOOL,
 ]);
 
 export function isPracticePoseTool(name: string): boolean {
@@ -500,7 +498,7 @@ export function newThinkingMessage(
 
 export interface PracticeStructuredSubmitDetails {
 	problemCallId: string;
-	format: "check" | "match" | "code";
+	format: "check" | "match";
 	payload: Record<string, unknown>;
 	passed: boolean;
 	thinking?: string;

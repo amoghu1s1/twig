@@ -47,7 +47,6 @@ import {
 	newMessageId,
 	isEmptyAssistantCompletion,
 	PRACTICE_CHECK_TOOL,
-	PRACTICE_CODE_TOOL,
 	PRACTICE_MATCH_TOOL,
 	questionCallsOf,
 	pluginQuestionCallsOf,
@@ -59,7 +58,7 @@ import {
 } from "./contracts/practice.ts";
 import { foldPracticeLedger } from "./practice-ledger.ts";
 import { gradePracticeCheck, gradePracticeMatch } from "./practice-formats.ts";
-import { parsePracticeCheckInput, parsePracticeCodeInput, parsePracticeMatchInput } from "./tool-parts.ts";
+import { parsePracticeCheckInput, parsePracticeMatchInput } from "./tool-parts.ts";
 import { QUESTION_TOOLS, toolQuestionKind } from "./pending.ts";
 import { ChatInputError } from "./input-error.ts";
 import { parseComposerImages, type ComposerImage } from "./images.ts";
@@ -109,7 +108,7 @@ export type ChatInput =
 	| {
 			type: "practice-structured-submit";
 			problemCallId: string;
-			format: "check" | "match" | "code";
+			format: "check" | "match";
 			payload: Record<string, unknown>;
 			passed: boolean;
 			thinking?: string;
@@ -325,8 +324,6 @@ export function parseChatInput(input: unknown): ChatInput {
 				throw new ChatInputError("answer input requires the graded answer object");
 			}
 			const answer = i.answer as AnswerData;
-			// Code exercises carry no image channels (their answer shape has none).
-			if (answer.kind === "code-exercise") return { type: "answer", toolCallId: i.toolCallId, answer };
 			const images = parseImageChannels(answer.images);
 			const occurrence = parseOptionalOccurrence(i.occurrence, images);
 			const { images: _images, ...fields } = answer;
@@ -373,8 +370,8 @@ export function parseChatInput(input: unknown): ChatInput {
 			if (typeof i.problemCallId !== "string" || i.problemCallId.length === 0) {
 				throw new ChatInputError("practice-structured-submit requires problemCallId");
 			}
-			if (i.format !== "check" && i.format !== "match" && i.format !== "code") {
-				throw new ChatInputError("practice-structured-submit requires format check, match, or code");
+			if (i.format !== "check" && i.format !== "match") {
+				throw new ChatInputError("practice-structured-submit requires format check or match");
 			}
 			if (typeof i.payload !== "object" || i.payload === null || Array.isArray(i.payload)) {
 				throw new ChatInputError("practice-structured-submit requires payload object");
@@ -461,18 +458,12 @@ export function inputAppends(
 			if (!active || !occurrence || active.toolCallId !== input.problemCallId) {
 				throw new ChatInputError("structured submission targets no active problem");
 			}
-			const expectedTool =
-				input.format === "check"
-					? PRACTICE_CHECK_TOOL
-					: input.format === "match"
-						? PRACTICE_MATCH_TOOL
-						: PRACTICE_CODE_TOOL;
+			const expectedTool = input.format === "check" ? PRACTICE_CHECK_TOOL : PRACTICE_MATCH_TOOL;
 			if (occurrence.toolName !== expectedTool) {
 				throw new ChatInputError("structured submission format does not match the active problem");
 			}
 			let verifiedPassed = input.passed;
 			let sanitizedPayload: Record<string, unknown> = input.payload;
-			let isRunOnlyCode = false;
 			if (input.format === "check") {
 				const pose = parsePracticeCheckInput(active.input);
 				if (!pose) throw new ChatInputError("active check problem is missing grading data");
@@ -484,7 +475,7 @@ export function inputAppends(
 				const { expectedValues: _e, missedValues: _m, extraValues: _x, ...safePayload } = input.payload;
 				void _e; void _m; void _x;
 				sanitizedPayload = { ...safePayload, selected };
-			} else if (input.format === "match") {
+			} else {
 				const pose = parsePracticeMatchInput(active.input);
 				if (!pose) throw new ChatInputError("active match problem is missing grading data");
 				const rawMapping = input.payload.mapping;
@@ -501,9 +492,6 @@ export function inputAppends(
 					perItem: grade.perItem,
 					score: grade.score,
 				};
-			} else {
-				const pose = parsePracticeCodeInput(active.input);
-				if (!pose || pose.tests === undefined) isRunOnlyCode = true;
 			}
 			const marker = newPracticeStructuredSubmitMessage({
 				problemCallId: input.problemCallId,
@@ -515,7 +503,6 @@ export function inputAppends(
 			});
 			const ledger = foldPracticeLedger(record.messages);
 			const cleanFirstPass =
-				!isRunOnlyCode &&
 				verifiedPassed === true &&
 				!(input.thinking?.trim()) &&
 				(ledger.activeProblem?.attempts ?? 0) === 0 &&
@@ -546,7 +533,7 @@ export function inputAppends(
  * callers retain their existing ID-based contract; fresh images require binding. */
 export function assertNativeSubmissionTarget(messages: readonly LhMessage[], input: ChatInput): void {
 	if (input.type !== "answer" && input.type !== "thinking") return;
-	const answerImages = input.type === "answer" && input.answer.kind !== "code-exercise" ? input.answer.images : undefined;
+	const answerImages = input.type === "answer" ? input.answer.images : undefined;
 	const hasImages = input.type === "answer"
 		? Object.values(answerImages ?? {}).some(images => images?.length)
 		: !!input.images?.length;

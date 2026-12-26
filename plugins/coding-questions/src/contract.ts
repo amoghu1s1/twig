@@ -10,9 +10,13 @@ export type CodingPayload = {
 };
 export type CodingQuestionPayload = CodingPayload & { modelSolution: string };
 
-const executionInstructions = "On submission the exact learner code is written to answer.txt in a fresh working directory, and tests.code is sent unchanged to the standard input of tests.program with tests.args. Choose arguments that read a program from stdin, such as python3 with ['-'], node with ['-'], or a shell with ['-s']; use the test code to load answer.txt, create any small driver files, compile if needed, and actually check the answer. Exit 0 only when the supplied tests pass; a nonzero exit means tests failed. Runtimes/compilers must already be installed; never install or download runtimes, compilers, or packages, or change machine configuration. Executables are resolved through the application's PATH or an explicit path. The run has a 30-second limit and captures at most 64 KiB each of stdout and stderr. Temporary files are removed afterward. Any language is permitted; highlighting depends on the bundled catalog. After submission, review the learner's exact code, separate thinking, and recorded test outcome. Tests passed/failed are observations, not proof of correctness.";
+const c23Guidance = "For Modern C / C23: use `program: \"sh\"`, `args: [\"-s\"]`, and compile `answer.txt` (or a small driver that includes it) using the host-provided environment variables: `${TWIG_CC:-gcc} -std=${TWIG_CSTD:-c23} ${TWIG_CFLAGS:--Wall -Wextra -Wpedantic} -O0 -pipe ...`. Never compile C23 code with a C++ compiler (`g++`/`clang++ -std=c++20`). If `TWIG_CC` is `clang`, `-std=c23` is essential because clang defaults to C17.";
 
-export const instructions = "When a teaching prediction or understanding check calls for writing or editing code, you may use coding_question. Specify the language, optionally supply starter code, and always supply tests:{program,args,code} and modelSolution. Write modelSolution as Markdown with the model code in a fenced code block and an optional explanation; author it with the question, not after seeing the learner's answer. It is preserved with the question and revealed only in the answered transcript, not executed or automatically checked. " + executionInstructions;
+const executionInstructions = "On submission the exact learner code is written to answer.txt in a fresh working directory, and tests.code is sent unchanged to the standard input of tests.program with tests.args. Choose arguments that read a program from stdin, such as python3 with ['-'], node with ['-'], or a shell with ['-s']; use the test code to load answer.txt, create any small driver files, compile if needed, and actually check the answer. " + c23Guidance + " Exit 0 only when the supplied tests pass; a nonzero exit means tests failed. Runtimes/compilers must already be installed; never install or download runtimes, compilers, or packages, or change machine configuration. On Linux, execution runs inside bubblewrap (bwrap --unshare-all). The run is time-limited (default 15s, up to 30s) and captures at most 64 KiB each of stdout and stderr. Temporary files are removed afterward. Any language is permitted; highlighting depends on the bundled catalog. Learners can also click Run before submitting to compile/test their draft live. After submission, review the learner's exact code, separate thinking, and recorded test outcome. Tests passed/failed are observations, not proof of correctness.";
+
+export const instructions = "When a teaching prediction or understanding check calls for writing or editing code, use coding_question. Specify the language, optionally supply starter code, and always supply tests:{program,args,code} and modelSolution. Write modelSolution as Markdown with the model code in a fenced code block and an optional explanation; author it with the question, not after seeing the learner's answer. It is preserved with the question and revealed only in the answered transcript, not executed or automatically checked. " + executionInstructions;
+
+export const probeInstructions = "When diagnosing a learner's programming mental model or prior fluency, you may use coding_question to pose a short diagnostic code-reading/editing or writing check. Supply language, optional starterCode, required tests:{program,args,code}, and required Markdown modelSolution. " + executionInstructions;
 
 export const practiceInstructions = "When a practice problem calls for writing or editing code, use coding_problem. Supply the host's statement, mode, optional target, and committed modelSolution, plus payload:{language,starterCode?,tests:{program,args,code}}. Write modelSolution as Markdown with fenced solution code and an optional explanation; commit it when posing, not after seeing learner submissions. Never execute the model solution. " + executionInstructions + " A practice problem accepts repeated submissions. Test results are per-submission observations, not the final assessment and not an automatic conclusion. Review the code, separate thinking and test observations, and allow revisions. Only the existing conclude tool records your final assessment and closes the problem; the host then reveals the original committed modelSolution. Do not reveal it before conclusion.";
 
@@ -27,7 +31,7 @@ export const definition = {
       language: {
         type: "string",
         pattern: "\\S",
-        description: "Language name or alias, such as python, javascript, typescript, c, cpp, or sql. Any language is permitted; unknown languages use a plain-text editor.",
+        description: "Language name or alias, such as c, c23, cpp, python, javascript, typescript, rust, go, or sql. Any language is permitted; unknown languages use a plain-text editor.",
       },
       starterCode: {
         type: "string",
@@ -40,11 +44,11 @@ export const definition = {
       },
       tests: {
         type: "object",
-        description: "Required test process recipe. Runs automatically after a valid submission, using installed user tools; nothing is installed or bundled.",
+        description: "Required test process recipe. Runs automatically after a valid submission (and when the learner clicks Run), using installed user tools; nothing is installed or bundled.",
         properties: {
           program: { type: "string", pattern: "\\S", description: "Installed executable name on the app's PATH or an explicit executable path. No implicit shell." },
           args: { type: "array", items: { type: "string" }, description: "Literal argument vector; include the program's stdin-reading option. No shell expansion is performed by the runner." },
-          code: { type: "string", pattern: "\\S", description: "Complete test/driver code supplied to the program's stdin. Read the learner submission from answer.txt in the working directory. Exit 0 for tests passed; nonzero for tests failed. Handle any compilation in this code. No runtime/package installs or downloads." },
+          code: { type: "string", pattern: "\\S", description: "Complete test/driver code supplied to the program's stdin. Read the learner submission from answer.txt in the working directory. Exit 0 for tests passed; nonzero for tests failed. Handle any compilation in this code. For C23 use ${TWIG_CC:-gcc} -std=${TWIG_CSTD:-c23} ${TWIG_CFLAGS:--Wall -Wextra -Wpedantic}. No runtime/package installs or downloads." },
         },
         required: ["program", "args", "code"],
         additionalProperties: false,
@@ -54,9 +58,13 @@ export const definition = {
     additionalProperties: false,
   },
   answerSchema: { type: "string", pattern: "\\S" },
+  probe: {
+    toolName: "coding_question",
+    description: "Ask a diagnostic coding question during probing. Supply a language, optional starter code, required tests:{program,args,code}, and a required Markdown modelSolution. On submission the tests run against answer.txt using installed user tools (bwrap-sandboxed on Linux), then you receive the full code, separate thinking, and test outcome.",
+  },
   teach: {
     toolName: "coding_question",
-    description: "Ask the learner to write or edit code. Supply a language, optional starter code, required tests:{program,args,code}, and a required Markdown modelSolution containing fenced solution code and an optional explanation. On submission the tests run against answer.txt using installed user tools, then you receive the full code, separate thinking, and test outcome. Tests passed/failed do not mean correct/incorrect.",
+    description: "Ask the learner to write or edit code. Supply a language, optional starter code, required tests:{program,args,code}, and a required Markdown modelSolution containing fenced solution code and an optional explanation. On submission the tests run against answer.txt using installed user tools (bwrap-sandboxed on Linux), then you receive the full code, separate thinking, and test outcome. Tests passed/failed do not mean correct/incorrect.",
   },
 } satisfies PluginQuestionTypeDefinition;
 
@@ -66,7 +74,7 @@ export const problemDefinition = {
   contractVersion: 1,
   tool: {
     toolName: "coding_problem",
-    description: "Pose a coding practice problem with required tests:{program,args,code}, a language, and optional starter code in payload. Commit the Markdown modelSolution in the host's common field. Each submission runs tests against answer.txt and returns observations, not a final assessment. Allow revisions and use the existing conclude tool to assess and close the problem.",
+    description: "Pose a coding practice problem with required tests:{program,args,code}, a language, and optional starter code in payload. Commit the Markdown modelSolution in the host's common field. Each submission runs tests against answer.txt (and learners can run tests live before submitting) and returns observations, not a final assessment. Allow revisions and use the existing conclude tool to assess and close the problem.",
   },
   problemSchema: {
     type: "object",

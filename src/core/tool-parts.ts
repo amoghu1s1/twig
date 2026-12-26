@@ -32,21 +32,16 @@ import type { TSchema } from "typebox";
 import { quizDisplayInputSchema, askInputSchema, askOptionProblems, quizInputProblems, explainInputProblems, explainDisplayInputSchema, type AskToolInput, type QuizToolInput, type ExplainToolInput } from "./question-core.ts";
 import { repairMathForDisplay } from "./math-delims.ts";
 import { healEncodedArguments } from "./argument-heal.ts";
-import { CODE_EXERCISE_TOOL, codeExerciseDisplayInputSchema, codeExerciseInputProblems, type CodeExerciseDisplayInput } from "./code-exercise.ts";
 import { probeDoneInputSchema, type ProbeDoneInput } from "./contracts/probe.ts";
 import { readPluginQuestionSnapshot, type PluginQuestionSnapshot } from "./plugin-questions.ts";
 import {
 	practiceCheckInputProblems,
 	practiceCheckInputSchema,
-	practiceCodeInputProblems,
-	practiceCodeInputSchema,
 	practiceMatchInputProblems,
 	practiceMatchInputSchema,
 	repairPracticeCheckDisplay,
-	repairPracticeCodeDisplay,
 	repairPracticeMatchDisplay,
 	type PracticeCheckInput,
-	type PracticeCodeInput,
 	type PracticeMatchInput,
 } from "./practice-formats.ts";
 
@@ -137,34 +132,13 @@ export function parseExplainInput(input: unknown): ExplainToolInput | undefined 
 	return cleaned;
 }
 
-/** Code-exercise parse for DISPLAY: the display schema (the tool's fields
- *  minus nodeId, which Value.Clean strips) after the boundary's heal, plus
- *  the authoring refinement. Math-escape repair covers the PROSE fields
- *  only — `starterCode` and `tests` are code, where a backslash is content
- *  (`"\n"` must not be "repaired"). */
-export function parseCodeExerciseInput(input: unknown): CodeExerciseDisplayInput | undefined {
-	const healed = healEncodedArguments(input, codeExerciseDisplayInputSchema);
-	const cleaned = boundaryParse<CodeExerciseDisplayInput>(codeExerciseDisplayInputSchema, healed);
-	if (!cleaned) return undefined;
-	if (codeExerciseInputProblems(cleaned).length > 0) return undefined;
-	return {
-		...cleaned,
-		question: repairMathForDisplay(cleaned.question),
-		explanation: repairMathForDisplay(cleaned.explanation),
-	};
-}
-
 /** One display-validity decision for dock authority and recovery. Does not
- * mutate the recorded input or invent missing authoring fields. Code
- * exercises are a fork tool upstream no longer ships, so their parse is
- * wired here too — the native question scan must still see them as
- * answerable. */
-export function parseQuestionInput(tool: string, input: unknown): QuizToolInput | AskToolInput | ExplainToolInput | CodeExerciseDisplayInput | undefined {
+ * mutate the recorded input or invent missing authoring fields. */
+export function parseQuestionInput(tool: string, input: unknown): QuizToolInput | AskToolInput | ExplainToolInput | undefined {
 	switch (tool) {
 		case "quiz": case "probe": return parseQuizInput(input);
 		case "explain": case "recall": return parseExplainInput(input);
 		case "ask_user_question": return parseAskInput(input);
-		case CODE_EXERCISE_TOOL: return parseCodeExerciseInput(input);
 		default: return undefined;
 	}
 }
@@ -229,27 +203,4 @@ export function parsePracticeMatchPrompt(input: unknown): (Omit<PracticeMatchInp
 	const { modelSolution: _m, correctMapping: _c, ...rest } = parsed;
 	void _m; void _c;
 	return { ...rest, ...(typeof r.modelSolution === "string" ? { modelSolution: parsed.modelSolution } : {}), ...(r.correctMapping !== undefined ? { correctMapping: parsed.correctMapping } : {}) };
-}
-
-export function parsePracticeCodeInput(input: unknown): PracticeCodeInput | undefined {
-	const healed = healEncodedArguments(input, practiceCodeInputSchema);
-	const cleaned = boundaryParse<PracticeCodeInput>(practiceCodeInputSchema, healed);
-	if (!cleaned) return undefined;
-	if (practiceCodeInputProblems(cleaned).length > 0) return undefined;
-	return repairPracticeCodeDisplay(cleaned);
-}
-
-/** Display-safe parser for client views where modelSolution is stripped while active. */
-export function parsePracticeCodePrompt(input: unknown): (Omit<PracticeCodeInput, "modelSolution"> & Partial<Pick<PracticeCodeInput, "modelSolution">>) | undefined {
-	const full = parsePracticeCodeInput(input);
-	if (full) return full;
-	if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
-	const r = input as Record<string, unknown>;
-	if (typeof r.statement !== "string" || !r.statement.trim()) return undefined;
-	const stub = { ...r, modelSolution: typeof r.modelSolution === "string" && r.modelSolution.trim() ? r.modelSolution : "(hidden)" };
-	const parsed = parsePracticeCodeInput(stub);
-	if (!parsed) return undefined;
-	const { modelSolution: _m, ...rest } = parsed;
-	void _m;
-	return { ...rest, ...(typeof r.modelSolution === "string" ? { modelSolution: parsed.modelSolution } : {}) };
 }

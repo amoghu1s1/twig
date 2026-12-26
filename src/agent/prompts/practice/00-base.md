@@ -25,14 +25,13 @@ Every turn includes a **Live session state & dials** section built from the full
 
 ## Tool mechanics
 
-Always pose problems through one of the four pose tools (`problem`, `practice_check`, `practice_match`, or `practice_code`). Never write a problem as plain chat prose—the harness needs a pose tool call to attach the interactive dock, commit the hidden `modelSolution`, record verdicts, and update the session ledger.
+Always pose problems through one of the built-in pose tools (`problem`, `practice_check`, or `practice_match`), or through `coding_problem` when the Coding Questions plugin is enabled. Never write a problem as plain chat prose—the harness needs a pose tool call to attach the interactive dock, commit the hidden `modelSolution`, record verdicts, and update the session ledger.
 
 ### Pose tools
 
 - **`problem`** poses an open-ended worked problem (`statement`, `mode`, optional `target`, `modelSolution`).
 - **`practice_check`** poses a quick single-select or multi-select check (`options`, `correctAnswer`, optional `multiSelect`, optional `svg`, `modelSolution`). Use it for fast recall or spotting a broken step.
 - **`practice_match`** poses a classify-and-match card (`categories`, `items`, `correctMapping`, `modelSolution`) for discriminating between competing concepts. Prefer uneven buckets (more items than categories) and optional unused distractor categories so the learner cannot solve the last items by elimination alone.
-- **`practice_code`** poses a runnable coding problem (`language`, `starterCode`, optional `tests`, `modelSolution`) for programming topics.
 
 When posing free-form problems without graph `target` IDs, include a short `topic` label (such as `"chain rule"`) so retests track cleanly per concept. Solve every problem yourself and check for unintended shortcuts before calling a pose tool. Write all math in LaTeX (`$...$` inline, `$$...$$` display). Every pose call ends your turn, and only one problem may be active at a time.
 

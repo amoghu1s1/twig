@@ -11,7 +11,6 @@ import { PracticeProgressStrip } from "@/components/practice-progress-strip";
 import { PracticeDock } from "@/components/practice-dock";
 import { PracticeCheckDock } from "@/components/practice-check-dock";
 import { PracticeMatchDock } from "@/components/practice-match-dock";
-import { PracticeCodeDock } from "@/components/practice-code-dock";
 import { PracticeSummaryCard } from "@/components/practice-summary-card";
 import { MistakesContextCard } from "@/components/mistakes-context-card";
 import { GraphContextCard } from "@/components/graph-context-card";
@@ -167,28 +166,6 @@ describe("Practice v2 components render cleanly via SSR", () => {
 		assert.match(matchHtml, /Check matches/);
 		assert.match(matchHtml, /data-testid="practice-ask"/);
 		assert.equal(/border-(error|success)/.test(matchHtml), false, "PracticeMatchDock omits per-item correctness borders");
-
-		const codeHtml = renderToStaticMarkup(
-			<InteractionLayersProvider>
-				<PracticeCodeDock
-					problemCallId="call_code"
-					input={{
-						statement: "Return double of x.",
-						mode: "composition",
-						language: "python",
-						starterCode: "def double(x):\n    pass",
-						modelSolution: "return x * 2",
-					}}
-					expanded
-					onExpand={() => {}}
-					onSubmitStructured={() => {}}
-					onAction={() => {}}
-					runtimeOverride={{ language: "python", run: async () => ({ stdout: "", timedOut: false, durationMs: 1 }) }}
-				/>
-			</InteractionLayersProvider>,
-		);
-		assert.match(codeHtml, /data-testid="practice-code-dock"/);
-		assert.match(codeHtml, /Submit code/);
 	});
 
 	it("renders PracticeSummaryCard, MistakesContextCard, GraphContextCard neighbors, and MistakesPage button", () => {
@@ -358,32 +335,6 @@ describe("Practice v2 components render cleanly via SSR", () => {
 		for (const id of ["practice-more-actions", "practice-ask", "practice-hint", "practice-show-solution", "practice-send"]) {
 			const btn = matchDoc.querySelector(`[data-testid="${id}"]`);
 			assert.ok(btn?.hasAttribute("disabled"), `PracticeMatchDock ${id} should be disabled`);
-		}
-
-		const codeHtml = renderToStaticMarkup(
-			<InteractionLayersProvider>
-				<PracticeCodeDock
-					problemCallId="call_code_busy"
-					input={{
-						statement: "Double x",
-						mode: "composition",
-						language: "python",
-						starterCode: "def double(x):\n    pass",
-						modelSolution: "return x * 2",
-					}}
-					expanded
-					disabled
-					onExpand={() => {}}
-					onSubmitStructured={() => {}}
-					onAction={() => {}}
-					runtimeOverride={{ language: "python", run: async () => ({ stdout: "", timedOut: false, durationMs: 1 }) }}
-				/>
-			</InteractionLayersProvider>,
-		);
-		const codeDoc = parseHTML(`<html><body>${codeHtml}</body></html>`).document;
-		for (const id of ["practice-more-actions", "practice-ask", "practice-hint", "practice-show-solution", "practice-send"]) {
-			const btn = codeDoc.querySelector(`[data-testid="${id}"]`);
-			assert.ok(btn?.hasAttribute("disabled"), `PracticeCodeDock ${id} should be disabled`);
 		}
 
 		const openHtml = renderToStaticMarkup(

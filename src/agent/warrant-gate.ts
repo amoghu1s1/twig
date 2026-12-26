@@ -12,7 +12,6 @@
 
 import type { ToolCallHooks } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { CODE_EXERCISE_TOOL } from "../core/code-exercise.ts";
 import type { ChatRecord } from "../core/contracts.ts";
 import { SEND_TO_USER_TOOL, sendToUserText, type LhMessage } from "../core/native-messages.ts";
 import { QUESTION_TOOLS } from "../core/pending.ts";
@@ -22,10 +21,11 @@ export interface WarrantGateContext {
 	kind: "prober" | "teacher";
 	chatId: string;
 	chatStore?: { getChat?: (id: string) => ChatRecord | null | undefined };
+	warrantCheck?: (ctx: { chatId: string; toolName: string; payload: unknown }) => Promise<{ warranted: boolean; reasons: string[] }>;
 }
 
 const QUESTION_TOOL_SET = new Set<string>(QUESTION_TOOLS);
-const TEACH_STEP_TOOLS = new Set<string>(["quiz", "explain", CODE_EXERCISE_TOOL]);
+const TEACH_STEP_TOOLS = new Set<string>(["quiz", "explain"]);
 
 function hasNonEmptyTextBlock(message: AssistantMessage): boolean {
 	return message.content.some((b) => b.type === "text" && typeof b.text === "string" && b.text.trim().length > 0);
@@ -69,6 +69,12 @@ export function makeWarrantGate(ctx: WarrantGateContext): ToolCallHooks {
 			const ledger = foldWarrantLedger(messages, record?.tree);
 			const args = (toolCall.arguments ?? {}) as Record<string, unknown>;
 			const isQuestion = QUESTION_TOOL_SET.has(toolCall.name);
+			let pluginWarranted = false;
+			if (ctx.warrantCheck && !isQuestion && toolCall.name !== SEND_TO_USER_TOOL && toolCall.name !== "plan_init" && toolCall.name !== "probe_done") {
+				const hookOutcome = await ctx.warrantCheck({ chatId: ctx.chatId, toolName: toolCall.name, payload: args });
+				pluginWarranted = hookOutcome.warranted;
+			}
+			const isTeachStep = TEACH_STEP_TOOLS.has(toolCall.name) || pluginWarranted;
 
 			// G1: Single question per turn (across retries and assistant messages within the turn).
 			if (isQuestion && questionPosedInTurn) {
@@ -101,7 +107,7 @@ export function makeWarrantGate(ctx: WarrantGateContext): ToolCallHooks {
 				}
 			}
 
-			if (ctx.kind === "teacher" && TEACH_STEP_TOOLS.has(toolCall.name)) {
+			if (ctx.kind === "teacher" && isTeachStep) {
 				// G2: Plan confirmation pause after first `plan_init`.
 				const planConfirmed = !justInitializedUnconfirmedPlanInTurn && ledger.planConfirmed;
 				if (ledger.phase === "plan" && !planConfirmed) {

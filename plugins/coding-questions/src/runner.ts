@@ -2,9 +2,18 @@ import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  compilerEnvFor,
+  DEFAULT_CODING_CONFIG,
+  splitCompilerFlags,
+  type CodingConfig,
+  type RunCaseInput,
+  type RunCaseResult,
+  type RunCodeResult,
+  type ToolchainInfo,
+} from "./config.ts";
 import type { CodingTestResult, CodingTests } from "./test-result.ts";
 
-const TIMEOUT_MS = 30_000;
 const OUTPUT_LIMIT = 64 * 1024;
 const ALLOWED_RUNTIMES = new Set([
   "node", "deno", "bun", "tsx", "python", "python3", "pytest",
@@ -12,13 +21,14 @@ const ALLOWED_RUNTIMES = new Set([
   "gcc", "g++", "clang", "clang++", "dotnet", "swift", "sh", "bash",
 ]);
 
-function safeChildEnv(cwd: string): NodeJS.ProcessEnv {
+function safeChildEnv(cwd: string, config: CodingConfig): NodeJS.ProcessEnv {
   return {
     NODE_ENV: process.env.NODE_ENV ?? "production",
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     LANG: process.env.LANG ?? "C.UTF-8",
     HOME: cwd,
     TMPDIR: cwd,
+    ...compilerEnvFor(config),
   };
 }
 
@@ -27,7 +37,7 @@ function normalizeProgramName(program: string): string {
   return base.endsWith(".exe") ? base.slice(0, -4) : base;
 }
 
-async function findBwrapSandbox(): Promise<string | null> {
+export async function findBwrapSandbox(): Promise<string | null> {
   if (process.platform !== "linux") return null;
   const dirs = (process.env.PATH ?? "/usr/bin:/bin").split(path.delimiter).filter(Boolean);
   for (const candidate of [...dirs.map((d) => path.join(d, "bwrap")), "/usr/bin/bwrap"]) {
@@ -39,7 +49,7 @@ async function findBwrapSandbox(): Promise<string | null> {
   return null;
 }
 
-async function resolveExecutable(program: string): Promise<string | null> {
+export async function resolveExecutable(program: string): Promise<string | null> {
   if (!program || program.includes("\0")) return null;
   if (path.isAbsolute(program)) {
     try {
@@ -56,6 +66,32 @@ async function resolveExecutable(program: string): Promise<string | null> {
     } catch { /* try next */ }
   }
   return null;
+}
+
+export async function detectToolchain(): Promise<ToolchainInfo> {
+  const bwrap = process.platform === "linux" ? await findBwrapSandbox() : null;
+  const probe = async (name: string): Promise<string | null> => {
+    const resolved = await resolveExecutable(name);
+    if (!resolved) return null;
+    return resolved;
+  };
+  const [gcc, clang, gxx, clangxx, python3, node, sh, rustc, go] = await Promise.all([
+    probe("gcc"),
+    probe("clang"),
+    probe("g++"),
+    probe("clang++"),
+    probe("python3"),
+    probe("node"),
+    probe("sh"),
+    probe("rustc"),
+    probe("go"),
+  ]);
+  return {
+    platform: process.platform,
+    sandboxAvailable: process.platform === "linux" ? bwrap !== null : false,
+    compilers: { gcc, clang, "g++": gxx, "clang++": clangxx, rustc, go },
+    runtimes: { python3, node, sh },
+  };
 }
 
 function checkAbort(signal?: AbortSignal): void {
@@ -77,8 +113,6 @@ function capture() {
     text() {
       let end = length;
       if (truncated && end > 0) {
-        // A byte cap can split a valid UTF-8 character. Do not turn its
-        // incomplete prefix into a replacement character (which adds bytes).
         let start = end - 1;
         while (start > 0 && (bytes[start]! & 0xc0) === 0x80) start--;
         const lead = bytes[start]!;
@@ -97,40 +131,60 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function observeProcess(
+interface RawExecResult {
+  status: CodingTestResult["status"];
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  stdoutTruncated: boolean;
+  stderrTruncated: boolean;
+  message?: string;
+  timedOut: boolean;
+}
+
+async function execSandboxed(
   cwd: string,
-  tests: CodingTests,
-  signal?: AbortSignal,
-): Promise<CodingTestResult> {
-  checkAbort(signal);
+  executable: string,
+  args: readonly string[],
+  options: {
+    stdin?: string;
+    signal?: AbortSignal;
+    timeoutMs: number;
+    config: CodingConfig;
+    allowAnyInCwd?: boolean;
+  },
+): Promise<RawExecResult> {
+  checkAbort(options.signal);
   const stdout = capture();
   const stderr = capture();
-  const result = (status: CodingTestResult["status"], exitCode: number | null, message?: string): CodingTestResult => ({
+  const make = (status: CodingTestResult["status"], exitCode: number | null, timedOut: boolean, message?: string): RawExecResult => ({
     status, exitCode, stdout: stdout.text(), stderr: stderr.text(),
     stdoutTruncated: stdout.truncated(), stderrTruncated: stderr.truncated(),
+    timedOut,
     ...(message === undefined ? {} : { message }),
   });
 
-  if (typeof tests.program !== "string" || !tests.program || tests.program.includes("\0")) {
-    return result("error", null, "Could not launch test process: invalid executable name");
+  if (typeof executable !== "string" || !executable || executable.includes("\0")) {
+    return make("error", null, false, "Could not launch process: invalid executable name");
   }
-  if (!Array.isArray(tests.args) || tests.args.some((arg) => typeof arg !== "string" || arg.includes("\0"))) {
-    return result("error", null, "Could not launch test process: invalid arguments");
+  if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string" || arg.includes("\0"))) {
+    return make("error", null, false, "Could not launch process: invalid arguments");
   }
-  if (!ALLOWED_RUNTIMES.has(normalizeProgramName(tests.program))) {
-    return result("error", null, `Could not launch test process: executable "${path.basename(tests.program)}" is not an allowed runtime`);
+  const inCwd = options.allowAnyInCwd && path.resolve(executable).startsWith(path.resolve(cwd) + path.sep);
+  if (!inCwd && !ALLOWED_RUNTIMES.has(normalizeProgramName(executable))) {
+    return make("error", null, false, `Could not launch process: executable "${path.basename(executable)}" is not an allowed runtime`);
   }
 
-  let command = tests.program;
-  let commandArgs = tests.args;
+  let command = executable;
+  let commandArgs: string[] = [...args];
   if (process.platform === "linux") {
     const bwrap = await findBwrapSandbox();
     if (!bwrap) {
-      return result("error", null, "Could not launch test process: bubblewrap (bwrap) sandbox is unavailable");
+      return make("error", null, false, "Could not launch process: bubblewrap (bwrap) sandbox is unavailable");
     }
-    const resolved = await resolveExecutable(tests.program);
+    const resolved = inCwd ? path.resolve(executable) : await resolveExecutable(executable);
     if (!resolved) {
-      return result("error", null, `Could not launch test process: executable "${tests.program}" not found`);
+      return make("error", null, false, `Could not launch process: executable "${executable}" not found`);
     }
     const sandboxArgs = [
       "--unshare-all",
@@ -146,10 +200,10 @@ async function observeProcess(
       "--dev", "/dev",
       "--proc", "/proc",
     ];
-    if (!["/usr", "/bin", "/lib", "/lib64"].some((prefix) => resolved.startsWith(`${prefix}/`))) {
+    if (!inCwd && !["/usr", "/bin", "/lib", "/lib64"].some((prefix) => resolved.startsWith(`${prefix}/`))) {
       sandboxArgs.push("--ro-bind", path.dirname(resolved), path.dirname(resolved));
     }
-    sandboxArgs.push("--bind", cwd, cwd, "--chdir", cwd, "--", resolved, ...tests.args);
+    sandboxArgs.push("--bind", cwd, cwd, "--chdir", cwd, "--", resolved, ...args);
     command = bwrap;
     commandArgs = sandboxArgs;
   }
@@ -158,19 +212,17 @@ async function observeProcess(
   try {
     child = spawn(command, commandArgs, {
       cwd,
-      env: safeChildEnv(cwd),
+      env: safeChildEnv(cwd, options.config),
       shell: false,
-      // A separate POSIX process group lets us kill descendants even when the
-      // driver exits first and its descendants still hold our output pipes.
       detached: process.platform !== "win32",
       stdio: ["pipe", "pipe", "pipe"],
     });
   } catch (error) {
-    checkAbort(signal);
-    return result("error", null, `Could not launch test process: ${errorMessage(error)}`);
+    checkAbort(options.signal);
+    return make("error", null, false, `Could not launch process: ${errorMessage(error)}`);
   }
 
-  return new Promise<CodingTestResult>((resolve, reject) => {
+  return new Promise<RawExecResult>((resolve, reject) => {
     let timedOut = false;
     let launchError: Error | undefined;
     let rootExited = false;
@@ -183,13 +235,10 @@ async function observeProcess(
       if (termination) return termination;
       if (child.pid === undefined) return Promise.resolve();
       if (process.platform !== "win32") {
-        try { process.kill(-child.pid, "SIGKILL"); }
-        catch { /* The group may already be gone or have escaped. */ }
+        try { process.kill(-child.pid, "SIGKILL"); } catch { /* group already gone */ }
         if (!rootExited) child.kill("SIGKILL");
         termination = Promise.resolve();
       } else {
-        // Best effort on Windows: taskkill cannot recover a process tree after
-        // its root has already exited. POSIX group cleanup is stronger.
         termination = new Promise<void>((done) => {
           const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, shell: false });
           killer.on("error", () => { child.kill("SIGKILL"); });
@@ -199,40 +248,34 @@ async function observeProcess(
       return termination;
     };
     const finalize = () => {
-      // On deadline/cancellation, pipe EOF is not an authority to wait on:
-      // an escaped descendant can retain inherited descriptors indefinitely.
-      if (finishing || !rootExited || (!pipesClosed && !timedOut && !signal?.aborted)) return;
+      if (finishing || !rootExited || (!pipesClosed && !timedOut && !options.signal?.aborted)) return;
       finishing = true;
       clearTimeout(timer);
       void (async () => {
         try {
           await terminate();
-          checkAbort(signal);
-          if (timedOut) resolve(result("error", exitCode, "Test process exceeded the 30 second timeout"));
-          else if (launchError) resolve(result("error", null, `Could not launch test process: ${launchError.message}`));
-          else if (exitSignal !== null) resolve(result("error", exitCode, `Test process terminated by signal ${exitSignal}`));
-          else if (exitCode === null) resolve(result("error", null, "Test process exited without an exit code"));
-          else resolve(result(exitCode === 0 ? "passed" : "failed", exitCode));
+          checkAbort(options.signal);
+          if (timedOut) resolve(make("error", exitCode, true, `Process exceeded the ${Math.round(options.timeoutMs / 1000)} second timeout`));
+          else if (launchError) resolve(make("error", null, false, `Could not launch process: ${launchError.message}`));
+          else if (exitSignal !== null) resolve(make("error", exitCode, false, `Process terminated by signal ${exitSignal}`));
+          else if (exitCode === null) resolve(make("error", null, false, "Process exited without an exit code"));
+          else resolve(make(exitCode === 0 ? "passed" : "failed", exitCode, false));
         } catch (error) { reject(error); }
-        finally { signal?.removeEventListener("abort", onAbort); }
+        finally { options.signal?.removeEventListener("abort", onAbort); }
       })();
     };
     const stop = () => {
       void terminate();
-      // We can only kill our group/tree best-effort, not processes that create
-      // another session. Release our handles even if those processes survive.
       child.stdin.destroy();
       child.stdout.destroy();
       child.stderr.destroy();
       finalize();
     };
     const onAbort = () => { stop(); };
-    const timer = setTimeout(() => { timedOut = true; stop(); }, TIMEOUT_MS);
-    signal?.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => { timedOut = true; stop(); }, options.timeoutMs);
+    options.signal?.addEventListener("abort", onAbort, { once: true });
     child.stdout.on("data", (chunk: Buffer) => { stdout.append(chunk); });
     child.stderr.on("data", (chunk: Buffer) => { stderr.append(chunk); });
-    // A driver is allowed to stop reading stdin (and still return a valid exit
-    // status). In particular, EPIPE must not become an unhandled stream error.
     child.stdin.on("error", () => {});
     child.on("error", (error) => {
       launchError = error;
@@ -256,19 +299,20 @@ async function observeProcess(
       pipesClosed = true;
       finalize();
     });
-    child.stdin.end(tests.code, "utf8");
-    // Account for a signal that became aborted before listener registration.
-    if (signal?.aborted) onAbort();
+    if (options.stdin !== undefined) child.stdin.end(options.stdin, "utf8");
+    else child.stdin.end();
+    if (options.signal?.aborted) onAbort();
   });
 }
 
 /** Run the teacher's process recipe verbatim, without interpreting its language. */
-export async function runTests({ dataDirectory, questionId, answer, tests, signal }: {
+export async function runTests({ dataDirectory, questionId, answer, tests, signal, config = DEFAULT_CODING_CONFIG }: {
   dataDirectory: string;
   questionId: string;
   answer: string;
   tests: CodingTests;
   signal?: AbortSignal;
+  config?: CodingConfig;
 }): Promise<CodingTestResult> {
   checkAbort(signal);
   if (!questionId || questionId === "." || questionId === ".." || /[/\\\0]/u.test(questionId) || path.isAbsolute(questionId)) {
@@ -287,7 +331,21 @@ export async function runTests({ dataDirectory, questionId, answer, tests, signa
     checkAbort(signal);
     await writeFile(path.join(workspace, "answer.txt"), answer, "utf8");
     checkAbort(signal);
-    return await observeProcess(workspace, tests, signal);
+    const raw = await execSandboxed(workspace, tests.program, tests.args, {
+      stdin: tests.code,
+      signal,
+      timeoutMs: config.timeoutMs,
+      config,
+    });
+    return {
+      status: raw.status,
+      exitCode: raw.exitCode,
+      stdout: raw.stdout,
+      stderr: raw.stderr,
+      stdoutTruncated: raw.stdoutTruncated,
+      stderrTruncated: raw.stderrTruncated,
+      ...(raw.message === undefined ? {} : { message: raw.message }),
+    };
   } finally {
     let rmError: unknown;
     try {
@@ -300,5 +358,244 @@ export async function runTests({ dataDirectory, questionId, answer, tests, signa
       throw rmError;
     }
     checkAbort(signal);
+  }
+}
+
+export function canonicalLanguageKey(language: string): "c" | "cpp" | "python" | "javascript" | "other" {
+  const norm = language.trim().toLowerCase();
+  if (norm === "c" || norm === "c23" || norm === "c17" || norm === "c11" || norm === "c99" || norm === "c89" || norm === "gcc" || norm === "clang" || norm === "modern c") return "c";
+  if (norm === "cpp" || norm === "c++" || norm === "cxx" || norm === "cc" || norm === "c++20" || norm === "c++23") return "cpp";
+  if (norm === "python" || norm === "python3" || norm === "py") return "python";
+  if (norm === "javascript" || norm === "js" || norm === "node" || norm === "mjs") return "javascript";
+  return "other";
+}
+
+function stripWorkspace(text: string, cwd: string): string {
+  return text.split(cwd + path.sep).join("").split(cwd).join("");
+}
+
+/** Compile and run standalone code (or run against explicit tests / edge cases) inside bwrap. */
+export async function runCode({
+  dataDirectory,
+  language,
+  code,
+  stdin,
+  tests,
+  cases,
+  signal,
+  config = DEFAULT_CODING_CONFIG,
+}: {
+  dataDirectory: string;
+  language: string;
+  code: string;
+  stdin?: string;
+  tests?: CodingTests;
+  cases?: RunCaseInput[];
+  signal?: AbortSignal;
+  config?: CodingConfig;
+}): Promise<RunCodeResult> {
+  const started = Date.now();
+  const duration = () => Date.now() - started;
+
+  // If a full teacher test recipe is supplied, run it verbatim against answer.txt.
+  if (tests) {
+    const runsDirectory = path.resolve(dataDirectory, "live-runs");
+    let workspace: string | undefined;
+    try {
+      await mkdir(runsDirectory, { recursive: true });
+      workspace = await mkdtemp(path.join(runsDirectory, "run-"));
+      await writeFile(path.join(workspace, "answer.txt"), code, "utf8");
+      const raw = await execSandboxed(workspace, tests.program, tests.args, {
+        stdin: tests.code,
+        signal,
+        timeoutMs: config.timeoutMs,
+        config,
+      });
+      return {
+        status: raw.status,
+        language,
+        exitCode: raw.exitCode,
+        stdout: stripWorkspace(raw.stdout, workspace),
+        stderr: stripWorkspace(raw.stderr, workspace),
+        stdoutTruncated: raw.stdoutTruncated,
+        stderrTruncated: raw.stderrTruncated,
+        timedOut: raw.timedOut,
+        durationMs: duration(),
+        ...(raw.message ? { message: raw.message } : {}),
+      };
+    } finally {
+      if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  const kind = canonicalLanguageKey(language);
+  const runsDirectory = path.resolve(dataDirectory, "live-runs");
+  let workspace: string | undefined;
+  try {
+    await mkdir(runsDirectory, { recursive: true });
+    workspace = await mkdtemp(path.join(runsDirectory, "run-"));
+
+    let runExecutable: string;
+    let runArgs: string[] = [];
+    let allowAnyInCwd = false;
+    let compilerUsed: string | undefined;
+    let compileWarnings = "";
+
+    if (kind === "c" || kind === "cpp") {
+      const candidates = kind === "c"
+        ? (config.compiler === "clang" ? ["clang", "gcc"] : ["gcc", "clang"])
+        : (config.compiler === "clang" ? ["clang++", "g++"] : ["g++", "clang++"]);
+      let resolvedCompiler: string | null = null;
+      for (const candidate of candidates) {
+        const found = await resolveExecutable(candidate);
+        if (found) {
+          resolvedCompiler = candidate;
+          break;
+        }
+      }
+      if (!resolvedCompiler) {
+        return {
+          status: "error",
+          language,
+          exitCode: null,
+          stdout: "",
+          stderr: "",
+          stdoutTruncated: false,
+          stderrTruncated: false,
+          timedOut: false,
+          durationMs: duration(),
+          message: `No ${kind === "c" ? "C" : "C++"} compiler found on PATH (tried ${candidates.join(", ")}).`,
+        };
+      }
+      compilerUsed = resolvedCompiler;
+      const ext = kind === "c" ? "c" : "cpp";
+      const srcPath = path.join(workspace, `main.${ext}`);
+      const binPath = path.join(workspace, process.platform === "win32" ? "program.exe" : "program");
+      await writeFile(srcPath, code, "utf8");
+      const flags = [
+        kind === "c" ? `-std=${config.cStandard}` : "-std=c++20",
+        ...splitCompilerFlags(config.cFlags),
+        ...(config.sanitizers ? ["-fsanitize=address,undefined"] : []),
+        "-O0",
+        "-pipe",
+        srcPath,
+        "-o",
+        binPath,
+      ];
+      const compile = await execSandboxed(workspace, resolvedCompiler, flags, {
+        signal,
+        timeoutMs: Math.max(config.timeoutMs, 15_000),
+        config,
+      });
+      const compileOut = stripWorkspace(compile.stderr || compile.stdout, workspace).trimEnd();
+      if (compile.status !== "passed") {
+        return {
+          status: "failed",
+          language,
+          exitCode: compile.exitCode,
+          stdout: stripWorkspace(compile.stdout, workspace),
+          stderr: compileOut,
+          compileError: compileOut || compile.message || "Compilation failed.",
+          stdoutTruncated: compile.stdoutTruncated,
+          stderrTruncated: compile.stderrTruncated,
+          timedOut: compile.timedOut,
+          durationMs: duration(),
+          compilerUsed,
+          ...(compile.message ? { message: compile.message } : {}),
+        };
+      }
+      compileWarnings = compileOut;
+      runExecutable = binPath;
+      allowAnyInCwd = true;
+    } else if (kind === "python") {
+      const srcPath = path.join(workspace, "main.py");
+      await writeFile(srcPath, code, "utf8");
+      runExecutable = "python3";
+      runArgs = [srcPath];
+    } else if (kind === "javascript") {
+      const srcPath = path.join(workspace, "main.js");
+      await writeFile(srcPath, code, "utf8");
+      runExecutable = "node";
+      runArgs = [srcPath];
+    } else {
+      return {
+        status: "error",
+        language,
+        exitCode: null,
+        stdout: "",
+        stderr: "",
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        timedOut: false,
+        durationMs: duration(),
+        message: `Live standalone Run is not configured for "${language}". Supply a test recipe to execute it.`,
+      };
+    }
+
+    if (cases && cases.length > 0) {
+      const caseResults: RunCaseResult[] = [];
+      let allPassed = true;
+      for (const tc of cases) {
+        checkAbort(signal);
+        const raw = await execSandboxed(workspace, runExecutable, runArgs, {
+          stdin: tc.input,
+          signal,
+          timeoutMs: config.timeoutMs,
+          config,
+          allowAnyInCwd,
+        });
+        const actual = stripWorkspace(raw.stdout, workspace).trim();
+        const expected = tc.expected.trim();
+        const errText = stripWorkspace(raw.stderr, workspace).trim();
+        const passed = raw.status === "passed" && actual === expected;
+        if (!passed) allPassed = false;
+        caseResults.push({
+          input: tc.input,
+          expected: tc.expected,
+          actual,
+          passed,
+          exitCode: raw.exitCode,
+          ...(raw.message ? { error: raw.message } : errText ? { error: errText } : {}),
+        });
+      }
+      return {
+        status: allPassed ? "passed" : "failed",
+        language,
+        exitCode: allPassed ? 0 : 1,
+        stdout: "",
+        stderr: compileWarnings,
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        timedOut: false,
+        durationMs: duration(),
+        ...(compilerUsed ? { compilerUsed } : {}),
+        cases: caseResults,
+        allPassed,
+      };
+    }
+
+    const run = await execSandboxed(workspace, runExecutable, runArgs, {
+      stdin,
+      signal,
+      timeoutMs: config.timeoutMs,
+      config,
+      allowAnyInCwd,
+    });
+    const combinedStderr = [compileWarnings, stripWorkspace(run.stderr, workspace).trimEnd()].filter(Boolean).join("\n");
+    return {
+      status: run.status,
+      language,
+      exitCode: run.exitCode,
+      stdout: stripWorkspace(run.stdout, workspace),
+      stderr: combinedStderr,
+      stdoutTruncated: run.stdoutTruncated,
+      stderrTruncated: run.stderrTruncated,
+      timedOut: run.timedOut,
+      durationMs: duration(),
+      ...(compilerUsed ? { compilerUsed } : {}),
+      ...(run.message ? { message: run.message } : {}),
+    };
+  } finally {
+    if (workspace) await rm(workspace, { recursive: true, force: true }).catch(() => {});
   }
 }

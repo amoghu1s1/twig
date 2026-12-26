@@ -1,12 +1,20 @@
-import type { PluginFrontendContext, PluginProblemRenderer, PluginQuestionRenderer } from "learnharness-plugin-api";
+import type { PluginFrontendContextV2, PluginProblemRenderer, PluginQuestionRenderer } from "learnharness-plugin-api";
+import type { RunCodeResult } from "./config.ts";
 import { QUESTION_TYPE_ID, PROBLEM_TYPE_ID, type CodingPayload, type CodingQuestionPayload } from "./contract.ts";
-import { mountAnswered, mountAnswerEditor, mountSubmissionEditor } from "./editor.ts";
+import { mountAnswered, mountAnswerEditor, mountSubmissionEditor, type LiveRunCallback } from "./editor.ts";
 import { mountTestResult } from "./result-view.ts";
+import { mountSettingsView } from "./settings-view.ts";
 import { mountModelSolution } from "./solution-view.ts";
 import { mountSavedQuestion } from "./question-view.ts";
 import { readTestResult, type CodingTestResult } from "./test-result.ts";
 
-function mountRecordedTests(container: HTMLElement, ctx: PluginFrontendContext, outcome: { result: unknown } | { error: string }, signal: AbortSignal, headerContainer?: HTMLElement): () => void {
+function mountRecordedTests(
+  container: HTMLElement,
+  ctx: PluginFrontendContextV2,
+  outcome: { result: unknown } | { error: string },
+  signal: AbortSignal,
+  headerContainer?: HTMLElement,
+): () => void {
   const result = "result" in outcome ? readTestResult(outcome.result) : null;
   const failure: CodingTestResult = {
     status: "error", exitCode: null, stdout: "", stderr: "", stdoutTruncated: false, stderrTruncated: false,
@@ -15,11 +23,19 @@ function mountRecordedTests(container: HTMLElement, ctx: PluginFrontendContext, 
   return mountTestResult(container, ctx.ui, result ?? failure, signal, headerContainer);
 }
 
-export function activate(ctx: PluginFrontendContext): () => void {
+export function activate(ctx: PluginFrontendContextV2): () => void {
+  const liveRun: LiveRunCallback = async ({ language, code, tests }) => {
+    return await ctx.call("run_code", {
+      language,
+      code,
+      ...(tests ? { tests } : {}),
+    }) as RunCodeResult;
+  };
+
   const unregisterQuestion = ctx.registerQuestionRenderer({
     id: QUESTION_TYPE_ID,
     supportedContractVersions: [1],
-    mountAnswerEditor,
+    mountAnswerEditor: (container, props) => mountAnswerEditor(container, props, liveRun),
     mountAnswered(container, props) {
       if (props.signal.aborted) return;
       let questionCleanup: (() => void) | undefined;
@@ -42,10 +58,11 @@ export function activate(ctx: PluginFrontendContext): () => void {
       } catch (error) { dispose(); throw error; }
     },
   } satisfies PluginQuestionRenderer<CodingQuestionPayload, string>);
+
   const unregisterProblem = ctx.registerProblemRenderer({
     id: PROBLEM_TYPE_ID,
     supportedContractVersions: [1],
-    mountSubmissionEditor,
+    mountSubmissionEditor: (container, props) => mountSubmissionEditor(container, props, liveRun),
     mountSubmitted(container, props) {
       if (props.signal.aborted) return;
       let codeCleanup: (() => void) | undefined;
@@ -60,5 +77,11 @@ export function activate(ctx: PluginFrontendContext): () => void {
       } catch (error) { dispose(); throw error; }
     },
   } satisfies PluginProblemRenderer<CodingPayload, string>);
-  return () => { try { unregisterProblem(); } finally { unregisterQuestion(); } };
+
+  const unregisterSettings = ctx.registerSettings((container, signal) => mountSettingsView(ctx, container, signal));
+
+  return () => {
+    try { unregisterSettings(); }
+    finally { try { unregisterProblem(); } finally { unregisterQuestion(); } }
+  };
 }

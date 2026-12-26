@@ -556,7 +556,6 @@ export function composerSideAnchor(messages: readonly LhViewMessage[]): SideChat
 				(p.type === "tool-problem" ||
 					p.type === "tool-practice_check" ||
 					p.type === "tool-practice_match" ||
-					p.type === "tool-practice_code" ||
 					p.type === "tool-conclude" ||
 					p.type === "tool-practice_summary") &&
 				p.sourceMessageId &&

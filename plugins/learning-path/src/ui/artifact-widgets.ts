@@ -11,6 +11,12 @@ import {
 	WIDGET_SPECS,
 	type ArtifactWidgetId,
 } from "../core/artifact-definitions.ts";
+import {
+	createMicroCodeEditor,
+	renderMicroCodeRunOutput,
+	runMicroCodeViaPlugin,
+	type MicroCodeEditorHandle,
+} from "./micro-code-editor.ts";
 export { ARTIFACT_PROBLEM_DEFINITIONS, ARTIFACT_QUESTION_DEFINITIONS, ARTIFACT_WIDGET_IDS, WIDGET_SPECS, type ArtifactWidgetId };
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type WidgetAnswerState = { status: "empty" } | { status: "unready" | "ready"; value: JsonValue };
@@ -358,6 +364,12 @@ function mountEditorBase(typeId: ArtifactWidgetId, container: HTMLElement, conte
 
 	let disposed = false, active = context.active, lastJson = "", value = normalizeValue(typeId, context.initial, context.input.payload);
 	let onSpecialEnter: ((f: HTMLElement) => boolean) | undefined;
+	let activeCodeEditor: MicroCodeEditorHandle | null = null;
+	let runAbort: AbortController | null = null;
+	const disposeCodeEditor = () => {
+		runAbort?.abort(); runAbort = null;
+		activeCodeEditor?.dispose(); activeCodeEditor = null;
+	};
 	const blurred = new Set<HTMLElement>();
 	const clearBlur = () => { for (const h of blurred) { h.classList.remove("lp-widget-hints-blurred"); h.style.filter = ""; } blurred.clear(); };
 	const itemId = context.questionId ?? context.problemId;
@@ -376,6 +388,7 @@ function mountEditorBase(typeId: ArtifactWidgetId, container: HTMLElement, conte
 	};
 
 	const renderBody = () => {
+		disposeCodeEditor();
 		body.replaceChildren(); onSpecialEnter = undefined; clearBlur();
 		if (typeId === "lp_relational_map") {
 			const v = value as RelationalMapValue, svgWrap = el(doc, "div", "lp-widget-svg-wrap");
@@ -472,17 +485,77 @@ function mountEditorBase(typeId: ArtifactWidgetId, container: HTMLElement, conte
 			});
 			body.append(mkBtn(doc, "+ Add cue card", "Add cue card", () => { v.cards = [...v.cards, { prompt: "", recall: "", trap: "" }]; publish(v); renderBody(); }));
 		} else {
-			const v = value as MicroCodeValue, ta = el(doc, "textarea", "lp-widget-textarea lp-widget-code", { rows: "6", spellcheck: "false", placeholder: "Write concise solution code…", "aria-label": "Micro-code editor", style: S.mono });
-			ta.value = v.code; ta.addEventListener("input", () => { v.code = ta.value; publish(v); });
+			const v = value as MicroCodeValue;
+			const editor = createMicroCodeEditor(doc, {
+				language: v.language || "c23",
+				value: v.code,
+				editable: active,
+				onChange: (nextCode) => { v.code = nextCode; publish(v); },
+			});
+			activeCodeEditor = editor;
+
+			const runBar = el(doc, "div", "lp-widget-runbar", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap;" });
+			const runBtn = mkBtn(doc, "Run", "Run code", () => {});
+			const checkBtn = mkBtn(doc, "Check cases", "Run code against edge cases", () => {});
+			const runStatus = el(doc, "span", "lp-widget-status", { role: "status", style: S.muted }, "");
+			const runOutput = el(doc, "div", "lp-widget-well", { style: `${S.well}margin-top:4px;` });
+			runOutput.hidden = true;
+
+			const executeRun = async (withCases: boolean) => {
+				if (disposed || !active) return;
+				const currentCode = editor.getValue();
+				if (!currentCode.trim()) {
+					renderMicroCodeRunOutput(doc, runOutput, {
+						status: "error", language: v.language || "c23", exitCode: null,
+						stdout: "", stderr: "", timedOut: false, durationMs: 0,
+						message: "Write some code first.",
+					});
+					return;
+				}
+				const validCases = withCases ? v.cases.filter((tc) => tc.input.trim() || tc.expected.trim()) : [];
+				if (withCases && validCases.length === 0) {
+					renderMicroCodeRunOutput(doc, runOutput, {
+						status: "error", language: v.language || "c23", exitCode: null,
+						stdout: "", stderr: "", timedOut: false, durationMs: 0,
+						message: "Add at least one edge-case row with input or expected output.",
+					});
+					return;
+				}
+				runAbort?.abort();
+				const ctrl = new AbortController();
+				runAbort = ctrl;
+				runBtn.disabled = true; checkBtn.disabled = true;
+				runStatus.textContent = "Running…";
+				try {
+					const res = await runMicroCodeViaPlugin({
+						language: v.language || "c23",
+						code: currentCode,
+						cases: withCases ? validCases : undefined,
+						signal: ctrl.signal,
+					});
+					if (disposed || ctrl.signal.aborted) return;
+					renderMicroCodeRunOutput(doc, runOutput, res);
+					runStatus.textContent = "";
+				} catch (err) {
+					if (disposed || ctrl.signal.aborted) return;
+					runStatus.textContent = err instanceof Error ? err.message : "Could not run code.";
+				} finally {
+					if (!disposed && active) { runBtn.disabled = false; checkBtn.disabled = false; }
+				}
+			};
+			runBtn.addEventListener("click", () => { void executeRun(false); });
+			checkBtn.addEventListener("click", () => { void executeRun(true); });
+			runBar.append(runBtn, checkBtn, runStatus);
+
 			const well = mkWell(doc, "Edge-case tests (Input → Expected)");
 			v.cases.forEach((tc, idx) => well.append(gridRow(doc, "1fr 1fr auto", mkInput(doc, tc.input, "Input", `Case ${idx + 1} input`, val => { tc.input = val; publish(v); }, "font-family:var(--font-mono);"), mkInput(doc, tc.expected, "Expected", `Case ${idx + 1} expected`, val => { tc.expected = val; publish(v); }, "font-family:var(--font-mono);"), mkBtn(doc, "×", `Remove test case ${idx + 1}`, () => { v.cases = v.cases.filter((_, i) => i !== idx); publish(v); renderBody(); }))));
 			well.append(mkBtn(doc, "+ Add test case", "Add test case", () => { v.cases = [...v.cases, { input: "", expected: "" }]; publish(v); renderBody(); }));
-			body.append(el(doc, "span", "", { style: S.muted }, `Code (${v.language || "text"})`), ta, well);
+			body.append(editor.element, runBar, runOutput, well);
 		}
 		syncDisabled();
 	};
 
-	const dispose = () => { if (disposed) return; disposed = true; clearBlur(); context.signal.removeEventListener("abort", dispose); root.remove(); };
+	const dispose = () => { if (disposed) return; disposed = true; disposeCodeEditor(); clearBlur(); context.signal.removeEventListener("abort", dispose); root.remove(); };
 	if (context.signal.aborted) dispose();
 	else { context.signal.addEventListener("abort", dispose, { once: true }); renderBody(); publish(value); }
 
@@ -496,7 +569,14 @@ function mountEditorBase(typeId: ArtifactWidgetId, container: HTMLElement, conte
 			syncDisabled();
 		},
 		focus() { if (!disposed && active) root.querySelector<HTMLElement>("input:not([disabled]),textarea:not([disabled]),select:not([disabled])")?.focus(); },
-		handleKeyDown(key: WidgetEditorKey) { return disposed || !active || context.signal.aborted ? "pass" : keyHandler(key); },
+		handleKeyDown(key: WidgetEditorKey) {
+			if (disposed || !active || context.signal.aborted) return "pass";
+			if (activeCodeEditor && doc.activeElement && activeCodeEditor.element.contains(doc.activeElement)) {
+				if (key === "Tab") { activeCodeEditor.indent(); return "handled"; }
+				if (key === "Enter" || key === "Shift+Enter") { activeCodeEditor.newlineAndIndent(); return "handled"; }
+			}
+			return keyHandler(key);
+		},
 		dispose,
 	};
 }
@@ -507,6 +587,7 @@ function mountReadOnlyBase(typeId: ArtifactWidgetId, container: HTMLElement, con
 	const root = el(doc, "div", `lp-widget lp-widget--readonly lp-widget--${typeId}`, { role: "region", "aria-label": `${ser.title} (submitted)`, style: S.frame });
 	const badge = context.headerContainer ? el(doc, "span", "lp-widget-badge", { style: "padding:4px 8px;border-radius:4px;border:1px solid var(--lh-border-subtle);color:var(--muted-foreground);font-size:11px;" }, WIDGET_SPECS[typeId].label) : undefined;
 	if (badge && context.headerContainer) context.headerContainer.append(badge);
+	let roCodeEditor: MicroCodeEditorHandle | null = null;
 	if (typeId === "lp_relational_map") {
 		const v = value as RelationalMapValue;
 		root.append(renderRelationalMapSvg(doc, v.nodes, v.edges), el(doc, "pre", "lp-widget-mermaid", { style: `${S.mono}min-height:0;margin:0;white-space:pre-wrap;` }, v.mermaid));
@@ -522,8 +603,13 @@ function mountReadOnlyBase(typeId: ArtifactWidgetId, container: HTMLElement, con
 			root.append(box);
 		});
 	} else {
-		const v = value as MicroCodeValue, pre = el(doc, "pre", "lp-widget-code", { style: `${S.mono}min-height:0;margin:0;overflow:auto;` });
-		pre.append(el(doc, "code", "", undefined, v.code)); root.append(pre);
+		const v = value as MicroCodeValue;
+		roCodeEditor = createMicroCodeEditor(doc, {
+			language: v.language || "c23",
+			value: v.code,
+			editable: false,
+		});
+		root.append(roCodeEditor.element);
 		const cases = v.cases.filter(c => c.input.trim() || c.expected.trim());
 		if (cases.length) root.append(mkTable(doc, ["Input", "Expected"], cases.map(c => [c.input, c.expected]), true));
 	}
@@ -537,7 +623,7 @@ function mountReadOnlyBase(typeId: ArtifactWidgetId, container: HTMLElement, con
 	}
 	container.append(root);
 	let disposed = false;
-	const dispose = () => { if (disposed) return; disposed = true; context.signal.removeEventListener("abort", dispose); saveCtl.remove(); badge?.remove(); root.remove(); };
+	const dispose = () => { if (disposed) return; disposed = true; roCodeEditor?.dispose(); roCodeEditor = null; context.signal.removeEventListener("abort", dispose); saveCtl.remove(); badge?.remove(); root.remove(); };
 	context.signal.addEventListener("abort", dispose, { once: true });
 	return dispose;
 }

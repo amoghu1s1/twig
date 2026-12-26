@@ -9,6 +9,7 @@
 .lh-coding-question__header {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 1rem;
   padding: 0.4rem 0.75rem;
   border-bottom: 1px solid var(--border, #434343);
@@ -18,6 +19,56 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+.lh-coding-question__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+.lh-coding-run-btn {
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--border, #434343);
+  border-radius: 0.25rem;
+  background: var(--card, #1c1c1c);
+  color: var(--foreground, #e6e6e6);
+  font-family: var(--font-ui, sans-serif);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.lh-coding-run-btn:hover:not(:disabled) {
+  border-color: var(--muted-foreground, #8d8d8d);
+}
+.lh-coding-run-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.lh-coding-run {
+  border-top: 1px solid var(--border, #434343);
+  background: var(--lh-surface-sunken, rgba(0, 0, 0, 0.2));
+  padding: 0.5rem 0.75rem;
+}
+.lh-coding-run__meta {
+  font-family: var(--font-ui, sans-serif);
+  font-size: 11px;
+  font-weight: 500;
+  margin-bottom: 0.375rem;
+  color: var(--muted-foreground, #8d8d8d);
+}
+.lh-coding-run__meta--passed { color: var(--lh-success, #4ade80); }
+.lh-coding-run__meta--failed { color: var(--lh-error, #f87171); }
+.lh-coding-run__stream {
+  margin: 0.25rem 0 0;
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--foreground, #e6e6e6);
+}
+.lh-coding-run__stream--err { color: var(--lh-error, #f87171); }
+.lh-coding-run__msg { margin: 0; font-size: 12px; color: var(--muted-foreground, #8d8d8d); }
 .lh-coding-question .cm-editor {
   background: transparent;
   color: inherit;
@@ -30,8 +81,6 @@
   max-height: min(24em, 40vh);
   overflow: auto;
   font-family: var(--font-mono, var(--font-ui, monospace));
-  /* Same Appearance policy as native inline/fenced code, for editable and
-     read-only CodeMirror instances. No plugin-local setting. */
   font-variant-ligatures: var(--lh-code-ligatures, none);
   line-height: 1.6;
 }
@@ -57,7 +106,6 @@
 }
 .lh-coding-test-result__badge { display: inline-flex; }
 .lh-coding-disclosure { margin-top: 0.5rem; }
-/* The native quiz Why button: text-xs/11px, font-medium, text-only hover. */
 .lh-coding-disclosure > button {
   display: inline-block;
   width: auto;
@@ -106,6 +154,68 @@
   padding: 0.5rem 0;
   color: color-mix(in srgb, var(--foreground, #e6e6e6) 50%, transparent);
 }
+/* Settings panel */
+.lh-coding-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 44rem;
+  color: var(--foreground, #e6e6e6);
+  font-family: var(--font-ui, sans-serif);
+}
+.lh-coding-settings__title { margin: 0; font-size: 1rem; font-weight: 600; }
+.lh-coding-settings__desc { margin: 0; font-size: 0.8125rem; color: var(--muted-foreground, #8d8d8d); line-height: 1.5; }
+.lh-coding-settings__card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border, #434343);
+  background: var(--card, #1c1c1c);
+}
+.lh-coding-settings__subhead { margin: 0; font-size: 0.8125rem; font-weight: 600; }
+.lh-coding-settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.8125rem;
+}
+.lh-coding-settings__row--check { cursor: pointer; }
+.lh-coding-settings__label { color: var(--foreground, #e6e6e6); }
+.lh-coding-settings__control {
+  min-width: 15rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border, #434343);
+  background: var(--background, #141414);
+  color: var(--foreground, #e6e6e6);
+  font-size: 0.8125rem;
+}
+.lh-coding-settings__mono { font-family: var(--font-mono, monospace); }
+.lh-coding-settings__actions { display: flex; gap: 0.5rem; padding-top: 0.25rem; }
+.lh-coding-settings__btn {
+  padding: 0.4rem 0.875rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border, #434343);
+  background: var(--primary, #e6e6e6);
+  color: var(--primary-foreground, #141414);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.lh-coding-settings__btn--ghost {
+  background: transparent;
+  color: var(--foreground, #e6e6e6);
+}
+.lh-coding-settings__btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.lh-coding-settings__status { margin: 0; font-size: 0.75rem; color: var(--muted-foreground, #8d8d8d); }
+.lh-coding-settings__toolchain { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.75rem; font-family: var(--font-mono, monospace); }
+.lh-coding-settings__tc-row { display: flex; justify-content: space-between; gap: 1rem; }
+.lh-coding-settings__tc-name { color: var(--muted-foreground, #8d8d8d); }
+.lh-coding-settings__tc-ok { color: var(--lh-success, #4ade80); }
+.lh-coding-settings__tc-miss { color: var(--muted-foreground, #8d8d8d); }
 @media (prefers-reduced-motion: reduce) {
   .lh-coding-disclosure > button { transition: none; }
 }

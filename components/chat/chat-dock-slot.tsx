@@ -16,11 +16,9 @@ import { PluginQuestionDock } from "@/components/plugin-question-dock";
 import { composingQuestionKey, pluginQuestionKeySuppressed } from "@/components/plugin-question-keys";
 import { PluginProblemDock, type PluginProblemDockProps } from "@/components/plugin-problem-dock";
 import { QuestionDock } from "@/components/question-dock";
-import { CodeExerciseDockHost } from "@/components/code-exercise-dock-host";
 import { PracticeDock } from "@/components/practice-dock";
 import { PracticeCheckDock } from "@/components/practice-check-dock";
 import { PracticeMatchDock } from "@/components/practice-match-dock";
-import { PracticeCodeDock } from "@/components/practice-code-dock";
 import { ReadingThinkingField } from "@/components/reading-thinking";
 import { QueuedSteersBody, type QueuedSteerLine } from "@/components/queued-steers";
 import { StatsBar } from "@/components/stats-bar";
@@ -37,9 +35,7 @@ import type {
 	ViewReaderRef,
 } from "@/components/session-view-readers";
 import {
-	CODE_EXERCISE_TOOL,
 	PRACTICE_CHECK_TOOL,
-	PRACTICE_CODE_TOOL,
 	PRACTICE_MATCH_TOOL,
 	cliContextWindowOf,
 	pendingQuestionOf,
@@ -157,7 +153,7 @@ export function DockOverlay({
 	pluginPractice?: Omit<PluginProblemDockProps, "expanded" | "onExpand">;
 	onSubmitThinking: (text: string, action?: PracticeThinkingAction, images?: ImageContent[]) => void;
 	onSubmitStructured?: (submission: {
-		format: "check" | "match" | "code";
+		format: "check" | "match";
 		payload: Record<string, unknown>;
 		passed: boolean;
 		thinking?: string;
@@ -592,15 +588,6 @@ export function DockOverlay({
 												</>
 											)}
 										</div>
-									) : pending?.tool === CODE_EXERCISE_TOOL ? (
-										<CodeExerciseDockHost
-											input={pending.input}
-											expanded={expanded}
-											onExpand={expandAndReveal}
-											onSubmit={onSubmitAnswer}
-											onEscape={dictationCancel}
-											compactionRunning={compactionRunning}
-										/>
 									) : pending ? (
 										<QuestionDock
 											viewReader={nativeViewReader}
@@ -646,20 +633,6 @@ export function DockOverlay({
 										/>
 									) : practice && activeProblemToolName === PRACTICE_MATCH_TOOL ? (
 										<PracticeMatchDock
-											key={practice.toolCallId}
-											problemCallId={practice.toolCallId}
-											input={practice.input}
-											expanded={expanded}
-											onExpand={expandPractice}
-											onSubmitStructured={(sub) => onSubmitStructured?.(sub)}
-											onAction={(action, text) => onSubmitThinking(text, action)}
-											onEscape={dictationCancel}
-											compactionRunning={compactionRunning}
-											disabled={practiceDisabled}
-											registerQuoteTarget={registerQuoteTarget}
-										/>
-									) : practice && activeProblemToolName === PRACTICE_CODE_TOOL ? (
-										<PracticeCodeDock
 											key={practice.toolCallId}
 											problemCallId={practice.toolCallId}
 											input={practice.input}

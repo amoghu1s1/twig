@@ -32,7 +32,6 @@ import {
 	newUserMessage,
 	createIncrementalViewProjector,
 	nativeImageContent,
-	isCodeExerciseAnswer,
 	type ChatInput,
 	type LhMarkerMessage,
 	type LhMessage,
@@ -999,7 +998,7 @@ export class SessionModel {
 			(subject?.key !== questionKey || subject.toolCallId !== input.toolCallId)) return refused();
 		const expectedKey = questionKey ?? (input.type === "answer" && subject?.toolCallId === input.toolCallId ? subject.key : undefined);
 		const imageBearing = input.type === "text" || input.type === "thinking" ? !!input.images?.length
-			: input.type === "answer" ? !isCodeExerciseAnswer(input.answer) && Object.values(input.answer.images ?? {}).some(images => images?.length)
+			: input.type === "answer" ? Object.values(input.answer.images ?? {}).some(images => images?.length)
 				: (input.type === "plugin-question-answer" || input.type === "plugin-problem-submission") && Object.values(input.images ?? {}).some(images => images?.length);
 		this.retireImagePreview(this.imagePreview?.owner ?? null);
 		this.releaseImagePost(this.imagePostOwner);
@@ -1051,11 +1050,7 @@ export class SessionModel {
 		} else if (input.type === "practice-structured-submit") {
 			const history = this.nativeHistory();
 			const ledger = foldPracticeLedger(history);
-			const isRunOnlyCode =
-				input.format === "code" &&
-				(input.payload as { lastRun?: { passed?: unknown } } | undefined)?.lastRun?.passed === undefined;
 			const cleanFirstPass =
-				!isRunOnlyCode &&
 				input.passed === true &&
 				!(input.thinking?.trim()) &&
 				(ledger.activeProblem?.attempts ?? 0) === 0 &&
