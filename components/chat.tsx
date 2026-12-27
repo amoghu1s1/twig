@@ -21,7 +21,7 @@ import { scheduleOpeningSubmission } from "./plugin-submission-opening";
 import { PluginQuestionDock } from "./plugin-question-dock";
 import { capturePluginQuestionDismissal, confirmPluginQuestionDismissal, type PluginQuestionDismissalTarget } from "./plugin-question-dismissal";
 import type { SessionInputViewReader, ViewReaderRef } from "./session-view-readers";
-import { editableUserMessage, visibleQueuedSteers, type PluginQuestionDraft } from "@/components/session-core";
+import { editableUserMessage, visibleQueuedSteers, type PluginProblemAvailability, type PluginQuestionAvailability, type PluginQuestionDraft } from "@/components/session-core";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { useStickToBottomContext, type StickToBottomContext } from "use-stick-to-bottom";
 import {
@@ -1320,14 +1320,22 @@ export function Chat({
 		try {
 			const res = await fetch(`/api/chats/${chatId}`);
 			if (!res.ok) return;
-			const record = (await res.json()) as { messages?: LhMessage[]; turns?: TurnUsage[]; pricing?: SessionPricing; turnError?: string; attachments?: AttachmentRecord[] };
+			const record = (await res.json()) as {
+				messages?: LhMessage[];
+				turns?: TurnUsage[];
+				pricing?: SessionPricing;
+				turnError?: string;
+				attachments?: AttachmentRecord[];
+				pluginQuestionAvailability?: PluginQuestionAvailability;
+				pluginProblemAvailability?: PluginProblemAvailability;
+			};
 			// A slow older read must never overwrite a newer one.
 			if (mine !== syncSeq.current) return;
 			if (Array.isArray(record.turns)) setTurns(record.turns);
 			if (Array.isArray(record.attachments)) setSessionAttachments(record.attachments);
 			setPricing(record.pricing);
 			if (!Array.isArray(record.messages)) return;
-			setMessages(record.messages, record.turnError);
+			setMessages(record.messages, record.turnError, record.pluginQuestionAvailability, record.pluginProblemAvailability);
 			// The continuation seam (contracts.ts protocol §4): a job result
 			// landing in the record leaves the agent owing a continuation — the
 			// record ENDS on un-consumed results, the dock owns no question, and

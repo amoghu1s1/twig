@@ -1619,6 +1619,18 @@ describe("adoptRecord — append-only adoption", () => {
 			["u1", "u2", "a1"],
 		);
 	});
+
+	it("setMessages preserves pluginQuestionAvailability and pluginProblemAvailability when provided", () => {
+		const m = model({ initialMessages: [userText("u1", "old")] });
+		m.setMessages(
+			[userText("u1", "old")],
+			undefined,
+			{ questionId: "q-1", status: "available" },
+			{ problemId: "p-1", status: "available" },
+		);
+		assert.deepEqual(m.getState().pluginQuestionAvailability, { questionId: "q-1", status: "available" });
+		assert.deepEqual(m.getState().pluginProblemAvailability, { problemId: "p-1", status: "available" });
+	});
 });
 
 // ─── the continuation fold (mount/sync seam) ────────────────────────────────
