@@ -124,6 +124,25 @@ test("Path Hub mounts Library -> Path Studio -> Topology/Lanes -> Docked Inspect
 	assert.ok(container.querySelector(".lp-topology-edges path.lp-edge"), "Should render recorded interleaving SVG edge");
 	assert.ok(container.querySelector(".lp-studio-dock"), "Desktop width should mount docked right inspector");
 
+	// Toggle Topology -> Lanes -> Topology (regression: segmentedControl closure must refresh active state)
+	const getViewBtn = (label: string) =>
+		[...container.querySelectorAll('[aria-label="Path layout view"] button')].find(
+			(b) => b.textContent?.trim() === label,
+		) as HTMLButtonElement;
+	assert.equal(getViewBtn("Topology").getAttribute("aria-pressed"), "true");
+	assert.equal(getViewBtn("Lanes").getAttribute("aria-pressed"), "false");
+	getViewBtn("Lanes").click();
+	assert.ok(container.querySelector(".lp-lanes-board"), "Should switch to Lanes board");
+	assert.equal(container.querySelector(".lp-topology-canvas"), null);
+	assert.equal(getViewBtn("Lanes").getAttribute("aria-pressed"), "true");
+	assert.equal(getViewBtn("Topology").getAttribute("aria-pressed"), "false");
+	getViewBtn("Topology").click();
+	assert.ok(container.querySelector(".lp-topology-canvas"), "Should switch back to Topology canvas");
+	assert.ok(container.querySelector(".lp-topology-edges path.lp-edge"), "Should re-render Topology SVG edges");
+	assert.equal(container.querySelector(".lp-lanes-board"), null);
+	assert.equal(getViewBtn("Topology").getAttribute("aria-pressed"), "true");
+	assert.equal(getViewBtn("Lanes").getAttribute("aria-pressed"), "false");
+
 	// Select node n-2 -> shows pending pivot banner & launches clean Teaching session via ctx.app.createSession
 	(container.querySelector('[data-node-id="n-2"]') as HTMLButtonElement).click();
 	await new Promise((r) => setTimeout(r, 20));

@@ -427,7 +427,7 @@ function QuestionDockForm({
 	const currentQuestion = useRef(qd); currentQuestion.current = qd;
 	const mounted = useRef(true);
 	useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-	const formValues = useRef({ sel, other, confIdx }); formValues.current = { sel, other, confIdx };
+	const formValues = useRef({ sel, other, confIdx, confTouched }); formValues.current = { sel, other, confIdx, confTouched };
 	useLayoutEffect(() => {
 		if (!viewReader) return;
 		const read = (): NativeQuestionViewState => {
@@ -461,7 +461,7 @@ function QuestionDockForm({
 		void finishDictation().then(doSubmit);
 	};
 	const captureRequest = (): AnswerRequest => {
-		const { sel, other, confIdx } = formValues.current;
+		const { sel, other, confIdx, confTouched } = formValues.current;
 		const req: AnswerRequest = {
 			dontKnow: sel.dontKnow,
 			values: [...sel.selected].map((i) => qd.options[i]!.value),

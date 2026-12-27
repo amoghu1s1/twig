@@ -824,7 +824,9 @@ export function Chat({
 			return { type: "answer", answer: {
 				...(raw.dontKnow !== undefined ? { dontKnow: raw.dontKnow } : {}), ...(raw.values !== undefined ? { values: raw.values } : {}),
 				...(raw.other !== undefined ? { other: raw.other } : {}), ...(raw.text !== undefined ? { text: raw.text } : {}),
-				...(raw.confidence !== undefined ? { confidence: raw.confidence } : {}), images: [],
+				...(raw.confidence !== undefined ? { confidence: raw.confidence } : {}),
+				...(raw.confidenceTouched !== undefined ? { confidenceTouched: raw.confidenceTouched } : {}),
+				images: [],
 			}, thinking: { text: raw.thinking ?? "", images: [] }, readingThinking: { text: requiresReveal ? readingThinkingRef.current : "", images: [] } };
 		}, () => {
 			const now = pendingQuestionOf(submissionLive.current.nativeMessages);

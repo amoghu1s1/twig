@@ -64,6 +64,7 @@ export function mountPathHub(
 	let surfaceHandle: PluginWidgetHandle<unknown> | null = null;
 	let studioTitleEl: HTMLElement | null = null;
 	let studioCountEl: HTMLElement | null = null;
+	let viewModeWrapEl: HTMLElement | null = null;
 	let studioInspectorBtn: HTMLButtonElement | null = null;
 	let studioGridEl: HTMLElement | null = null;
 	let dockEl: HTMLElement | null = null;
@@ -107,6 +108,7 @@ export function mountPathHub(
 		childDisposers = [];
 		studioTitleEl = null;
 		studioCountEl = null;
+		viewModeWrapEl = null;
 		studioInspectorBtn = null;
 		studioGridEl = null;
 		dockEl = null;
@@ -118,6 +120,23 @@ export function mountPathHub(
 		mountedKey = "";
 		mountedInNarrow = null;
 		stage.replaceChildren();
+	};
+
+	const updateViewModeControl = () => {
+		if (!viewModeWrapEl) return;
+		viewModeWrapEl.replaceChildren(
+			segmentedControl<StudioViewMode>(
+				doc,
+				"Path layout view",
+				[{ value: "topology", label: "Topology" }, { value: "lanes", label: "Lanes" }],
+				viewMode,
+				(next) => {
+					viewMode = next;
+					updateViewModeControl();
+					if (activePath && mapHandle) mapHandle.render(activePath, viewMode, selectedNodeId);
+				},
+			),
+		);
 	};
 
 	const updateTabHeader = () => {
@@ -327,18 +346,11 @@ export function mountPathHub(
 					mountDockOrSurface(isNarrow());
 					syncStudioHeader();
 				}, { variant: rightOpen ? "outline" : "primary", size: "xs" });
+				viewModeWrapEl = el(doc, "div", "lp-view-mode-wrap");
+				updateViewModeControl();
 				right.append(
 					studioCountEl,
-					segmentedControl<StudioViewMode>(
-						doc,
-						"Path layout view",
-						[{ value: "topology", label: "Topology" }, { value: "lanes", label: "Lanes" }],
-						viewMode,
-						(next) => {
-							viewMode = next;
-							if (activePath && mapHandle) mapHandle.render(activePath, viewMode, selectedNodeId);
-						},
-					),
+					viewModeWrapEl,
 					btn(doc, "Export JSON", async () => {
 						if (!activePath) return;
 						try {

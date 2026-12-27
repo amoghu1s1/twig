@@ -86,6 +86,15 @@ describe("raw builtin answer validation uses existing grader", () => {
 		assert.equal(graded.answers[0]!.index, 2);
 		assert.equal(graded.confidence, 100);
 		assert.equal(buildAnswer(question, validatePluginBuiltinSubmissionAnswer(question, answer({ dontKnow: true, values: [], confidence: 50 }))).confidence, undefined);
+		const touched = validatePluginBuiltinSubmissionAnswer(question, answer({ values: ["a"], confidence: 50, confidenceTouched: true }));
+		assert.equal(touched.confidenceTouched, true);
+		assert.equal(buildAnswer(question, touched).confidenceTouched, true);
+		const untouched = validatePluginBuiltinSubmissionAnswer(question, answer({ values: ["a"], confidence: 50, confidenceTouched: false }));
+		assert.equal(untouched.confidenceTouched, false);
+		assert.equal(buildAnswer(question, untouched).confidenceTouched, false);
+		assert.throws(() => validatePluginBuiltinSubmissionAnswer(question, answer({ values: ["a"], confidence: 50, confidenceTouched: "yes" as unknown as boolean })));
+		const askQ: QuestionData = { ...question, kind: "ask" };
+		assert.throws(() => validatePluginBuiltinSubmissionAnswer(askQ, answer({ values: ["a"], confidenceTouched: true })));
 	});
 	it("rejects duplicate/unknown values, cardinality, incompatible fields and missing selection even with images", () => {
 		for (const invalid of [{ values: ["a", "a"] }, { values: ["missing"] }, { values: ["a", "b"] }, { values: ["a"], dontKnow: true }, { other: "other" }, { text: "answer" }, { images: [image] }, { values: ["a"], confidence: NaN }]) assert.throws(() => validatePluginBuiltinSubmissionAnswer(question, answer(invalid)));

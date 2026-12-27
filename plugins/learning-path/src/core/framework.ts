@@ -271,6 +271,66 @@ export function mapRevisitBriefFor(
 	].join("\n")];
 }
 
+export interface SessionNudgeState {
+	readonly pendingErrorLogReason: string | null;
+	readonly answeredChecks: number;
+	readonly suggestArtifactSave: boolean;
+}
+
+/** Detect missed checks, "I don't know", fragile passes, and failed coding runs
+ *  that have not yet been followed by `learning_path_log_error`. */
+export function inspectSessionNudges(
+	messages: readonly unknown[],
+	artifactType: ArtifactType,
+	hasSavedArtifact: boolean,
+): SessionNudgeState {
+	let answeredChecks = 0;
+	let lastGradedIdx = -1;
+	let pendingErrorLogReason: string | null = null;
+	let errorLoggedAfterIdx = -1;
+
+	for (let i = 0; i < messages.length; i++) {
+		const m = messages[i] as { role?: unknown; toolName?: unknown; isError?: unknown; details?: unknown; content?: unknown } | null;
+		if (!m || typeof m !== "object") continue;
+		if (m.role === "assistant" && Array.isArray(m.content)) {
+			for (const b of m.content as Array<{ type?: unknown; name?: unknown }>) {
+				if (b?.type === "toolCall" && b.name === "learning_path_log_error") errorLoggedAfterIdx = i;
+			}
+			continue;
+		}
+		if (m.role !== "toolResult" || m.isError === true) continue;
+		if (m.toolName === "learning_path_log_error") { errorLoggedAfterIdx = i; continue; }
+		const d = m.details as Record<string, unknown> | null | undefined;
+		if (!d || typeof d !== "object") continue;
+		const isQuiz = d.kind === "quiz" || m.toolName === "quiz" || m.toolName === "probe";
+		const isPluginQ = d.kind === "plugin-question";
+		if (!isQuiz && !isPluginQ) continue;
+		answeredChecks++;
+		let reason: string | null = null;
+		if (d.dontKnow === true) reason = 'the learner answered "I don\'t know"';
+		else if (d.correct === false) reason = "the learner missed the last check";
+		else if (
+			d.correct === true &&
+			d.confidenceTouched === true &&
+			typeof d.confidence === "number" &&
+			d.confidence <= Math.max(50, 100 / Math.max(2, Array.isArray(d.options) ? d.options.length : 4))
+		) {
+			reason = `the learner got the last check right at low confidence (${d.confidence}%)`;
+		} else if (isPluginQ) {
+			const g = d.grading as { result?: { status?: unknown } } | undefined;
+			if (g?.result?.status === "failed") reason = "the learner's submitted code failed tests";
+		}
+		if (reason) { lastGradedIdx = i; pendingErrorLogReason = reason; }
+	}
+
+	const needsErrorLog = lastGradedIdx >= 0 && errorLoggedAfterIdx < lastGradedIdx;
+	return {
+		pendingErrorLogReason: needsErrorLog ? pendingErrorLogReason : null,
+		answeredChecks,
+		suggestArtifactSave: artifactType !== "none" && !hasSavedArtifact && answeredChecks >= 3,
+	};
+}
+
 export interface SystemBriefInput {
 	readonly path: LearningPath;
 	readonly nodeId: string;
@@ -282,6 +342,7 @@ export interface SystemBriefInput {
 	readonly currentChatId?: string;
 	readonly savedMaps?: readonly SavedMapReference[];
 	readonly primingHook?: string;
+	readonly sessionNudges?: SessionNudgeState | null;
 }
 
 export interface SystemBriefResult {
@@ -364,8 +425,16 @@ export function buildSystemBrief(input: SystemBriefInput): SystemBriefResult {
 		].join("\n"),
 		...(graphLines.length ? ["", ...graphLines] : []),
 		...(mapRevisitLines.length ? ["", ...mapRevisitLines] : []),
+		...(input.sessionNudges?.pendingErrorLogReason ? [
+			"",
+			`## Action needed — log root cause now\nBecause ${input.sessionNudges.pendingErrorLogReason} and no error watchpoint was logged afterward, diagnose the underlying cognitive root cause (not just "got it wrong") and call \`learning_path_log_error\` in this turn before posing your next check (skip only for a pure typo/misread).`,
+		] : []),
+		...(input.sessionNudges?.suggestArtifactSave ? [
+			"",
+			`## Wrap-up reminder — artifact & progress\nSeveral checks are complete and no workspace artifact is saved for this node yet. When synthesizing, invite the learner to complete the ${catalog.label} (${catalog.type}) widget, save it with \`learning_path_save_artifact\`, and call \`learning_path_update_progress\` once understanding consolidates.`,
+		] : []),
 		"",
-		"## Reporting back\nUse learning_path_update_progress as understanding consolidates, learning_path_log_error for diagnosed cognitive root causes, and learning_path_suggest_pivot only when a concept refuses to stick for a specific reason. Never restructure the path yourself.",
+		"## Reporting back\nCall `learning_path_log_error` in the same turn whenever you diagnose a misconception from a miss, \"I don't know\", fragile pass, or flawed reasoning in learner thinking (these become future watchpoints). Call `learning_path_update_progress` as understanding consolidates, `learning_path_save_artifact` when an artifact is produced, and `learning_path_suggest_pivot` only when a concept refuses to stick. Never restructure the path yourself.",
 	].join("\n");
 
 	return { text, node, artifact, interleavedNodes, watchpoints };

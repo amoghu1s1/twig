@@ -26,6 +26,7 @@ import {
 import {
 	GRAPH_AGENT_RULES,
 	buildSystemBrief,
+	inspectSessionNudges,
 	resolveNodeArtifact,
 	searchGraph,
 	type SavedMapReference,
@@ -120,16 +121,28 @@ function buildBriefFor(ctx: PluginBackendContextV2, opts: NativeBridgeOptions, l
 	}
 	const graphPropositions = agent !== "prober" && cfg.graphContextEnabled ? safeGraphPropositions(ctx) : [];
 	const savedMaps = savedRelationalMaps(opts.store, located.path.id, located.node.id);
+	const workspace = opts.store.workspace(located.path.id);
+	const hasSavedArtifact = (workspace?.items ?? []).some(
+		(i) => i.kind === "session_artifact" && i.links.some((l) => l.to === located.node.id),
+	);
+	let sessionMessages: readonly unknown[] = [];
+	try {
+		const sess = ctx.learning.getSession(chatId) as { messages?: unknown[] } | null;
+		if (Array.isArray(sess?.messages)) sessionMessages = sess.messages;
+	} catch { /* ignore */ }
+	const resolvedArt = resolveNodeArtifact(located.path, located.node, cfg);
+	const sessionNudges = agent === "prober" ? null : inspectSessionNudges(sessionMessages, resolvedArt.type, hasSavedArtifact);
 	return buildSystemBrief({
 		path: located.path,
 		nodeId: located.node.id,
 		kind: located.kind,
 		config: cfg,
-		workspace: opts.store.workspace(located.path.id),
+		workspace,
 		linkedReading,
 		graphPropositions,
 		currentChatId: chatId,
 		savedMaps,
+		sessionNudges,
 	}).text;
 }
 

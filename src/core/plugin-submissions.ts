@@ -35,6 +35,7 @@ export interface PluginBuiltinSubmissionAnswer {
 	readonly other?: string;
 	readonly text?: string;
 	readonly confidence?: number;
+	readonly confidenceTouched?: boolean;
 	readonly images: readonly Readonly<ImageContent>[];
 }
 export type PluginSubmission =
@@ -139,8 +140,9 @@ export function preparePluginProblemSubmissionImages(value: unknown): PluginProb
 }
 function builtinAnswer(value: unknown): PluginBuiltinSubmissionAnswer {
 	const item = object(value);
-	keys(item, ["dontKnow", "values", "other", "text", "confidence", "images"], ["images"]);
+	keys(item, ["dontKnow", "values", "other", "text", "confidence", "confidenceTouched", "images"], ["images"]);
 	if (Object.hasOwn(item, "dontKnow") && typeof item.dontKnow !== "boolean") throw new Error("dontKnow must be boolean");
+	if (Object.hasOwn(item, "confidenceTouched") && typeof item.confidenceTouched !== "boolean") throw new Error("confidenceTouched must be boolean");
 	if (Object.hasOwn(item, "values") && (!Array.isArray(item.values) || item.values.some(value => typeof value !== "string"))) throw new Error("Answer values must be strings");
 	for (const key of ["other", "text"] as const) if (Object.hasOwn(item, key) && typeof item[key] !== "string") throw new Error(`Answer ${key} must be a string`);
 	if (Object.hasOwn(item, "confidence") && (typeof item.confidence !== "number" || !Number.isFinite(item.confidence))) throw new Error("Answer confidence must be finite");
@@ -173,6 +175,7 @@ export function validatePluginBuiltinSubmissionAnswer(question: QuestionData, an
 	const values = raw.values ?? [], other = raw.other?.trim() ?? "", text = raw.text?.trim() ?? "";
 	if (new Set(values).size !== values.length || values.some(value => !question.options.some(option => option.value === value))) throw new Error("Answer contains duplicate or unknown option values");
 	if (raw.confidence !== undefined && question.kind !== "quiz") throw new Error("Confidence is only applicable to quiz answers");
+	if (raw.confidenceTouched !== undefined && question.kind !== "quiz") throw new Error("confidenceTouched is only applicable to quiz answers");
 	if (question.mode === "text") {
 		if (values.length || other || raw.dontKnow === true) throw new Error("Selection fields are not applicable to text answers");
 		if (!text && !raw.images.length) throw new Error("Answer text or answer images are required");
@@ -190,6 +193,7 @@ export function validatePluginBuiltinSubmissionAnswer(question: QuestionData, an
 		...(raw.other !== undefined ? { other: raw.other } : {}),
 		...(raw.text !== undefined ? { text: raw.text } : {}),
 		...(raw.confidence !== undefined ? { confidence: raw.confidence } : {}),
+		...(raw.confidenceTouched !== undefined ? { confidenceTouched: raw.confidenceTouched } : {}),
 	};
 }
 
